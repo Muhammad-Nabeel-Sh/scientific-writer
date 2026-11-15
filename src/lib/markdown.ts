@@ -9,6 +9,7 @@
 import 'katex/dist/katex.min.css';
 import type { BibEntry } from './bibliography';
 import { generateBibliographyHtml } from './bibliography';
+import type Token from 'markdown-it/lib/token.mjs';
 import { getParser, parse } from './md/parser';
 import {
   createEnv,
@@ -34,6 +35,50 @@ export interface DocumentAnalysis {
 
 export interface RenderResult extends DocumentAnalysis {
   html: string;
+  /**
+   * The same HTML split per top-level block (paragraph, heading, list, table,
+   * formula, footnotes, bibliography …); `html` is their concatenation. The
+   * preview sanitises and replaces only the blocks that changed (X3).
+   */
+  blockHtml: string[];
+}
+
+const VOID_TAGS = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr',
+]);
+
+/** Open minus closed elements in a raw HTML fragment (void and self-closing tags ignored). */
+export function htmlNestingDelta(html: string): number {
+  let d = 0;
+  for (const m of html.matchAll(/<(\/?)([A-Za-z][\w-]*)\b[^>]*?(\/?)>/g)) {
+    if (m[3] || VOID_TAGS.has(m[2].toLowerCase())) continue;
+    d += m[1] ? -1 : 1;
+  }
+  return d;
+}
+
+/**
+ * Split a token stream into top-level blocks (level-0 open … matching close).
+ * Raw HTML that wraps Markdown (`<div>` … list … `</div>`, as in the
+ * references template) stays one block, so sanitising a block never cuts an
+ * element in half.
+ */
+export function topLevelGroups(tokens: Token[]): Token[][] {
+  const groups: Token[][] = [];
+  let current: Token[] = [];
+  let depth = 0;
+  let htmlDepth = 0;
+  for (const t of tokens) {
+    current.push(t);
+    depth += t.nesting;
+    if (t.type === 'html_block') htmlDepth = Math.max(0, htmlDepth + htmlNestingDelta(t.content));
+    if (depth === 0 && htmlDepth === 0) {
+      groups.push(current);
+      current = [];
+    }
+  }
+  if (current.length) groups.push(current);
+  return groups;
 }
 
 const RENDER_ERROR_HTML = '<p style="color:#ff6b6b">خطأ في تحليل المستند</p>';
@@ -41,21 +86,22 @@ const RENDER_ERROR_HTML = '<p style="color:#ff6b6b">خطأ في تحليل ال�
 export function renderDocument(text: string, options: RenderOptions = {}): RenderResult {
   const md = getParser();
   let env = createEnv(options);
-  let html: string;
+  let blockHtml: string[];
   try {
     const parsed = parse(text, options);
     env = parsed.env;
-    html = md.renderer.render(parsed.tokens, md.options, env);
+    blockHtml = topLevelGroups(parsed.tokens).map((g) => md.renderer.render(g, md.options, env));
   } catch (e) {
     env.warnings.push({ kind: 'render', message: e instanceof Error ? e.message : String(e) });
-    html = RENDER_ERROR_HTML;
+    blockHtml = [RENDER_ERROR_HTML];
   }
   const bib = options.bibEntries ?? [];
   if (bib.length > 0 && (env.citations.used.length > 0 || env.citations.missing.length > 0)) {
-    html += generateBibliographyHtml(env.citations.used, bib, env.citations.missing);
+    blockHtml.push(generateBibliographyHtml(env.citations.used, bib, env.citations.missing));
   }
   return {
-    html,
+    html: blockHtml.join(''),
+    blockHtml,
     equations: env.equations,
     figures: env.figures,
     tables: env.tables,

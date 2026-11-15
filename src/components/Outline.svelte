@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { noteContent, activeHeadingId, editorRef, previewRef, outlineItems } from '$lib/stores';
+  import { noteContent, activeHeadingId, editorApi, previewRef, outlineItems } from '$lib/stores';
 
   let expanded = true;
 
@@ -8,12 +8,7 @@
   function scrollTo(item: (typeof items)[number]) {
     $activeHeadingId = item.id;
 
-    const editor = $editorRef;
-    if (editor) {
-      const lineHeight = parseFloat(getComputedStyle(editor).lineHeight) || 20;
-      editor.scrollTop = item.lineIndex * lineHeight;
-      editor.focus();
-    }
+    $editorApi?.scrollToLine(item.lineIndex);
 
     const preview = $previewRef;
     if (preview) {

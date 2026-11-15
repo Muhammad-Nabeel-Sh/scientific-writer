@@ -173,7 +173,7 @@ All state lives in Svelte stores (`src/lib/stores.ts`):
 | `missingCitationKeys` | `writable<string[]>` | Keys cited but missing from references.bib |
 | `backlinksIndex`   | `writable<Map<string, string[]>>` | targetId → sourceIds reverse index |
 | `currentBacklinks` | `derived`         | Resolved `{id, name}[]` for active note     |
-| `editorRef`        | `writable`        | HTMLTextAreaElement reference                |
+| `editorApi`        | `writable`        | Editor API (insertAtCursor, scrollToLine …)  |
 | `previewRef`       | `writable`        | Preview div HTMLElement reference            |
 | `activeHeadingId`  | `writable<string\|null>` | Currently scrolled heading ID         |
 | `outlineItems`     | `derived`         | Parsed heading list from noteContent         |

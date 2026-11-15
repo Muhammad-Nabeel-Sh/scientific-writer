@@ -187,7 +187,7 @@ function renderWithDiagnostics(
   const digits = env.options?.digitStyle === 'western' ? 'western' : 'arabic-indic';
   const html = renderMath(tex, { display, dir, digits, onIssue: (i) => issues.push(i) });
   for (const issue of issues) {
-    env.warnings?.push({ kind: 'math', message: issue.message, line, code: issue.code, macro: issue.macro });
+    env.warnings?.push({ kind: 'math', message: issue.message, line, code: issue.code, macro: issue.macro, tex, display });
   }
   return { html, marker: issueMarker(issues) };
 }

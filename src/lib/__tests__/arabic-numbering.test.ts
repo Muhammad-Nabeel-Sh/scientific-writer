@@ -46,3 +46,10 @@ describe('generated numbers follow the document digit style', () => {
     expect(html).toContain('<figcaption class="eq-number">(١)</figcaption>');
   });
 });
+
+describe('blockquote direction', () => {
+  it('follows the first strong letter (dir="auto" ignored the paragraphs inside)', () => {
+    expect(renderDocument('> اقتباس عربي').html).toContain('<blockquote dir="rtl">');
+    expect(renderDocument('> An English quote').html).toContain('<blockquote dir="ltr">');
+  });
+});

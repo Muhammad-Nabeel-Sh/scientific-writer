@@ -488,10 +488,47 @@ All four Phase 5 tasks are done.
 
 | ID | Owner | Task | Done when |
 |---|---|---|---|
-| X1 | [CL] | **Migrate textarea → CodeMirror 6** with `EditorView.perLineTextDirection`, markdown + LaTeX-in-math highlighting, native history (removes the custom stack), decorations for spelling and math diagnostics, `\` autocomplete from the registry. Keep the `insertAtCursor` API so all dialogs keep working. | All toolbar actions and dialogs work; undo per tab is native |
-| X2 | [CL] | **Split `Editor.svelte`**: toolbar component, dialog host (one `activeDialog` enum instead of 20 booleans), editor core. | Editor.svelte < 400 lines |
-| X3 | [CL] | **Incremental preview** for long documents: render per top-level block with caching keyed by block source hash; or render only the visible chapter. | 300-page fixture stays responsive |
+| X1 ✅ | [CL] | **Migrate textarea → CodeMirror 6** with `EditorView.perLineTextDirection`, markdown + LaTeX-in-math highlighting, native history (removes the custom stack), decorations for spelling and math diagnostics, `\` autocomplete from the registry. Keep the `insertAtCursor` API so all dialogs keep working. | All toolbar actions and dialogs work; undo per tab is native |
+| X2 ✅ | [CL] | **Split `Editor.svelte`**: toolbar component, dialog host (one `activeDialog` enum instead of 20 booleans), editor core. | Editor.svelte < 400 lines |
+| X3 ✅ | [CL] | **Incremental preview** for long documents: render per top-level block with caching keyed by block source hash; or render only the visible chapter. | 300-page fixture stays responsive |
 | X4 | [OC] | Move hadith/Quran fuzzy search into a Web Worker (if hadith stays JSON) — skip if P1.8 moved it to SQLite FTS. | — |
+
+#### Phase 6 status (2026-11-15)
+
+X1–X3 are done (Claude). X4 is opencode's and still open.
+
+- **X1 — CodeMirror 6** (`src/lib/editor/`, `CodeEditor.svelte`):
+  - **Direction:** per-line text direction from the first strong letter, with the formula's TeX excluded. Blank lines inherit the editor's direction.
+  - **Highlighting:** Markdown, plus LaTeX inside math (commands, registry symbols, braces, scripts, comments).
+  - **Bidi:** each formula is a left-to-right bidi isolate (`bidiIsolatedRanges`), so the cursor moves logically. Arabic runs inside a formula are right-to-left islands, so `\rsum_{ك=1}^{ن}` shows in source order.
+  - **History:** native undo/redo, one `EditorState` per note, so undo never crosses notes. The custom stack (`note-history.ts`) is gone.
+  - **Lists:** Enter continues lists (`list-continuation.ts`).
+  - **Autocomplete:** `\` inside math offers registry symbols and KaTeX catalog commands, ranked by prefix, substring and Arabic keyword. Each comes with a rendered preview and the caret inside the first argument.
+  - **Diagnostics:** math problems from the preview's warnings (located by line or by TeX, so inline formulas too) and spell-check results (UTF-16 offsets from L1) appear as `@codemirror/lint` underlines with Arabic messages.
+  - **Keybindings:** the store's bindings and Ctrl+1–6 work as before.
+  - **API:** dialogs use `$editorApi` (`insertAtCursor`, `appendText`, `replaceRange`, `replaceAll`, `scrollToLine` …), which replaces `editorRef`.
+- **X2 — split:**
+  - **Files:** `Editor.svelte` (26 lines) composes `EditorToolbar`, `CodeEditor`, `EditorInsertBar` and `EditorDialogs`.
+  - **Dialogs:** one `activeDialog` store; the table editor carries its table.
+  - **Commands:** shared in `src/lib/editor/commands.ts`.
+- **X3 — 300-page fixture** (`__tests__/fixtures/long-document.ts`: ~79k words, ~5,000 formulas, 1,200 footnotes):
+  - **Blocks:** `renderDocument` returns `blockHtml` per top-level block. Raw HTML that wraps Markdown stays one block.
+  - **Preview patching:** `PreviewBlocks` sanitises and replaces only changed blocks. Editing one paragraph re-sanitises one block. Long notes (more than 400 blocks) use `content-visibility: auto`.
+  - **KaTeX cache:** size-capped (~48 MB), with issues replayed. It is cleared when macros change.
+  - **footnote_tail:** markdown-it-footnote's tail rule went from quadratic to linear.
+  - **Settled content:** the outline and statistics follow `settledContent` (the text after typing pauses) instead of every keystroke.
+  - **Incremental math ranges:** math ranges in the editor update incrementally. Randomized tests compare them with a full scan over 12,000 edits.
+  - **Debounce:** the preview debounce adapts (twice the last render time).
+  - **Measured in Chromium on the fixture:**
+
+    | Step | Before | After |
+    |---|---|---|
+    | Keystroke in the editor | — | 15–25 ms |
+    | Render after an edit | 1.3 s | 0.12 s (Node) / ~0.4 s (browser) |
+    | Preview DOM update after an edit | full re-sanitise of 11 MB | one block, ~120 ms including layout |
+- **Fixes found on the way:**
+  - A blockquote with `dir="auto"` always resolved to LTR, because the paragraphs inside carry their own `dir`. It now takes the direction of its first strong letter.
+  - List direction detection copied the whole token array for every list.
 
 ### Phase 7 — Polish (opencode)
 

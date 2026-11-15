@@ -45,6 +45,24 @@ let macros: Record<string, string> = {};
 /** Replace the macro table (called by the symbol registry whenever it changes). */
 export function setMathMacros(next: Record<string, string>): void {
   macros = { ...next };
+  renderCache.clear();
+  renderCacheChars = 0;
+}
+
+/**
+ * Rendered formulas (X3): a long document re-renders on every keystroke, and
+ * KaTeX is most of that time. Keyed by everything that affects the output;
+ * the issues are cached too and replayed, so diagnostics stay complete.
+ * Cleared when the macros change; least recently used entries go first when
+ * full. Capped by size, not count: a 300-page book has ~5,000 distinct
+ * formulas, and a count cap below that thrashes on every full render.
+ */
+const RENDER_CACHE_MAX_CHARS = 24_000_000; // ≈ 48 MB of UTF-16
+let renderCacheChars = 0;
+const renderCache = new Map<string, { html: string; issues: MathIssue[] }>();
+
+function cacheKey(tex: string, opts: MathRenderOptions): string {
+  return `${opts.display ? 'D' : 'I'}${opts.dir ?? 'ltr'}${opts.digits ?? ''}\u0000${tex}`;
 }
 
 export function getMathMacros(): Readonly<Record<string, string>> {
@@ -98,6 +116,29 @@ function toIssue(e: unknown): MathIssue {
 }
 
 export function renderMath(tex: string, opts: MathRenderOptions): string {
+  const key = cacheKey(tex, opts);
+  const hit = renderCache.get(key);
+  if (hit) {
+    // refresh recency
+    renderCache.delete(key);
+    renderCache.set(key, hit);
+    for (const i of hit.issues) opts.onIssue?.(i);
+    return hit.html;
+  }
+  const issues: MathIssue[] = [];
+  const html = renderMathUncached(tex, { ...opts, onIssue: (i) => issues.push(i) });
+  renderCache.set(key, { html, issues });
+  renderCacheChars += key.length + html.length;
+  while (renderCacheChars > RENDER_CACHE_MAX_CHARS && renderCache.size > 1) {
+    const [oldKey, old] = renderCache.entries().next().value!;
+    renderCache.delete(oldKey);
+    renderCacheChars -= oldKey.length + old.html.length;
+  }
+  for (const i of issues) opts.onIssue?.(i);
+  return html;
+}
+
+function renderMathUncached(tex: string, opts: MathRenderOptions): string {
   const rtl = opts.dir === 'rtl';
   const base = {
     displayMode: opts.display,

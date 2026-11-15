@@ -62,6 +62,10 @@ export interface RenderWarning {
   code?: string;
   /** For 'undefined-macro': the macro name without backslash (feeds "add as custom symbol"). */
   macro?: string;
+  /** For math warnings: the formula's TeX (lets the editor find inline formulas). */
+  tex?: string;
+  /** For math warnings: display (block) or inline formula. */
+  display?: boolean;
 }
 
 export interface RenderEnv {

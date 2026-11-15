@@ -3,18 +3,21 @@
   import { invoke } from '@tauri-apps/api/core';
 
   export let text: string;
+  // Errors carry UTF-16 offsets (start/end) from the Rust tokenizer (Phase 5, L1).
+  type SpellError = { word: string; suggestions: string[]; start?: number; end?: number };
 
-  const dispatch = createEventDispatcher<{ close: void; replace: { word: string; replacement: string } }>();
+  const dispatch = createEventDispatcher<{ close: void; replace: { word: string; replacement: string }; checked: SpellError[] }>();
 
   let loading = true;
-  let errors: { word: string; suggestions: string[] }[] = [];
+  let errors: SpellError[] = [];
   let totalChecked = 0;
   let replacing = '';
 
   onMount(async () => {
     try {
-      const result = await invoke<{ word: string; suggestions: string[] }[]>('check_spelling', { text });
+      const result = await invoke<SpellError[]>('check_spelling', { text });
       errors = result;
+      dispatch('checked', result);
     } catch (e) {
       errors = [];
       console.error('Spellcheck error:', e);

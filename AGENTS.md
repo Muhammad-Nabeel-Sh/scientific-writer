@@ -59,6 +59,17 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 - Arabic UI labels throughout (e.g., "ملاحظة جديدة.md", "إعادة تسمية")
 - CSS custom properties in `src/app.css`
 
+## Editor
+- **CodeMirror 6** (`src/lib/editor/cm.ts`, `CodeEditor.svelte`). Components never
+  touch the view: use `$editorApi` (`insertAtCursor`, `appendText`,
+  `replaceRange`, `scrollToLine` …). One `EditorState` (and undo history) per note.
+- `Editor.svelte` composes `EditorToolbar`, `CodeEditor`, `EditorInsertBar` and
+  `EditorDialogs`; open a dialog with `activeDialog.set({ id })`, never a local boolean.
+- Shared toolbar/keyboard commands live in `src/lib/editor/commands.ts`.
+- The preview patches per top-level block (`src/lib/preview-blocks.ts`,
+  `renderDocument().blockHtml`); whole-document analyses (outline, stats) follow
+  `settledContent`, not `noteContent`, so typing in long notes stays fast.
+
 ## Math symbols
 - **Import math only from `$lib/math`** (`src/lib/math/index.ts`): it registers the
   built-in symbol sets. Never import `katex` outside

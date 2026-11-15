@@ -52,7 +52,7 @@ exports[`renderMarkdown golden snapshots > renders classical-book-intro.md 1`] =
 <li dir="auto">استخدم <code>:::hashiyah</code> للحواشي</li>
 <li dir="auto">استخدم <span class="interlinear-unit"><span class="interlinear-base">\`</span><span class="interlinear-gloss">كلمة</span></span>) للتعليق بين السطور</li>
 </ol>
-<blockquote dir="auto">
+<blockquote dir="rtl">
 <p dir="auto">هذا النموذج معد للتطوير ويمكن إضافة المزيد من النصوص التراثية من كتب الفقه والحديث والتفسير والنحو.</p>
 </blockquote>
 "
@@ -64,7 +64,7 @@ exports[`renderMarkdown golden snapshots > renders classical-hawashi.md 1`] = `
 <h2 dir="auto">منهج الحواشي</h2>
 <p dir="auto">تكتب الحواشي بأسلوب موجز، وترقم بأرقام مستقلة لكل صفحة أو لكل باب.</p>
 <h3 dir="auto">أمثلة من حواشي كتب الفقه</h3>
-<blockquote dir="auto">
+<blockquote dir="rtl">
 <p dir="auto">(١) قال الإمام النووي في المجموع: الماء الطهور هو الباقي على خلقته.</p>
 <p dir="auto">(٢) قال ابن حجر في الفتح: المسح على الخفين جائز بالإجماع.</p>
 <p dir="auto">(٣) ذهب الحنفية إلى أن مسح الرأس يجب بمقدار الربع.</p>

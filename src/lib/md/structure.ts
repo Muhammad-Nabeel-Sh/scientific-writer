@@ -185,6 +185,12 @@ function inlineText(tokens: Token[], from: number, closeType: string): string {
   return s;
 }
 
+/** The first inline token after `i` (without copying the token array). */
+function firstInline(tokens: Token[], i: number): Token | undefined {
+  for (let j = i + 1; j < tokens.length; j++) if (tokens[j].type === 'inline') return tokens[j];
+  return undefined;
+}
+
 function number(state: StateCore): void {
   const env = state.env as RenderEnv;
   const t = state.tokens;
@@ -198,8 +204,12 @@ function number(state: StateCore): void {
       case 'paragraph_open':
         if (!tok.hidden) tok.attrSet('dir', 'auto');
         break;
-      case 'heading_open':
       case 'blockquote_open':
+        // Not dir="auto": that skips children with their own dir (every <p>),
+        // so a quote always came out left to right.
+        tok.attrSet('dir', detectDir(firstInline(t, i)?.content ?? ''));
+        break;
+      case 'heading_open':
       case 'th_open':
       case 'td_open':
       case 'list_item_open':
@@ -207,8 +217,7 @@ function number(state: StateCore): void {
         break;
       case 'bullet_list_open':
       case 'ordered_list_open': {
-        const first = t.slice(i + 1).find((x) => x.type === 'inline');
-        tok.attrSet('dir', detectDir(first?.content ?? ''));
+        tok.attrSet('dir', detectDir(firstInline(t, i)?.content ?? ''));
         if (tok.type === 'ordered_list_open' && env.arabicNumbers) tok.attrJoin('class', 'sw-num-ai');
         break;
       }

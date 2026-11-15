@@ -2,8 +2,33 @@ import type MarkdownIt from 'markdown-it';
 import footnote from 'markdown-it-footnote';
 import { formatNumber } from './md/env';
 
+/**
+ * markdown-it-footnote's footnote_tail does `state.tokens = state.tokens.concat(…)`
+ * once per footnote, copying the whole token array each time: quadratic, 250 ms
+ * for a 300-page book with 1,200 footnotes. While that rule runs, the token
+ * array is an AppendArray whose concat appends in place (same result, linear).
+ */
+class AppendArray<T> extends Array<T> {
+  // filter()/map() create AppendArrays too (Symbol.species), so the array
+  // footnote_tail filters into keeps the fast concat.
+  concat(...items: (T | ConcatArray<T>)[]): T[] {
+    for (const item of items) {
+      if (Array.isArray(item)) for (const x of item) this.push(x);
+      else this.push(item as T);
+    }
+    return this;
+  }
+}
+
 export function footnotePlugin(md: MarkdownIt): void {
   md.use(footnote);
+
+  md.core.ruler.before('footnote_tail', 'footnote_tail_fast_concat', (state) => {
+    Object.setPrototypeOf(state.tokens, AppendArray.prototype);
+  });
+  md.core.ruler.after('footnote_tail', 'footnote_tail_plain_array', (state) => {
+    Object.setPrototypeOf(state.tokens, Array.prototype);
+  });
 
   // Extract footnote plain-text content for hover preview titles.
   // Runs after footnote_tail has populated the footnotes in the token stream.

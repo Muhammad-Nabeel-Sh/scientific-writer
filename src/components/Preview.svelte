@@ -2,7 +2,7 @@
   import {
     noteContent, previewRef, bibEntries, citedKeys, missingCitationKeys,
     digitStyle, ligatureSettings,
-    fontSettings, kashidaConfig, hierarchy, activeNoteId, symbolEditorRequest,
+    fontSettings, kashidaConfig, hierarchy, activeNoteId, symbolEditorRequest, renderWarnings,
   } from "$lib/stores";
   import { mathRegistryVersion } from "$lib/math";
   import { renderDocument, type DigitStyle } from "$lib/markdown";
@@ -13,9 +13,14 @@
   import { applyKashida, clearKashida } from "$lib/kashida";
   import { wikiLinkResolver } from "$lib/backlinks";
   import { sanitizeHtml } from "$lib/sanitize";
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy } from "svelte";
+  import { PreviewBlocks } from "$lib/preview-blocks";
 
   const RENDER_DELAY = 150;
+  // Long documents take longer to render: wait for a longer pause in typing
+  // (twice the last render time) so rendering never interrupts typing (X3).
+  let lastRenderMs = 0;
+  const LONG_DOCUMENT_BLOCKS = 400;
 
   let content = "";
   let entries: BibEntry[] = [];
@@ -24,7 +29,8 @@
 
   let workspaceDir = "";
   let previewEl: HTMLDivElement;
-  let html = "";
+  const blocks = new PreviewBlocks(sanitizeHtml);
+  let prevKashida = "";
   let prevKashidaEnabled = false;
   let previewStyle = "";
   let renderTimer: ReturnType<typeof setTimeout> | undefined;
@@ -83,7 +89,7 @@
       void renderNow(seq, text, bib, digit, kashida, resolver, wsDir).catch((e) =>
         console.error("[preview] render failed:", e),
       );
-    }, RENDER_DELAY);
+    }, Math.max(RENDER_DELAY, Math.min(2000, 2 * lastRenderMs)));
   }
 
   async function renderNow(
@@ -95,22 +101,33 @@
     resolver: (name: string) => string | null,
     wsDir: string,
   ) {
+    const started = performance.now();
     const result = renderDocument(text, {
       bibEntries: bib,
       digitStyle: digit,
       resolveWikiLink: resolver,
     });
-    html = sanitizeHtml(resolveAssets(result.html, wsDir));
+    if (seq !== renderSeq || !previewEl) return;
+    // Only blocks whose HTML changed are sanitised and replaced (X3).
+    const kashidaKey = JSON.stringify(kashida);
+    const force = kashidaKey !== prevKashida;
+    prevKashida = kashidaKey;
+    // content-visibility for long notes only (see app.css, .pv-long)
+    previewEl.classList.toggle("pv-long", result.blockHtml.length > LONG_DOCUMENT_BLOCKS);
+    const changed = blocks.update(
+      previewEl,
+      result.blockHtml.map((b) => resolveAssets(b, wsDir)),
+      force,
+    );
     $citedKeys = result.citations.used;
     $missingCitationKeys = result.citations.missing;
+    $renderWarnings = result.warnings;
+    lastRenderMs = performance.now() - started;
 
-    // Wait until the new HTML is in the DOM before measuring/applying kashida.
-    await tick();
-    if (seq !== renderSeq || !previewEl) return;
-
+    // Kashida measures layout: apply it to the new blocks only (all blocks
+    // were rebuilt when its settings changed).
     if (kashida.enabled) {
-      clearKashida(previewEl);
-      applyKashida(previewEl, { enabled: true, targetFill: kashida.targetFill });
+      for (const el of changed) applyKashida(el, { enabled: true, targetFill: kashida.targetFill });
     } else if (prevKashidaEnabled) {
       clearKashida(previewEl);
     }
@@ -152,5 +169,5 @@
 
 </script>
 
-<div bind:this={previewEl} class="preview" dir="auto" style={previewStyle} on:click={handlePreviewClick} on:keydown={handlePreviewKeydown} role="none">{@html html}</div>
+<div bind:this={previewEl} class="preview" dir="auto" style={previewStyle} on:click={handlePreviewClick} on:keydown={handlePreviewKeydown} role="none"></div>
 

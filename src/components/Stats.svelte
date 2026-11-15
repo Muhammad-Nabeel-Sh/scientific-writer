@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { noteContent, hierarchy } from '$lib/stores';
+  import { settledContent as noteContent, hierarchy } from '$lib/stores';
   import type { TreeNode } from '$lib/stores';
   import { computeStats, addStats } from '$lib/stats';
   import type { NoteStats } from '$lib/stats';

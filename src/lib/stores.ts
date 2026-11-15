@@ -1,5 +1,8 @@
 import { writable, derived } from 'svelte/store';
 import { analyzeOutline, type DigitStyle } from './markdown';
+import type { EditorApi } from './editor/cm';
+import type { RenderWarning } from './md/env';
+import type { SpellingError } from './editor/diagnostics';
 
 export interface TreeNode {
   id: string;
@@ -135,10 +138,35 @@ export const activeNote = derived([hierarchy, activeNoteId], ([$hierarchy, $id])
   return find($hierarchy);
 });
 
-export const editorRef = writable<HTMLTextAreaElement | null>(null);
+/** The note editor (CodeMirror) as an API: insertAtCursor, scrollToLine … */
+export const editorApi = writable<EditorApi | null>(null);
+/** Warnings from the last preview render (math problems feed editor diagnostics). */
+export const renderWarnings = writable<RenderWarning[]>([]);
+
+/** Editor dialogs: at most one is open (X2). `table-editor` carries its table. */
+export type EditorDialog =
+  | { id: 'quran' | 'hadith' | 'citation' | 'equation' | 'environment' | 'diacritic' | 'tafqit' | 'date'
+      | 'dictionary' | 'code' | 'spellcheck' | 'typography' | 'wikilink' | 'table' }
+  | { id: 'table-editor'; table: any; start: number; end: number };
+export const activeDialog = writable<EditorDialog | null>(null);
+/** Result of the last spell check, shown as editor diagnostics until the next check. */
+export const spellingErrors = writable<SpellingError[]>([]);
 export const previewRef = writable<HTMLElement | null>(null);
 export const activeHeadingId = writable<string | null>(null);
-export const outlineItems = derived(noteContent, ($c) => analyzeOutline($c));
+/**
+ * The note text once typing pauses (X3). Whole-document analyses (outline,
+ * statistics) follow this instead of every keystroke: on a 300-page book a
+ * full parse takes ~250 ms and would stall typing.
+ */
+export const settledContent = derived(
+  noteContent,
+  ($c, set) => {
+    const t = setTimeout(() => set($c), $c.length > 100_000 ? 600 : 200);
+    return () => clearTimeout(t);
+  },
+  '',
+);
+export const outlineItems = derived(settledContent, ($c) => analyzeOutline($c));
 
 export const digitStyle = writable<DigitStyle>('auto');
 

@@ -82,13 +82,7 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 .actions button { background: none; border: none; cursor: pointer; padding: 2px 4px; font-size: 0.8rem; }
 .children { margin-inline-start: 16px; }
 
-/* Editor */
-.editor {
-  width: 100%; height: 100%; background: transparent; color: var(--fg);
-  border: none; outline: none; resize: none; font-family: var(--font-serif);
-  font-size: 1.1rem; line-height: 1.6; direction: auto;
-  unicode-bidi: plaintext; text-align: start;
-}
+/* Editor: CodeMirror, themed in src/lib/editor/cm.ts */
 
 /* Preview */
 .preview {
@@ -823,3 +817,23 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
   src: url('/fonts/readexpro-v27-SLXYc1bJ7HE5YDoGPuzj_dh8uc7wUy8ZQQyX2IwwZEw.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
+
+/* Incremental preview: one wrapper per top-level block (src/lib/preview-blocks.ts).
+   Short notes: the wrapper takes no part in layout (display: contents).
+   Long notes (.pv-long, set by Preview.svelte): content-visibility skips
+   layout and paint of off-screen blocks, which keeps a 300-page book
+   responsive (X3). Its containment has two side effects, handled here:
+   - block margins no longer collapse into each other: the last child's
+     bottom margin is dropped, so the gap is the next block's top margin
+     (the collapsed value whenever top >= bottom, as for p and headings);
+   - painting is clipped to the wrapper: it extends into the preview's
+     padding so list markers and quote bars hanging outside stay visible. */
+.preview > .pv-block { display: contents; }
+.preview.pv-long > .pv-block {
+  display: block;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3em;
+  padding-inline: 2rem;
+  margin-inline: -2rem;
+}
+.preview.pv-long > .pv-block > :last-child { margin-bottom: 0; }
