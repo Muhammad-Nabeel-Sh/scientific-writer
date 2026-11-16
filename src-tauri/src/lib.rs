@@ -435,6 +435,156 @@ async fn read_hadith_book(app: tauri::AppHandle, book: String) -> Result<String,
     .map_err(|e| format!("hadith task: {}", e))?
 }
 
+/// One SQLite connection shared by hadith FTS queries (opened on first use).
+struct HadithState {
+    conn: Mutex<Option<Connection>>,
+}
+
+fn hadith_db_path(app: &tauri::AppHandle) -> PathBuf {
+    resource_path(app, "db/hadith.sqlite", "src-tauri/db/hadith.sqlite")
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HadithSearchResult {
+    id: i64,
+    id_in_book: i64,
+    book_key: String,
+    book_title: String,
+    chapter: String,
+    arabic: String,
+    english: String,
+}
+
+#[derive(Serialize)]
+struct HadithStatus {
+    available: bool,
+    total: usize,
+    books: usize,
+}
+
+/// Build an FTS5 query: every normalized token is a quoted prefix, joined by AND.
+/// Example: `"الصلاه"* AND "النيه"*`. Keep normalization in sync with
+/// `scripts/build-hadith-db.py`.
+fn hadith_match_query(query: &str) -> Option<String> {
+    let normalized = normalize_arabic(query);
+    let terms: Vec<String> = normalized
+        .split_whitespace()
+        .filter(|term| term.chars().count() >= 2)
+        .map(|term| format!("\"{}\"*", term.replace('"', "\"\"")))
+        .collect();
+    if terms.is_empty() {
+        None
+    } else {
+        Some(terms.join(" AND "))
+    }
+}
+
+fn search_hadith_conn(
+    conn: &Connection,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<HadithSearchResult>, String> {
+    let Some(match_query) = hadith_match_query(query) else {
+        return Ok(Vec::new());
+    };
+    let limit = limit.clamp(1, 200) as i64;
+    let mut stmt = conn
+        .prepare(
+            "SELECT h.id, h.id_in_book, h.book_key, b.title_ar, \
+                    COALESCE(NULLIF(h.chapter_ar, ''), h.chapter_en, ''), h.arabic, h.english \
+             FROM hadiths_fts \
+             JOIN hadiths h ON h.id = hadiths_fts.rowid \
+             JOIN books b ON b.key = h.book_key \
+             WHERE hadiths_fts MATCH ?1 \
+             ORDER BY bm25(hadiths_fts, 10.0, 2.0, 1.0), h.id \
+             LIMIT ?2",
+        )
+        .map_err(|e| format!("prepare hadith search: {}", e))?;
+    let rows = stmt
+        .query_map(rusqlite::params![match_query, limit], |row| {
+            Ok(HadithSearchResult {
+                id: row.get(0)?,
+                id_in_book: row.get(1)?,
+                book_key: row.get(2)?,
+                book_title: row.get(3)?,
+                chapter: row.get(4)?,
+                arabic: row.get(5)?,
+                english: row.get(6)?,
+            })
+        })
+        .map_err(|e| format!("query hadith: {}", e))?;
+
+    let mut results = Vec::new();
+    for row in rows {
+        results.push(row.map_err(|e| format!("hadith row: {}", e))?);
+    }
+    Ok(results)
+}
+
+fn hadith_status_conn(conn: &Connection) -> HadithStatus {
+    let count = |sql: &str| -> usize {
+        conn.query_row(sql, [], |row| row.get::<_, i64>(0))
+            .unwrap_or(0) as usize
+    };
+    HadithStatus {
+        available: true,
+        total: count("SELECT count(*) FROM hadiths"),
+        books: count("SELECT count(*) FROM books"),
+    }
+}
+
+/// Run `f` with the pooled connection. Missing database files are an error, so
+/// the frontend can fall back to the bundled JSON books.
+fn with_hadith_conn<T>(
+    app: &tauri::AppHandle,
+    f: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let state = app.state::<HadithState>();
+    let mut guard = state.conn.lock().map_err(|e| e.to_string())?;
+    if guard.is_none() {
+        let path = hadith_db_path(app);
+        if !path.exists() {
+            return Err(format!("hadith database not found: {}", path.display()));
+        }
+        let conn = Connection::open(&path)
+            .map_err(|e| format!("open hadith db {:?}: {}", path, e))?;
+        *guard = Some(conn);
+    }
+    f(guard.as_ref().unwrap())
+}
+
+fn hadith_status_blocking(app: &tauri::AppHandle) -> HadithStatus {
+    with_hadith_conn(app, |conn| Ok(hadith_status_conn(conn))).unwrap_or(HadithStatus {
+        available: false,
+        total: 0,
+        books: 0,
+    })
+}
+
+/// `true` + row count when the optional FTS database is present.
+#[tauri::command]
+async fn get_hadith_status(app: tauri::AppHandle) -> HadithStatus {
+    tauri::async_runtime::spawn_blocking(move || hadith_status_blocking(&app))
+        .await
+        .unwrap_or(HadithStatus { available: false, total: 0, books: 0 })
+}
+
+#[tauri::command]
+async fn search_hadith(
+    app: tauri::AppHandle,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<HadithSearchResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        with_hadith_conn(&app, |conn| {
+            search_hadith_conn(conn, &query, limit.unwrap_or(80))
+        })
+    })
+    .await
+    .map_err(|e| format!("hadith task: {}", e))?
+}
+
 // ── Arabic dictionary lookup ──────────────────────────────────────────
 
 #[derive(Serialize)]
@@ -798,6 +948,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(SpellcheckState { dict: Mutex::new(None) })
         .manage(DictState { conn: Mutex::new(None) })
+        .manage(HadithState { conn: Mutex::new(None) })
         .setup(|app| {
             let handle = app.handle();
             let default_ws = workspace_dir(handle);
@@ -832,6 +983,8 @@ pub fn run() {
             list_assets,
             get_hadith_books,
             read_hadith_book,
+            get_hadith_status,
+            search_hadith,
             search_dictionary,
             list_dictionaries,
             check_spelling,
@@ -1048,5 +1201,91 @@ mod tests {
         let fallback = search_dict(&conn, "كتاب", "mujamul_wasith", false).unwrap();
         assert_eq!(fallback.len(), 1);
         assert_eq!(fallback[0].meanings, "book");
+    }
+
+    #[test]
+    fn hadith_match_query_normalizes_and_prefixes_each_token() {
+        assert_eq!(
+            hadith_match_query("الْأَعْمَالُ"),
+            Some("\"الاعمال\"*".to_string())
+        );
+        assert_eq!(
+            hadith_match_query("الصلاة   النية"),
+            Some("\"الصلاه\"* AND \"النيه\"*".to_string())
+        );
+        assert_eq!(hadith_match_query("a"), None);
+        assert_eq!(hadith_match_query("   "), None);
+    }
+
+    fn hadith_test_connection() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE books (key TEXT PRIMARY KEY, title_ar TEXT);
+            CREATE TABLE hadiths (
+              id INTEGER PRIMARY KEY,
+              id_in_book INTEGER,
+              book_key TEXT,
+              chapter_ar TEXT,
+              chapter_en TEXT,
+              arabic TEXT,
+              english TEXT,
+              arabic_norm TEXT,
+              chapter_norm TEXT
+            );
+            CREATE VIRTUAL TABLE hadiths_fts USING fts5(
+              arabic_norm, chapter_norm, english,
+              content='hadiths', content_rowid='id'
+            );
+            INSERT INTO books VALUES ('bukhari', 'صحيح البخاري');
+            INSERT INTO hadiths VALUES
+              (1, 1, 'bukhari', 'بدء الوحي', 'Revelation',
+               'إِنَّمَا الْأَعْمَالُ بِالنِّيَّاتِ',
+               'Actions are but by intentions',
+               'انما الاعمال بالنيات', 'بدء الوحي'),
+              (2, 2, 'bukhari', 'كتاب الإيمان', 'Faith',
+               'بُنِيَ الْإِسْلَامُ عَلَى خَمْسٍ',
+               'Islam is based on five pillars',
+               'بني الاسلام علي خمس', 'كتاب الايمان');
+            INSERT INTO hadiths_fts(hadiths_fts) VALUES('rebuild');
+            "#,
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn hadith_fts_search_matches_arabic_chapter_and_english() {
+        let conn = hadith_test_connection();
+
+        // Vocalized query finds the diacritic-free indexed text.
+        let arabic = search_hadith_conn(&conn, "الأعمال", 10).unwrap();
+        assert_eq!(arabic.len(), 1);
+        assert_eq!(arabic[0].id_in_book, 1);
+        assert_eq!(arabic[0].book_title, "صحيح البخاري");
+        assert_eq!(arabic[0].chapter, "بدء الوحي");
+        assert_eq!(arabic[0].english, "Actions are but by intentions");
+
+        let chapter = search_hadith_conn(&conn, "الوحي", 10).unwrap();
+        assert_eq!(chapter.len(), 1);
+        assert_eq!(chapter[0].id_in_book, 1);
+
+        let english = search_hadith_conn(&conn, "pillars", 10).unwrap();
+        assert_eq!(english.len(), 1);
+        assert_eq!(english[0].id_in_book, 2);
+
+        // Several terms are ANDed rather than treated as one phrase.
+        let multi = search_hadith_conn(&conn, "الاسلام خمس", 10).unwrap();
+        assert_eq!(multi.len(), 1);
+        assert_eq!(multi[0].id_in_book, 2);
+    }
+
+    #[test]
+    fn hadith_status_reports_rows_and_books() {
+        let conn = hadith_test_connection();
+        let status = hadith_status_conn(&conn);
+        assert!(status.available);
+        assert_eq!(status.total, 2);
+        assert_eq!(status.books, 1);
     }
 }
