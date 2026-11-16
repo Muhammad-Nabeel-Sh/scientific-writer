@@ -1,10 +1,53 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from "svelte";
+  import { t, type MessageKey } from "$lib/i18n";
 
   const dispatch = createEventDispatcher<{ close: void }>();
 
   let visible = true;
   let fading = false;
+
+  /**
+   * One line per area. `text` (proper nouns, left to right) may link to `href`;
+   * `note` is an Arabic remark from the catalogue, linked to `noteHref` if set.
+   */
+  const tech: { label: MessageKey; text: string; href?: string; note?: MessageKey; noteHref?: string }[] = [
+    { label: "splash.labels.ui", text: "SvelteKit 2 · TypeScript · Vite 6" },
+    { label: "splash.labels.editor", text: "CodeMirror 6" },
+    { label: "splash.labels.desktop", text: "Tauri v2 (Rust) · rusqlite · SQLite FTS5" },
+    { label: "splash.labels.rendering", text: "markdown-it · KaTeX · highlight.js · DOMPurify" },
+    { label: "splash.labels.mathFont", text: "Katib Math", note: "splash.notes.mathFont" },
+    { label: "splash.labels.export", text: "LaTeX (XeLaTeX) · Typst · Pandoc" },
+    { label: "splash.labels.search", text: "fuse.js · @umalqura/core" },
+    {
+      label: "splash.labels.spelling",
+      text: "Hunspell · spellbook",
+      note: "splash.notes.spelling",
+      noteHref: "https://github.com/LibreOffice/dictionaries",
+    },
+    {
+      label: "splash.labels.dictionaries",
+      text: "arabic_lexicons",
+      href: "https://github.com/wizsk/arabic_lexicons",
+      note: "splash.notes.dictionaries",
+    },
+    {
+      label: "splash.labels.hadith",
+      text: "hadith-json",
+      href: "https://github.com/spearkkk/hadith-json",
+      note: "splash.notes.hadith",
+    },
+    { label: "splash.labels.quran", text: "Tanzil.net", href: "https://tanzil.net" },
+  ];
+
+  /** AI agents that helped build the app; Claude first. */
+  const agents: { name: string; lead?: boolean }[] = [
+    { name: "Claude", lead: true },
+    { name: "OpenCode" },
+    { name: "ChatGPT" },
+    { name: "Qwen" },
+    { name: "Gemini" },
+  ];
 
   onMount(() => {
     const timer = setTimeout(() => {
@@ -37,86 +80,50 @@
     role="presentation"
   >
     <div class="splash-card" dir="rtl">
-      <div class="badge">إصدار تجريبي</div>
+      <div class="badge">{t("splash.badge")}</div>
 
-      <h1 class="title">الكاتب العلمي</h1>
+      <h1 class="title">{t("splash.title")}</h1>
       <p class="subtitle">Scientific Writer</p>
-      <p class="tagline">محرر نصوص علمية عربية متكامل</p>
+      <p class="tagline">{t("splash.tagline")}</p>
+      <p class="features">{t("splash.features")}</p>
 
       <div class="divider"></div>
 
       <section>
-        <h2>التقنيات المستخدمة</h2>
+        <h2>{t("splash.techHeading")}</h2>
         <div class="grid">
-          <div class="item">
-            <span class="label">الواجهة:</span>SvelteKit · TypeScript · Vite
-          </div>
-          <div class="item">
-            <span class="label">الحزمة المكتبية:</span>Tauri v2 (Rust) ·
-            rusqlite
-          </div>
-          <div class="item">
-            <span class="label">الصياغة:</span>markdown-it · KaTeX ·
-            highlight.js
-          </div>
-          <div class="item">
-            <span class="label">الترقيم:</span>@umalqura/core · fuse.js
-          </div>
-          <div class="item">
-            <span class="label">التصدير:</span>Pandoc
-          </div>
-          <div class="item">
-            <span class="label">التدقيق الإملائي:</span>Hunspell · spellbook
-            (<a
-              href="https://github.com/LibreOffice/dictionaries"
-              >قاموس LibreOffice العربي</a
-            >)
-          </div>
-          <div class="item">
-            <span class="label">القواميس:</span><a
-              href="https://github.com/wizsk/arabic_lexicons">arabic_lexicons</a
-            > (10 معاجم)
-          </div>
-          <div class="item">
-            <span class="label">الحديث:</span><a
-              href="https://github.com/spearkkk/hadith-json">hadith-json</a
-            > (9 كتب)
-          </div>
-          <div class="item">
-            <span class="label">القرآن:</span><a href="https://tanzil.net"
-              >Tanzil.net</a
-            >
-          </div>
+          {#each tech as row}
+            <div class="item">
+              <span class="label">{t(row.label)}:</span>
+              <bdi dir="ltr">{#if row.href}<a href={row.href}>{row.text}</a>{:else}{row.text}{/if}</bdi>
+              {#if row.note}
+                <bdi class="note">{#if row.noteHref}<a href={row.noteHref}>{t(row.note)}</a>{:else}{t(row.note)}{/if}</bdi>
+              {/if}
+            </div>
+          {/each}
         </div>
       </section>
 
       <div class="divider"></div>
 
       <section>
-        <h2>بمساعدة الذكاء الاصطناعي</h2>
-        <div class="ai-grid">
-          <span class="ai-badge">OpenCode</span>
-          <span class="ai-badge">ChatGPT</span>
-          <span class="ai-badge">Qwen</span>
-          <span class="ai-badge">Gemini</span>
+        <h2>{t("splash.aiHeading")}</h2>
+        <div class="ai-grid" dir="ltr">
+          {#each agents as agent}
+            <span class="ai-badge" class:lead={agent.lead}>{agent.name}</span>
+          {/each}
         </div>
       </section>
 
       <div class="divider"></div>
 
       <section class="credit-section">
-        <p class="credit-line">د. محمد نبيل شعيشع</p>
-        <p class="credit-sub">
-          معيد بقسم الاستعاضة الصناعية بكلية طب الأسنان – جامعة فاروس
-          بالإسكندرية PUA
-        </p>
-        <p class="credit-sub">
-          طالب ماجستير في برنامج الاستعاضة الصناعية وزراعة الأسنان – جامعة فاروس
-          بالإسكندرية PUA
-        </p>
+        <p class="credit-line">{t("splash.credit.name")}</p>
+        <p class="credit-sub">{t("splash.credit.role1")}</p>
+        <p class="credit-sub">{t("splash.credit.role2")}</p>
       </section>
 
-      <p class="dismiss-hint">اضغط في أي مكان للإغلاق</p>
+      <p class="dismiss-hint">{t("splash.dismiss")}</p>
     </div>
   </div>
 {/if}
@@ -140,10 +147,10 @@
     background: linear-gradient(145deg, #1a1a2e, #16213e);
     border: 1px solid #2a2a4e;
     border-radius: 16px;
-    width: 520px;
+    width: min(680px, 92vw);
     max-height: 90vh;
     overflow-y: auto;
-    padding: 2.5rem 2rem;
+    padding: 1.8rem 2rem 1.4rem;
     text-align: center;
     box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
   }
@@ -155,7 +162,7 @@
     padding: 3px 12px;
     border-radius: 20px;
     border: 1px solid rgba(100, 200, 100, 0.3);
-    margin-bottom: 1rem;
+    margin-bottom: 0.6rem;
   }
   .title {
     font-family: var(--font-serif, serif);
@@ -179,7 +186,7 @@
   .divider {
     height: 1px;
     background: linear-gradient(90deg, transparent, #3a3a5e, transparent);
-    margin: 1.2rem 0;
+    margin: 0.9rem 0;
   }
   section {
     margin-bottom: 0.5rem;
@@ -192,15 +199,15 @@
     letter-spacing: 1px;
   }
   .grid {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 18px;
     text-align: right;
   }
   .item {
     font-size: 0.8rem;
     color: #bbb;
-    line-height: 1.6;
+    line-height: 1.5;
   }
   .item .label {
     color: #888;
@@ -224,6 +231,24 @@
     color: #c8a0ff;
     border: 1px solid rgba(200, 160, 255, 0.25);
   }
+  .features {
+    font-size: 0.8rem;
+    color: #8f9bb3;
+    margin: 0 0 0.5rem;
+    line-height: 1.7;
+  }
+  .item .note {
+    color: #888;
+    font-size: 0.75rem;
+    margin-inline-start: 6px;
+  }
+  /* Claude leads the list: Anthropic's warm clay tone */
+  .ai-badge.lead {
+    background: rgba(217, 119, 87, 0.18);
+    color: #f0a585;
+    border-color: rgba(217, 119, 87, 0.55);
+    font-weight: 700;
+  }
   .credit-section {
     margin-bottom: 0.3rem;
   }
@@ -242,6 +267,6 @@
   .dismiss-hint {
     font-size: 0.7rem;
     color: #555;
-    margin-top: 1rem;
+    margin-top: 0.6rem;
   }
 </style>

@@ -62,6 +62,8 @@ export interface LinkNode {
 export interface InlineMathNode {
   type: 'inlineMath';
   value: string;
+  /** 'rtl' for `$[rtl] … $` (exported left to right, like `$$[rtl]`). */
+  dir?: 'ltr' | 'rtl';
 }
 
 export interface FootnoteRefNode {

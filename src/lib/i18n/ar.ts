@@ -133,4 +133,37 @@ export const ar = {
   spellcheck: {
     title: 'التدقيق الإملائي',
   },
+  splash: {
+    badge: 'إصدار تجريبي',
+    title: 'الكاتب العلمي',
+    tagline: 'محرر نصوص علمية عربية متكامل',
+    features: 'كتابة عربية · رياضيات بالترميز العربي · قرآن وحديث ومعاجم · تصدير LaTeX وTypst وWord',
+    techHeading: 'التقنيات المستخدمة',
+    aiHeading: 'بمساعدة الذكاء الاصطناعي',
+    dismiss: 'اضغط في أي مكان للإغلاق',
+    labels: {
+      ui: 'الواجهة',
+      editor: 'المحرر',
+      desktop: 'الحزمة المكتبية',
+      rendering: 'الصياغة',
+      mathFont: 'خط الرياضيات',
+      export: 'التصدير',
+      search: 'البحث والتقويم',
+      spelling: 'التدقيق الإملائي',
+      dictionaries: 'القواميس',
+      hadith: 'الحديث',
+      quran: 'القرآن',
+    },
+    notes: {
+      dictionaries: '(10 معاجم)',
+      hadith: '(9 كتب)',
+      spelling: 'قاموس LibreOffice العربي',
+      mathFont: 'XITS Math + Amiri · حزمة katibmath لـ LaTeX',
+    },
+    credit: {
+      name: 'د. محمد نبيل شعيشع',
+      role1: 'معيد بقسم الاستعاضة الصناعية بكلية طب الأسنان – جامعة فاروس بالإسكندرية PUA',
+      role2: 'طالب ماجستير في برنامج الاستعاضة الصناعية وزراعة الأسنان – جامعة فاروس بالإسكندرية PUA',
+    },
+  },
 } as const;

@@ -41,8 +41,8 @@
     localStorage.setItem(OPTIONS_KEY, JSON.stringify({ dir, display, galleryTab }));
   } catch { /* storage unavailable */ }
 
-  // Right-to-left math is display-only (there is no inline RTL syntax), and so are labels.
-  $: effectiveDir = display ? dir : 'ltr';
+  // Both directions work inline ($[rtl] … $) and on their own line; labels are display-only.
+  $: effectiveDir = dir;
   $: labelProblem = display ? labelError(label) : null;
 
   // Equations and their math diagnostics come from the same parse the preview
@@ -136,13 +136,13 @@
           <div class="eq-options" dir="rtl">
             <div class="opt-group" role="radiogroup" aria-label="اتجاه المعادلة">
               <span class="opt-label">الاتجاه</span>
-              <button class="seg" class:active={effectiveDir === 'ltr'} disabled={!display}
+              <button class="seg" class:active={effectiveDir === 'ltr'}
                 role="radio" aria-checked={effectiveDir === 'ltr'}
                 title="الترميز الغربي: من اليسار إلى اليمين"
                 on:click={() => (dir = 'ltr')}>يسار ← يمين</button>
-              <button class="seg" class:active={effectiveDir === 'rtl'} disabled={!display}
+              <button class="seg" class:active={effectiveDir === 'rtl'}
                 role="radio" aria-checked={effectiveDir === 'rtl'}
-                title="الترميز العربي: من اليمين إلى اليسار (تجريبي) — يُدرج $$[rtl]"
+                title="الترميز العربي: من اليمين إلى اليسار (تجريبي) — يُدرج $$[rtl] أو $[rtl]"
                 on:click={() => (dir = 'rtl')}>يمين ← يسار</button>
             </div>
             <div class="opt-group" role="radiogroup" aria-label="نمط الإدراج">

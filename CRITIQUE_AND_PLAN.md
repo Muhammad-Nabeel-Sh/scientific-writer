@@ -555,6 +555,129 @@ All five polish tasks are done.
 - **ARCHITECTURE.md:** rewritten for the CodeMirror editor, incremental preview, front-matter/section numbering, the FTS databases, current commands and the 22-command backend.
 - **Table work:** `src/lib/__tests__/table-utils.test.ts` covers `extractTableAt` ranges/captions/alignment, the `parse → serialise → parse` identity for pipe tables, merged-cell HTML, auto-numbering, CSV/Tab parsing and `cloneTable` isolation.
 
+### Phase 8 — Intent-driven modes: Writer, Editor, Publisher (planned, not started)
+
+The app becomes **intent-driven**: the same document is worked on in one of
+three modes, chosen by what the user is doing right now. A mode is not a
+different file or a conversion step. It is a different *surface and toolset*
+over the same Markdown source, and the user can switch at any moment.
+
+| Mode | Intent | Main surface | Tools |
+|---|---|---|---|
+| **الكاتب — Writer** (today's app) | write content | CodeMirror source + continuous preview | Quran, hadith, citations, equations, symbols, dictionary, spell check, outline |
+| **المحرر — Editor** | revise and shape the text | the rendered document, continuous, editable block by block | named styles, font/paragraph formatting, comments and review, consistency checks (references, terms, numbering, citations) |
+| **الناشر — Publisher** | lay out and produce | paged view (pages / spreads) | layout presets, page setup, master pages, typography, preflight, PDF/print |
+
+**Principles**
+
+1. **One source of truth.** Markdown plus three side files per project:
+   - `layout.json`: the page model
+   - `styles.json`: named styles
+   - `{note}.review.json`: comments
+   Every mode reads and writes the same data, so every export still works and
+   the project stays diffable.
+2. **Modes are interchangeable.**
+   - Switching keeps the reading position and the selection, mapped through the source map (F2).
+   - It keeps the undo history: every edit, in any mode, is a CodeMirror transaction.
+   - It keeps the open dialogs' context.
+   - Switching is instant: it changes which panels are shown, never the data.
+3. **Nothing is mode-locked.** A writer can still glance at pages, and a
+   publisher can still fix a typo. Each mode only changes the *defaults*: which
+   surface is large, which toolbar is shown, which panels are open.
+4. **Layouts are presentation, templates are content.** The existing new-project
+   templates (thesis, article, book, lecture, classical book) stay content
+   scaffolds. Each one *suggests* a layout preset, and the user can change it
+   at any time without touching the text.
+
+#### 8.0 Foundations (needed by all three modes)
+
+| ID | Owner | Task | Done when |
+|---|---|---|---|
+| F1 | [CL] | **Mode shell.** `appMode` store (`writer` / `editor` / `publisher`), remembered per open tab. A mode switcher in the top bar: three segments, Ctrl+Alt+1/2/3, all strings in `i18n/ar.ts`. A `ModeShell.svelte` arranges the panels per mode; the existing components move into it unchanged. | Switching modes keeps text, caret and undo; tests for the mode store |
+| F2 | [CL] | **Source map.** Every rendered block carries `data-src-from/to` (markdown-it `token.map` plus character offsets). Inline offsets come from a renderer plugin that re-locates text tokens in the block source. API: `sourceToView(pos)` and `viewToSource(node, offset)`. | Property test: for random documents every mapped range equals its source slice |
+| F3 | [CL] | **Style model** (`styles.json`). Paragraph styles (متن، حاشية، عنوان فصل، شاهد شعري، آية، اقتباس، تعريف) and character styles (مصطلح، علم، تشديد). Each holds font, size, weight, colour, line height, alignment, indents, spacing and numbering. In Markdown: block attributes `{.حاشية}`, spans `[نص]{.مصطلح}` (Pandoc syntax, `markdown-it-attrs`, attribute allow-list, sanitised). Exported as CSS classes, Typst `show` rules, LaTeX environments and DOCX styles. | Same styled sample in preview, Typst, LaTeX and DOCX |
+| F4 | [CL] | **Page model** (`layout.json`), validated like `MathSymbol`:<br>• page size and orientation; inner/outer margins; binding side (right for Arabic)<br>• columns; header/footer templates; first-page and chapter-opening variants<br>• page-number style (Arabic-Indic, Western, abjad for front matter, Roman); chapter start (any/odd)<br>• widows/orphans; baseline grid<br>• **regions** for the classical layouts (main text, commentary, margin glosses, apparatus)<br>Exported to CSS `@page`, Typst `#set page`, LaTeX `geometry` + `fancyhdr`, DOCX sections. | Schema, validation and four exporters; Typst and Tectonic compile checks |
+| F5 | [CL] | **Layout preset registry**: `registerLayout()`, like `registerTemplate()`. A preset = page model + styles + master pages + numbering + typography rules + a thumbnail. Presets are data, so users can save their own from the Publisher. | Built-in presets load; a user preset round-trips through the workspace |
+
+#### 8.1 Writer mode (الكاتب)
+
+Today's app becomes Writer mode, plus:
+
+| ID | Owner | Task |
+|---|---|---|
+| WR1 | [OC] | Focus writing: hide side panels, dim all but the current paragraph, typewriter scrolling. |
+| WR2 | [OC] | "Write in style" hints: the paragraph style of the current block shown in the status bar (from F3), with no formatting tools. |
+| WR3 | [CL] | Preview follows the caret both ways (F2): click in the preview to move the caret, and the editor scroll moves the preview. |
+
+#### 8.2 Editor mode (المحرر)
+
+| ID | Owner | Task | Done when |
+|---|---|---|---|
+| ED1 | [CL] | **Format the rendered document.** A selection in the document maps to source (F2). A floating toolbar offers bold/italic, character styles, direct font/size/colour as attribute spans, and paragraph style, alignment, indent and spacing as block attributes. Every action is one CodeMirror transaction. | Format → Markdown changes → re-render shows it → exports honour it |
+| ED2 | [CL] | **Edit text in place, one block at a time.** Double-click a paragraph, heading or list item to make that block alone `contenteditable`, then serialise it back to Markdown on blur. Math, tables, code, poetry and academic blocks stay read-only "islands" that open their dialogs. | Unedited blocks byte-identical; edited blocks re-parse to the same DOM |
+| ED3 | [CL] | **Styles panel:** apply, edit and create named styles, with a live preview, and redefine a style from a selection. | — |
+| ED4 | [CL] | **Review:** comments anchored by source range plus a text quote, re-anchored after edits, in `{note}.review.json`. Optional suggestion mode (suggested insertions/deletions as CriticMarkup `{++ ++}` / `{-- --}`, accepted or rejected per change; exports drop or apply them). | Comments survive edits around them; accept/reject round-trips |
+| ED5 | [OC] | **Consistency checks** shown as a list:<br>• unresolved references and citations<br>• duplicate labels<br>• equations never referenced<br>• terminology variants (a user glossary: الدالة / التابع)<br>• mixed digit styles<br>• Quran text that differs from the Tanzil source | Each check has fixtures |
+| ED6 | [OC] | Format painter, clear formatting, shortcuts shared with `commands.ts`. | — |
+
+#### 8.3 Publisher mode (الناشر)
+
+| ID | Owner | Task | Done when |
+|---|---|---|---|
+| PB1 | [CL] | **Pagination spike, first.** Paged.js (CSS Paged Media) on the X3 block DOM with RTL, KaTeX/MathML, kashida and `content-visibility`, against a custom block paginator. The spike decides which one PB2 uses. | Written decision + measurements on the 300-page fixture |
+| PB2 | [CL] | **Paged view:** pages / two-page spreads / thumbnails. Incremental: re-paginate from the edited chapter onward, on idle, with breaks cached per chapter by block hashes. | Typing in chapter 40 does not re-paginate chapters 1–39; page count within ±2 % of the Typst PDF |
+| PB3 | [CL] | **Page features:**<br>• footnotes at the bottom of their page<br>• running heads (book / chapter title)<br>• page-number cross-references («انظر ص ٢٣»)<br>• table of contents and lists of figures/tables with page numbers<br>• mirrored margins, chapter openings on odd pages | Golden screenshots of sample spreads |
+| PB4 | [CL] | **Arabic typography:**<br>• kashida justification per line after pagination (no kashida in the last line, after non-joining letters, or in Quranic text)<br>• hanging punctuation; headings kept with the next paragraph<br>• no break inside a verse or an āyah<br>• Arabic-Indic and abjad page numbers | — |
+| PB5 | [CL] | **Layout inspector:** pick a preset (F5); adjust page, margins, columns, masters, header/footer and styles; save as a user preset. Changes show on the pages at once. | — |
+| PB6 | [CL] | **Output:** PDF through Typst as a Tauri sidecar (workspace-scoped like Pandoc, fonts embedded, optional PDF/A), print from the paged view, plus the existing LaTeX/DOCX/EPUB exports, all using F3/F4. | The fixture's PDF matches the paged view |
+| PB7 | [OC] | **Preflight:** missing fonts, images under 300 dpi at their placed size, unresolved references, overfull lines (from Typst warnings), empty pages. | — |
+| PB8 | [OC] | Cover and title-page designer from fields (title, author, institution, logo, Hijri/Gregorian year). | — |
+
+#### 8.4 Ready-made layouts (presets, F5)
+
+Every preset ships with a sample document. The content templates suggest one: thesis → L1, article → L2, book → L3, lecture → L4, classical book → L6.
+
+| ID | Preset | Purpose and defining features |
+|---|---|---|
+| L1 | **رسالة جامعية** (thesis) | A4, 1.5 line spacing, binding margin. Front matter numbered in abjad (أ، ب، ج), body in Arabic-Indic digits. Chapters on odd pages, numbered chapters and sections, declarations page, bilingual abstract. |
+| L2 | **مقال محكّم** (journal article) | A4, optional two columns after the abstract, Arabic + English abstracts, compact references, running head with the short title. |
+| L3 | **كتاب حديث** (modern book) | 17×24 cm, mirrored margins, chapter opening pages, running heads (book on the left page, chapter on the right). |
+| L4 | **مذكرة دراسية** (textbook / lecture notes) | A4 with a wide outer margin for notes, theorem/definition/example boxes, exercises at chapter end, numbered equations per chapter. |
+| L5 | **متن** (classical *matn*) | Fully vocalised text in a large naskh, generous leading, centred, verse-style line breaks, page frame, ornamental chapter heads. |
+| L6 | **شرح** (classical *sharh*) | Two variants:<br>• **ممزوج** (blended): the matn runs inside the commentary in bold or red within parentheses<br>• **منفصل** (separated): the matn at the top of the page, the sharh below a rule<br>The matn/sharh containers of the classical-book template map onto these regions. |
+| L7 | **حاشية** (classical *hāshiya*) | The traditional framed page: the main text in a central block, the hāshiya filling the margins around it. It needs the F4 regions plus flowing margin text; rotated or diagonal glosses come in a later stage. |
+| L8 | **تحقيق** (critical edition) | Edited text with line numbers per page and manuscript folio markers in the text ([٣/ب]). Two footnote apparatuses: variants with manuscript sigla (أ، ب، ج), then explanatory notes. Introduction pages in modern style. |
+| L9 | **تفسير / نص قرآني** (Quran and tafsir) | Āyāt in ornate brackets ﴿ ﴾ with verse numbers, the Uthmani text kept unjustified (no kashida), and tafsir as a commentary region below. |
+| L10 | **ديوان شعر** (poetry) | Centred two-hemistich verses with aligned columns, poem titles and metre notes, one poem starting per page optionally. |
+| L11 | **كتيّب A5** (booklet / sermon / handout) | A5, single column, large type, minimal running heads, saddle-stitch page count (multiple of 4) in preflight. |
+
+L5–L9 depend on PB1's decision for regions and multiple footnote apparatuses.
+If the WebView engine can't handle them well, the paged view shows them
+approximately and the Typst PDF (PB6) is the authoritative output.
+
+#### Order, ownership and risk
+
+```
+F1 ─┬─> WR1, WR2 (OC)                                 Writer
+    ├─> F2 ─> WR3 ─> ED1 ─> ED2 ─> ED4                Editor
+    │         F3 ─> ED3, ED5 (OC), ED6 (OC)
+    └─> F4 ─> F5 ─> PB1 (spike) ─> PB2 ─> PB3 ─> PB4 ─> PB5 ─> PB6 ─> PB7, PB8 (OC)
+                         └─> L1–L4, L10, L11 ─> L5–L9 (after PB1)
+```
+
+- **Start with F1 and F2.** The modes can ship with their existing surfaces
+  before any new tool exists: Writer as today, Editor with the read-only
+  rendered document, Publisher with print preview. Each later task makes one
+  mode richer.
+- **Risk 1: pagination in the WebView** (PB1), especially the classical
+  regions (L6–L8). The spike comes before anything that depends on it.
+- **Risk 2: WYSIWYG round-trip fidelity** (ED2). Keep editing to one block at
+  a time with a small supported subset, guarded by property tests.
+- **Acceptance for the phase:**
+  - the same note can be written in Writer, styled and reviewed in Editor, and laid out as a classical sharh in Publisher
+  - switching modes at any point keeps the text, position and undo history
+  - the exported PDF matches the paged view
+
 ### Suggested order & ownership summary
 
 ```

@@ -3,7 +3,8 @@
  *
  *   display + ltr   →  $$ … $$ {#eq:label}
  *   display + rtl   →  $$[rtl] … $$ {#eq:label}
- *   inline          →  $…$         (no label, always LTR: there is no inline RTL syntax)
+ *   inline + ltr    →  $…$         (no label)
+ *   inline + rtl    →  $[rtl]…$
  */
 export type EquationDir = 'ltr' | 'rtl';
 
@@ -27,7 +28,7 @@ export function labelError(label: string | undefined): string | null {
 export function buildEquationSnippet(o: EquationOptions): string {
   const tex = o.tex.trim();
   if (!tex) return '';
-  if (!o.display) return `$${tex}$`;
+  if (!o.display) return o.dir === 'rtl' ? `$[rtl]${tex}$` : `$${tex}$`;
   const label = (o.label ?? '').trim();
   const suffix = label && !labelError(label) ? ` {#eq:${label}}` : '';
   const open = o.dir === 'rtl' ? '$$[rtl]' : '$$';

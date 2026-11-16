@@ -159,8 +159,9 @@ describe('equation snippet options', () => {
     expect(buildEquationSnippet({ tex: 'س', display: true, dir: 'rtl', label: 'سرعة' })).toBe('\n$$[rtl]\nس\n$$ {#eq:سرعة}\n');
   });
 
-  it('inline ignores direction and label', () => {
-    expect(buildEquationSnippet({ tex: 'x', display: false, dir: 'rtl', label: 'a' })).toBe('$x$');
+  it('inline keeps the direction ($[rtl]…$) and ignores the label', () => {
+    expect(buildEquationSnippet({ tex: 'x', display: false, dir: 'rtl', label: 'a' })).toBe('$[rtl]x$');
+    expect(buildEquationSnippet({ tex: 'x', display: false, dir: 'ltr', label: 'a' })).toBe('$x$');
   });
 
   it('validates labels', () => {

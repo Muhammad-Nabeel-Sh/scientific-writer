@@ -80,7 +80,7 @@ function inlines(c: Cursor, close?: string): InlineNode[] {
         out.push({ type: 'inlineCode', value: t.content });
         break;
       case 'math_inline':
-        out.push({ type: 'inlineMath', value: t.content });
+        out.push({ type: 'inlineMath', value: t.content, ...(t.meta?.dir ? { dir: t.meta.dir } : {}) });
         break;
       case 'image':
         out.push({ type: 'inlineImage', src: t.attrGet('src') || '', alt: t.content, title: t.attrGet('title') || undefined });

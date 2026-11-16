@@ -9,6 +9,7 @@
  *            \[ … \]
  *            $$ … $$ {#eq:id} (label after the closer; also after `\]`)
  *            $$[rtl] …  $$    (experimental right-to-left MathML, M7)
+ *            $[rtl] … $, \([rtl] … \)   (the same, inline)
  *
  * Formulas with problems get a ⚠ marker (class `sw-math-issue`); for an
  * undefined macro it carries `data-macro` so the preview can offer to define it.
@@ -26,6 +27,17 @@ import { escapeHtml, formatNumber, type RenderEnv } from './env';
 const LABEL_RE = /^\s*\{#eq:([^\s{}]+)\}\s*$/;
 
 /* ── inline $…$ ── */
+
+const INLINE_DIR_RE = /^\[(rtl|ltr)\]\s*/;
+
+/** Inline math token; a leading `[rtl]` / `[ltr]` sets its direction. */
+function pushInline(state: StateInline, markup: string, raw: string): void {
+  const token = state.push('math_inline', 'math', 0);
+  token.markup = markup;
+  const d = INLINE_DIR_RE.exec(raw);
+  token.content = d ? raw.slice(d[0].length) : raw;
+  if (d) token.meta = { ...(token.meta || {}), dir: d[1] };
+}
 
 function delimInfo(state: StateInline, pos: number) {
   const prev = pos > 0 ? state.src.charCodeAt(pos - 1) : -1;
@@ -72,9 +84,7 @@ function mathInline(state: StateInline, silent: boolean): boolean {
   }
 
   if (!silent) {
-    const token = state.push('math_inline', 'math', 0);
-    token.markup = '$';
-    token.content = state.src.slice(start, match);
+    pushInline(state, '$', state.src.slice(start, match));
   }
   state.pos = match + 1;
   return true;
@@ -88,9 +98,7 @@ function parenInline(state: StateInline, silent: boolean): boolean {
   const end = src.indexOf('\\)', pos + 2);
   if (end === -1 || end > state.posMax) return false;
   if (!silent) {
-    const token = state.push('math_inline', 'math', 0);
-    token.markup = '\\(';
-    token.content = src.slice(pos + 2, end);
+    pushInline(state, '\\(', src.slice(pos + 2, end));
   }
   state.pos = end + 2;
   return true;
