@@ -87,9 +87,11 @@ also **not tracked in git**. Build it once (about 9 seconds, ~124 MB):
 python scripts/build-hadith-db.py --bench
 ```
 
-The app bundles `db/hadith.sqlite` through `tauri.conf.json`. If it is absent,
-the hadith dialog still works by loading the nine JSON books and building a
-fuse.js index in the webview (slower and memory-heavy, but fully functional).
+The app bundles `db/hadith.sqlite` through `tauri.conf.json`, so build it before
+`npm run tauri build`. At runtime, if it is absent (for example a development
+checkout that skipped this step), the hadith dialog still works by loading the
+nine JSON books and building a fuse.js index in the webview (slower and
+memory-heavy, but fully functional).
 
 ### 3. Run the desktop app
 
