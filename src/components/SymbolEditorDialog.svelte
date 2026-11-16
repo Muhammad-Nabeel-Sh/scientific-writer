@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { symbolEditorRequest } from '$lib/stores';
+  import { symbolEditorRequest, editorApi } from '$lib/stores';
   import { dialogA11y } from '$lib/dialog-a11y';
   import {
     SYMBOL_CATEGORIES,
@@ -103,6 +103,7 @@
 
   function close() {
     $symbolEditorRequest = null;
+    $editorApi?.focus();
   }
 
   async function save() {

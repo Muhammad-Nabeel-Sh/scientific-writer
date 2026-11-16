@@ -6,7 +6,7 @@
     recentWorkspaces, loadRecentWorkspaces, addRecentWorkspace,
     lastBackupTime, BACKUP_INTERVAL, exportStatus,
     loadKeybindings, keybindings, highlightTheme, noteLoading,
-    symbolEditorRequest,
+    symbolEditorRequest, editorApi,
   } from "$lib/stores";
   import { noteSaver, REFERENCES_ID } from "$lib/note-saver";
   import { installExternalLinkHandler } from "$lib/external-links";
@@ -375,11 +375,11 @@
 {/if}
 
 {#if showQuickOpen}
-  <QuickOpen on:close={() => (showQuickOpen = false)} on:navigate={(e) => { switchToTab(e.detail.id); }} />
+  <QuickOpen on:close={() => { showQuickOpen = false; $editorApi?.focus(); }} on:navigate={(e) => { switchToTab(e.detail.id); }} />
 {/if}
 
 {#if showAssets}
-  <AssetsPanel on:close={() => (showAssets = false)} />
+  <AssetsPanel on:close={() => { showAssets = false; $editorApi?.focus(); }} />
 {/if}
 
 {#if $symbolEditorRequest}

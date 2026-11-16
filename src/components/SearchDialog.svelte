@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { hierarchy, activeNoteId } from '$lib/stores';
+  import { hierarchy, activeNoteId, editorApi } from '$lib/stores';
   import { buildIndex, searchIndex, normalizeArabic } from '$lib/search';
   import type { SearchIndex, SearchResult, SearchMatch, MatchType } from '$lib/search';
   import { onMount, tick } from 'svelte';
@@ -73,6 +73,7 @@
     query = '';
     results = [];
     searched = false;
+    $editorApi?.focus();
   }
 
   function handleKeydown(e: KeyboardEvent) {

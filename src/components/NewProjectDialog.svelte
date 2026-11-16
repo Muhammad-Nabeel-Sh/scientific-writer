@@ -1,11 +1,10 @@
 <script lang="ts">
   import { getAllTemplates, getTemplate } from "$lib/templates";
   import type { Template } from "$lib/templates";
-  import { hierarchy } from "$lib/stores";
+  import { hierarchy, editorApi } from "$lib/stores";
   import { writeNote, saveHierarchy } from "$lib/fs";
   import { dialogA11y } from "$lib/dialog-a11y";
   import { t } from "$lib/i18n";
-
   export let show = false;
 
   let selectedId = "";
@@ -33,6 +32,7 @@
     selectedId = "";
     projectName = "";
     error = "";
+    $editorApi?.focus();
   }
 
   async function apply() {
