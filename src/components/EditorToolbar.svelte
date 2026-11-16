@@ -4,6 +4,7 @@
   import { getWorkspaceDir } from "$lib/fs";
   import { invoke } from "@tauri-apps/api/core";
   import { insertFootnote, insertHeading as headingCmd, insertLink, openTable } from "$lib/editor/commands";
+  import { t } from "$lib/i18n";
 
   $: api = $editorApi;
 
@@ -50,7 +51,7 @@
 </script>
 
   <div class="toolbar">
-    <button class="tb" title="تراجع" on:click={() => api?.undo()}>
+    <button class="tb" title={t('toolbar.undo')} on:click={() => api?.undo()}>
       <svg
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -63,7 +64,7 @@
         <path d="M3.51 15a9 9 0 102.13-9.36L1 10" />
       </svg>
     </button>
-    <button class="tb" title="إعادة" on:click={() => api?.redo()}>
+    <button class="tb" title={t('toolbar.redo')} on:click={() => api?.redo()}>
       <svg
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -79,7 +80,7 @@
 
     <div class="sep"></div>
 
-    <button class="tb" title="عريض" on:click={() => api?.wrapSelection("**", "نص")}>
+    <button class="tb" title={t('toolbar.bold')} on:click={() => api?.wrapSelection("**", "نص")}>
       <svg
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -92,7 +93,7 @@
         /><line x1="6" y1="4" x2="6" y2="20" /></svg
       >
     </button>
-    <button class="tb" title="مائل" on:click={() => api?.wrapSelection("*", "نص")}>
+    <button class="tb" title={t('toolbar.italic')} on:click={() => api?.wrapSelection("*", "نص")}>
       <svg
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -140,7 +141,7 @@
     <div class="hover-group">
       <button
         class="tb"
-        title="عنوان"
+        title={t('toolbar.heading')}
         bind:this={headingBtnRef}
         on:click={toggleHeadingMenu}
         style="padding:3px 8px"
@@ -165,7 +166,7 @@
 
     <button
       class="tb"
-      title="قائمة مرقمة"
+      title={t('toolbar.orderedList')}
       on:click={() => api?.insertAtLineStart("1. ")}
     >
       <svg
@@ -192,7 +193,7 @@
     </button>
     <button
       class="tb"
-      title="قائمة نقطية"
+      title={t('toolbar.unorderedList')}
       on:click={() => api?.insertAtLineStart("- ")}
     >
       <svg
@@ -223,7 +224,7 @@
 
     <button
       class="tb"
-      title="رابط"
+      title={t('toolbar.link')}
       on:click={() => api && insertLink(api)}
     >
       <svg
@@ -242,7 +243,7 @@
     </button>
     <button
       class="tb"
-      title="رابط داخلي"
+      title={t('toolbar.wikiLink')}
       on:click={() => open('wikilink')}
     >
       <svg
@@ -258,7 +259,7 @@
         <polyline points="12 8 12 12 16 12" />
       </svg>
     </button>
-    <button class="tb" title="صورة" on:click={insertImage}>
+    <button class="tb" title={t('toolbar.image')} on:click={insertImage}>
       <svg
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -279,7 +280,7 @@
       bind:this={fileInput}
       on:change={onImageSelected}
     />
-    <button class="tb" title="هامش" on:click={() => api && insertFootnote(api)}>
+    <button class="tb" title={t('toolbar.footnote')} on:click={() => api && insertFootnote(api)}>
       <svg
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -300,7 +301,7 @@
         /></svg
       >
     </button>
-    <button class="tb" title="جدول" on:click={() => api && openTable(api)}>
+    <button class="tb" title={t('toolbar.table')} on:click={() => api && openTable(api)}>
       <svg
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -323,7 +324,7 @@
     </button>
     <button
       class="tb"
-      title="خط أفقي"
+      title={t('toolbar.horizontalRule')}
       on:click={() => api?.insertAtCursor("\n---\n")}
     >
       <svg
@@ -335,7 +336,7 @@
         stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" /></svg
       >
     </button>
-    <button class="tb" title="اقتباس" on:click={() => api?.insertAtLineStart("> ")}>
+    <button class="tb" title={t('toolbar.quote')} on:click={() => api?.insertAtLineStart("> ")}>
       <svg
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -350,7 +351,7 @@
     </button>
     <button
       class="tb"
-      title="علامات التشكيل"
+      title={t('toolbar.diacritics')}
       on:click={() => open('diacritic')}
     >
       <svg
@@ -371,7 +372,7 @@
         <circle cx="17" cy="17" r="1.5" />
       </svg>
     </button>
-    <button class="tb" title="تفقيط" on:click={() => open('tafqit')}>
+    <button class="tb" title={t('toolbar.tafqit')} on:click={() => open('tafqit')}>
       <svg
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -386,7 +387,7 @@
         <line x1="16" y1="3" x2="14" y2="21" />
       </svg>
     </button>
-    <button class="tb" title="التاريخ" on:click={() => open('date')}>
+    <button class="tb" title={t('toolbar.date')} on:click={() => open('date')}>
       <svg
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -404,7 +405,7 @@
     <span class="sep"></span>
     <button
       class="tb"
-      title="إعدادات الطباعة"
+      title={t('toolbar.typography')}
       on:click={() => open('typography')}
     >
       <svg
@@ -423,7 +424,7 @@
     <span class="sep"></span>
     <button
       class="tb"
-      title="التدقيق الإملائي"
+      title={t('toolbar.spellcheck')}
       on:click={() => open('spellcheck')}
     >
       <svg

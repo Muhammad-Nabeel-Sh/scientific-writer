@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { symbolEditorRequest } from '$lib/stores';
+  import { dialogA11y } from '$lib/dialog-a11y';
   import {
     SYMBOL_CATEGORIES,
     getSymbol,
@@ -160,7 +161,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="se-overlay" on:click={close} on:keydown={onKeydown} role="presentation">
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="se-dialog" on:click|stopPropagation on:keydown={onKeydown} role="dialog" aria-modal="true" tabindex="-1" dir="rtl">
+  <div class="se-dialog" on:click|stopPropagation on:keydown={onKeydown} role="dialog" aria-modal="true" tabindex="-1" dir="rtl" use:dialogA11y={{ closeOnEscape: false }}>
     <div class="se-header">
       <h3>{isEditing ? 'تعديل رمز مخصص' : 'إضافة رمز مخصص'}</h3>
       <button class="close-btn" on:click={close} title="إغلاق">✕</button>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { noteContent, activeHeadingId, editorApi, previewRef, outlineItems } from '$lib/stores';
+  import { t } from '$lib/i18n';
 
   let expanded = true;
 
@@ -26,12 +27,12 @@
     <svg class="chevron" class:rotated={expanded} viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
       <polyline points="9 18 15 12 9 6" />
     </svg>
-    <span>الملخص</span>
+    <span>{t('outline.title')}</span>
   </button>
   {#if expanded}
     <div class="outline-items">
       {#if items.length === 0}
-        <div class="empty-msg">لا توجد عناوين</div>
+        <div class="empty-msg">{t('outline.empty')}</div>
       {:else}
         {#each items as item (item.id)}
           <button

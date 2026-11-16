@@ -6,6 +6,7 @@
    */
   import { tick } from "svelte";
   import { editorApi, activeDialog, hierarchy, noteContent, spellingErrors } from "$lib/stores";
+  import { dialogA11y } from "$lib/dialog-a11y";
   import { insertEnvironmentBlock } from "$lib/editor/commands";
   import { tableToMarkdown } from "$lib/table-utils";
   import QuranDialog from "./QuranDialog.svelte";
@@ -94,6 +95,8 @@
   }
 </script>
 
+{#if id}
+<div class="dialog-host" use:dialogA11y={{ onClose: close }}>
 {#if id === "quran"}
   <QuranDialog on:close={close} {appendText} />
 {:else if id === "hadith"}
@@ -158,6 +161,12 @@
           class="wiki-search"
           placeholder="ابحث عن ملاحظة..."
           bind:value={wikiLinkSearch}
+          on:keydown={(e) => {
+            if (e.key === "Enter" && filteredNotes[0]) {
+              e.preventDefault();
+              insertWikiLink(filteredNotes[0].name);
+            }
+          }}
         />
         <div class="wiki-note-list">
           {#if filteredNotes.length === 0}
@@ -207,7 +216,17 @@
     role="presentation"
   >
     <!-- svelte-ignore a11y_interactive_supports_focus -->
-    <div class="dialog" on:click|stopPropagation on:keydown role="dialog">
+    <div
+      class="dialog"
+      on:click|stopPropagation
+      on:keydown={(e) => {
+        if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+          e.preventDefault();
+          insertTable();
+        }
+      }}
+      role="dialog"
+    >
       <h3>إدراج جدول</h3>
       <label
         ><span>الصفوف</span><input
@@ -248,6 +267,8 @@
       </div>
     </div>
   </div>
+{/if}
+</div>
 {/if}
 
 <style>

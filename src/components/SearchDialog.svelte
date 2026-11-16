@@ -4,6 +4,8 @@
   import type { SearchIndex, SearchResult, SearchMatch, MatchType } from '$lib/search';
   import { onMount, tick } from 'svelte';
   import { sanitizeHtml } from '$lib/sanitize';
+  import { dialogA11y } from '$lib/dialog-a11y';
+  import { t } from '$lib/i18n';
 
   export let show = false;
 
@@ -125,9 +127,9 @@
 {#if show}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div class="overlay" on:click={close} role="presentation">
-    <div class="dialog" on:click|stopPropagation role="dialog" tabindex="-1" dir="rtl">
+    <div class="dialog" on:click|stopPropagation role="dialog" tabindex="-1" dir="rtl" use:dialogA11y={{ onClose: close }}>
       <div class="dialog-header">
-        <h2>بحث</h2>
+        <h2>{t('searchDialog.title')}</h2>
         <button class="close-btn" on:click={close}>✕</button>
       </div>
 
@@ -139,7 +141,7 @@
           <input
             class="search-input"
             type="text"
-            placeholder="ابحث في الملاحظات…"
+            placeholder={t('searchDialog.placeholder')}
             bind:this={inputEl}
             bind:value={query}
             on:input={onInput}
@@ -152,15 +154,15 @@
 
         <div class="search-hint">
           {#if indexing}
-            <span class="indexing-msg">جارٍ فهرسة الملاحظات…</span>
+            <span class="indexing-msg">{t('searchDialog.indexing')}</span>
           {:else if !index}
-            <span>لم يتم بناء فهرس البحث بعد</span>
+            <span>{t('searchDialog.notIndexed')}</span>
           {:else if searched && results.length === 0}
-            <span class="no-results">لا توجد نتائج لـ "{query}"</span>
+            <span class="no-results">{t('searchDialog.noResultsFor', { query })}</span>
           {:else if searched}
-            <span class="results-count">{results.length} ملاحظة / {results.reduce((s, r) => s + r.matches.length, 0)} نتيجة</span>
+            <span class="results-count">{t('searchDialog.results', { notes: results.length, matches: results.reduce((s, r) => s + r.matches.length, 0) })}</span>
           {:else}
-            <span>استخدم البحث للعثور على محتوى في جميع الملاحظات</span>
+            <span>{t('searchDialog.hint')}</span>
           {/if}
         </div>
 
@@ -198,8 +200,8 @@
             <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.5" width="48" height="48" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
-            <p>لم يتم العثور على نتائج</p>
-            <p class="hint">جرّب كلمات مفتاحية مختلفة أو تأكد من كتابتها بشكل صحيح</p>
+            <p>{t('searchDialog.noResults')}</p>
+            <p class="hint">{t('searchDialog.noResultsHint')}</p>
           </div>
         {/if}
       </div>

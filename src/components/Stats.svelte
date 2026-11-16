@@ -4,17 +4,18 @@
   import { computeStats, addStats } from '$lib/stats';
   import type { NoteStats } from '$lib/stats';
   import { readNote } from '$lib/fs';
+  import { t } from '$lib/i18n';
 
   let expanded = true;
 
   const labels: [keyof NoteStats, string][] = [
-    ['words', 'عدد الكلمات'],
-    ['characters', 'عدد الأحرف'],
-    ['paragraphs', 'عدد الفقرات'],
-    ['headings', 'عدد العناوين'],
-    ['images', 'عدد الصور'],
-    ['figures', 'عدد الأشكال'],
-    ['tables', 'عدد الجداول'],
+    ['words', t('stats.words')],
+    ['characters', t('stats.characters')],
+    ['paragraphs', t('stats.paragraphs')],
+    ['headings', t('stats.headings')],
+    ['images', t('stats.images')],
+    ['figures', t('stats.figures')],
+    ['tables', t('stats.tables')],
   ];
 
   $: currentStats = computeStats($noteContent);
@@ -57,12 +58,12 @@
     <svg class="chevron" class:rotated={expanded} viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
       <polyline points="9 18 15 12 9 6" />
     </svg>
-    <span>الإحصائيات</span>
+    <span>{t('stats.title')}</span>
   </button>
   {#if expanded}
     <div class="stats-content">
       <div class="stats-subsection">
-        <div class="stats-subheader">الملاحظة الحالية</div>
+        <div class="stats-subheader">{t('stats.current')}</div>
         {#each labels as [key, label]}
           <div class="stat-row">
             <span class="stat-value">{currentStats[key]}</span>
@@ -72,8 +73,8 @@
       </div>
       <div class="stats-subsection">
         <div class="stats-subheader">
-          <span>مساحة العمل</span>
-          <button class="refresh-btn" title="تحديث" on:click={refreshWorkspace}>
+          <span>{t('stats.workspace')}</span>
+          <button class="refresh-btn" title={t('stats.refresh')} on:click={refreshWorkspace}>
             <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="12" height="12">
               <polyline points="23 4 23 10 17 10" />
               <path d="M20.49 15a9 9 0 11-2.12-9.36L23 10" />
@@ -81,7 +82,7 @@
           </button>
         </div>
         {#if wsLoading}
-          <div class="stat-loading">جاري الحساب...</div>
+          <div class="stat-loading">{t('stats.loading')}</div>
         {:else}
           {#each labels as [key, label]}
             <div class="stat-row">

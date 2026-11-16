@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from 'svelte';
+  import { t } from '$lib/i18n';
   import { invoke } from '@tauri-apps/api/core';
 
   export let text: string;
@@ -38,7 +39,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div class="sp-dialog" on:click|stopPropagation on:keydown={(e) => { if (e.key === 'Escape') dispatch('close'); }} role="dialog" tabindex="-1">
     <div class="sp-header">
-      <h3>التدقيق الإملائي</h3>
+      <h3>{t('spellcheck.title')}</h3>
       <button class="close-btn" on:click={() => dispatch('close')}>✕</button>
     </div>
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from 'svelte';
+  import { t } from '$lib/i18n';
   import { searchQuran, getVersesInRange, getMaxAyah, formatVerse, formatVerseRange, type Verse } from '$lib/quran';
 
   export let appendText: (text: string) => void;
@@ -58,7 +59,7 @@
 <div class="overlay" on:click={() => dispatch('close')} on:keydown role="presentation">
   <div class="dialog" on:click|stopPropagation on:keydown role="dialog" tabindex="-1">
     <div class="header">
-      <h3>بحث في القرآن</h3>
+      <h3>{t('quran.title')}</h3>
       <button class="close-btn" on:click={() => dispatch('close')}>✕</button>
     </div>
 

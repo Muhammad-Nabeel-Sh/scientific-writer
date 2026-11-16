@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from 'svelte';
+  import { t } from '$lib/i18n';
   import { bibEntries } from '$lib/stores';
   import type { BibEntry } from '$lib/bibliography';
   import { isArabicEntry } from '$lib/bibliography';
@@ -68,7 +69,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="dialog" on:click|stopPropagation on:keydown role="dialog" tabindex="-1">
     <div class="header">
-      <h3>استشهاد</h3>
+      <h3>{t('citation.title')}</h3>
       <button class="close-btn" on:click={() => dispatch('close')}>✕</button>
     </div>
 

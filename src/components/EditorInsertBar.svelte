@@ -2,6 +2,7 @@
   /** The insert bar under the editor: Quran, hadith, poetry, citation … (X2). */
   import { editorApi, activeDialog, symbolEditorRequest, type EditorDialog } from "$lib/stores";
   import { insertPoetry } from "$lib/editor/commands";
+  import { t } from "$lib/i18n";
 
   $: api = $editorApi;
 
@@ -26,7 +27,7 @@
         <line x1="8" y1="11" x2="14" y2="11" />
         <line x1="8" y1="15" x2="12" y2="15" />
       </svg>
-      <span>القرآن</span>
+      <span>{t('insertBar.quran')}</span>
     </button>
     <button class="tb-quran" on:click={() => open('hadith')}>
       <svg
@@ -42,7 +43,7 @@
         <circle cx="10" cy="10" r="3" />
         <path d="M16 22c0-3.5-2.7-6-6-6s-6 2.5-6 6" />
       </svg>
-      <span>الحديث</span>
+      <span>{t('insertBar.hadith')}</span>
     </button>
     <span class="bar-div"></span>
     <button class="tb-quran" on:click={() => api && insertPoetry(api)}>
@@ -57,7 +58,7 @@
         <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
         <path d="M15 5l4 4" />
       </svg>
-      <span>شعر</span>
+      <span>{t('insertBar.poetry')}</span>
     </button>
     <button class="tb-quran" on:click={() => open('citation')}>
       <svg
@@ -74,7 +75,7 @@
         <line x1="16" y1="17" x2="8" y2="17" />
         <polyline points="10 9 9 9 8 9" />
       </svg>
-      <span>استشهاد</span>
+      <span>{t('insertBar.citation')}</span>
     </button>
     <button class="tb-quran" on:click={() => open('dictionary')}>
       <svg
@@ -91,7 +92,7 @@
         <path d="M12 13v4" />
         <path d="M10 17h4" />
       </svg>
-      <span>قاموس</span>
+      <span>{t('insertBar.dictionary')}</span>
     </button>
     <span class="bar-div"></span>
     <button class="tb-quran" on:click={() => open('code')}>
@@ -106,7 +107,7 @@
           points="16 7 21 12 16 17"
         /><line x1="14" y1="4" x2="10" y2="20" /></svg
       >
-      <span>كود</span>
+      <span>{t('insertBar.code')}</span>
     </button>
     <button class="tb-quran" on:click={() => open('equation')}>
       <svg
@@ -120,9 +121,9 @@
           fill="currentColor"
         />
       </svg>
-      <span>معادلة</span>
+      <span>{t('insertBar.equation')}</span>
     </button>
-    <button class="tb-quran" title="إضافة رمز مخصص" on:click={() => ($symbolEditorRequest = {})}>
+    <button class="tb-quran" title={t('insertBar.customSymbol')} on:click={() => ($symbolEditorRequest = {})}>
       <svg
         viewBox="0 0 24 24"
         stroke="currentColor"
@@ -135,7 +136,7 @@
         <line x1="12" y1="8" x2="12" y2="16" />
         <line x1="8" y1="12" x2="16" y2="12" />
       </svg>
-      <span>رمز</span>
+      <span>{t('insertBar.symbol')}</span>
     </button>
     <button class="tb-quran" on:click={() => open('environment')}>
       <svg
@@ -152,7 +153,7 @@
         <line x1="3" y1="9" x2="21" y2="9" />
         <line x1="3" y1="15" x2="21" y2="15" />
       </svg>
-      <span>بيئة</span>
+      <span>{t('insertBar.environment')}</span>
     </button>
   </div>
 

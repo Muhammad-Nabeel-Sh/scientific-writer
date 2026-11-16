@@ -2,6 +2,8 @@
   import { createEventDispatcher, onMount } from 'svelte';
   import { getWorkspaceDir, listAssets, deleteAssetFile, copyFile } from '$lib/fs';
   import { invoke } from '@tauri-apps/api/core';
+  import { dialogA11y } from '$lib/dialog-a11y';
+  import { t } from '$lib/i18n';
 
   const dispatch = createEventDispatcher<{ close: void }>();
 
@@ -76,19 +78,19 @@
 <div class="overlay" on:click={() => dispatch('close')} on:keydown role="presentation">
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <!-- svelte-ignore a11y_interactive_supports_focus -->
-  <div class="panel" on:click|stopPropagation on:keydown role="dialog" tabindex="-1" dir="rtl">
+  <div class="panel" on:click|stopPropagation on:keydown role="dialog" tabindex="-1" dir="rtl" use:dialogA11y={{ onClose: () => dispatch('close') }}>
     <div class="header">
-      <h3>الملفات المرفقة</h3>
+      <h3>{t('assets.title')}</h3>
       <button class="close-btn" on:click={() => dispatch('close')}>✕</button>
     </div>
 
     <div class="content">
       {#if loading}
-        <div class="loading">جارٍ التحميل…</div>
+        <div class="loading">{t('assets.loading')}</div>
       {:else if assets.length === 0}
         <div class="empty">
-          <p>لا توجد ملفات مرفقة</p>
-          <p class="hint">يمكنك إرفاق الصور من شريط أدوات المحرر</p>
+          <p>{t('assets.empty')}</p>
+          <p class="hint">{t('assets.emptyHint')}</p>
         </div>
       {:else}
         <div class="grid">
@@ -115,11 +117,11 @@
               {#if selected === asset.name}
                 <div class="asset-actions">
                   {#if asset.url}
-                    <button class="act-btn" on:click|stopPropagation={() => insertMarkdown(asset.name)} title="نسخ رابط الصورة">
+                    <button class="act-btn" on:click|stopPropagation={() => insertMarkdown(asset.name)} title={t('assets.copyLink')}>
                       <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" /></svg>
                     </button>
                   {/if}
-                  <button class="act-btn danger" on:click|stopPropagation={() => doDelete(asset.name)} title="حذف">
+                  <button class="act-btn danger" on:click|stopPropagation={() => doDelete(asset.name)} title={t('assets.delete')}>
                     <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="12" height="12"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" /></svg>
                   </button>
                 </div>

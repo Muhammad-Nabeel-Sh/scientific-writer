@@ -3,6 +3,8 @@
   import type { Template } from "$lib/templates";
   import { hierarchy } from "$lib/stores";
   import { writeNote, saveHierarchy } from "$lib/fs";
+  import { dialogA11y } from "$lib/dialog-a11y";
+  import { t } from "$lib/i18n";
 
   export let show = false;
 
@@ -62,7 +64,7 @@
 
       close();
     } catch (e) {
-      error = `حدث خطأ أثناء إنشاء المشروع: ${e}`;
+      error = t('newProject.error', { error: e instanceof Error ? e.message : String(e) });
     } finally {
       applying = false;
     }
@@ -82,9 +84,9 @@
 {#if show}
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div class="overlay" on:click={close} role="presentation">
-  <div class="dialog" on:click|stopPropagation role="dialog" tabindex="-1" dir="rtl">
+  <div class="dialog" on:click|stopPropagation role="dialog" tabindex="-1" dir="rtl" use:dialogA11y={{ onClose: close, onConfirm: apply }}>
     <div class="dialog-header">
-      <h2>مشروع جديد</h2>
+      <h2>{t('newProject.title')}</h2>
       <button class="close-btn" on:click={close} disabled={applying}>✕</button>
     </div>
 
@@ -94,7 +96,7 @@
       {/if}
 
       <section class="setting-group">
-        <h3>اختر قالباً للمشروع</h3>
+        <h3>{t('newProject.chooseTemplate')}</h3>
         <div class="template-grid">
           {#each templates as t (t.id)}
             <button
@@ -140,12 +142,12 @@
 
       {#if selectedTemplate}
         <section class="setting-group">
-          <h3>اسم المشروع</h3>
+          <h3>{t('newProject.name')}</h3>
           <input
             class="project-name-input"
             type="text"
             bind:value={projectName}
-            placeholder="أدخل اسم المشروع"
+            placeholder={t('newProject.namePlaceholder')}
             disabled={applying}
           />
         </section>
@@ -153,13 +155,13 @@
     </div>
 
     <div class="dialog-footer">
-      <button class="btn btn-cancel" on:click={close} disabled={applying}>إلغاء</button>
+      <button class="btn btn-cancel" on:click={close} disabled={applying}>{t('newProject.cancel')}</button>
       <button
         class="btn btn-primary"
         on:click={apply}
         disabled={!selectedTemplate || !projectName.trim() || applying}
       >
-        {applying ? 'جارٍ الإنشاء...' : 'إنشاء المشروع'}
+        {applying ? t('newProject.creating') : t('newProject.create')}
       </button>
     </div>
   </div>

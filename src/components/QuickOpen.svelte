@@ -1,6 +1,8 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from 'svelte';
   import { hierarchy } from '$lib/stores';
+  import { dialogA11y } from '$lib/dialog-a11y';
+  import { t } from '$lib/i18n';
   import type { TreeNode } from '$lib/stores';
 
   const dispatch = createEventDispatcher<{ close: void; navigate: { id: string } }>();
@@ -50,7 +52,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
 <div class="overlay" on:click={() => dispatch('close')} on:keydown role="presentation">
   <!-- svelte-ignore a11y_interactive_supports_focus -->
-  <div class="dialog" on:click|stopPropagation on:keydown role="dialog" tabindex="-1" dir="rtl">
+  <div class="dialog" on:click|stopPropagation on:keydown role="dialog" tabindex="-1" dir="rtl" use:dialogA11y={{ onClose: () => dispatch('close'), confirmOnEnter: false }}>
     <div class="search-row">
       <svg class="search-icon" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
@@ -59,7 +61,7 @@
         bind:this={inputEl}
         class="search-input"
         type="text"
-        placeholder="ابحث عن ملاحظة…"
+        placeholder={t('quickOpen.placeholder')}
         bind:value={query}
         on:keydown={onKeydown}
       />

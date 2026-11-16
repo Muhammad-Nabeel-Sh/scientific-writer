@@ -1,5 +1,6 @@
 <script lang="ts">
   import { activeNoteId, currentBacklinks } from '$lib/stores';
+  import { t } from '$lib/i18n';
 
   let expanded = true;
 
@@ -15,7 +16,7 @@
     <svg class="chevron" class:rotated={expanded} viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
       <polyline points="9 18 15 12 9 6" />
     </svg>
-    <span>الروابط الواردة</span>
+    <span>{t('backlinks.title')}</span>
     {#if backlinks.length > 0}
       <span class="badge">{backlinks.length}</span>
     {/if}
@@ -23,7 +24,7 @@
   {#if expanded}
     <div class="backlinks-items">
       {#if backlinks.length === 0}
-        <div class="empty-msg">لا توجد روابط واردة</div>
+        <div class="empty-msg">{t('backlinks.empty')}</div>
       {:else}
         {#each backlinks as link (link.id)}
           <button class="backlink-item" on:click={() => navigateTo(link.id)}>

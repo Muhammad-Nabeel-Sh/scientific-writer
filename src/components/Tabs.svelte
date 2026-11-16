@@ -1,5 +1,6 @@
 <script lang="ts">
   import { openTabList, activeTabId, activeNoteId } from '$lib/stores';
+  import { t } from '$lib/i18n';
 
   export let switchToTab: (id: string) => void;
   export let onCloseTab: (id: string) => void;
@@ -24,7 +25,7 @@
 
 <div class="tab-bar" dir="rtl">
   {#if tabs.length === 0}
-    <span class="tab-empty">افتح ملاحظة من الشجرة الجانبية</span>
+    <span class="tab-empty">{t('tabs.empty')}</span>
   {:else}
     <div class="tab-list">
       {#each tabs as tab (tab.id)}
@@ -52,7 +53,7 @@
             on:keydown
             role="button"
             tabindex="-1"
-            aria-label="إغلاق"
+            aria-label={t('tabs.close')}
           >✕</span>
         </button>
       {/each}

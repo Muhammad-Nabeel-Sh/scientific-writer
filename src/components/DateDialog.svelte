@@ -124,7 +124,16 @@
   <div
     class="dialog date-dialog"
     on:click|stopPropagation
-    on:keydown
+    on:keydown={(e) => {
+      if (
+        e.key === "Enter" &&
+        !(e.target instanceof HTMLButtonElement) &&
+        !(e.target instanceof HTMLSelectElement)
+      ) {
+        e.preventDefault();
+        insert();
+      }
+    }}
     role="dialog"
   >
     <h3>إدراج تاريخ</h3>

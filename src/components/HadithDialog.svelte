@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { createEventDispatcher, onMount, tick } from 'svelte';
-  import { loadAllHadiths, searchHadiths, formatHadithInsert, type HadithSearchResult } from '$lib/hadith';
+  import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
+  import { initHadithSearch, searchHadiths, formatHadithInsert, type HadithSearchResult } from '$lib/hadith';
+  import { t } from '$lib/i18n';
 
   export let appendText: (text: string) => void;
 
@@ -8,24 +9,72 @@
 
   let query = '';
   let results: HadithSearchResult[] = [];
-  let loading = true;
-  let loadStatus = 'جاري تحميل بيانات الأحاديث...';
+  let initializing = true;
+  let searching = false;
+  let error = '';
+  let loadStatus = t('hadith.initializing');
   let totalLoaded = 0;
+  let bookCount = 0;
   let inputEl: HTMLInputElement;
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let requestId = 0;
 
   onMount(async () => {
-    await loadAllHadiths((key, done) => {
-      totalLoaded = done;
-      loadStatus = `تم تحميل ${done} حديث...`;
-    });
-    loading = false;
-    loadStatus = `تم تحميل ${totalLoaded} حديث`;
-    await tick();
-    inputEl?.focus();
+    try {
+      const info = await initHadithSearch((_key, done) => {
+        totalLoaded = done;
+        loadStatus = t('hadith.loadedProgress', { n: done });
+      });
+      totalLoaded = info.total;
+      bookCount = info.books;
+      loadStatus = t('hadith.loaded', { n: totalLoaded });
+    } catch (e) {
+      error = t('hadith.initError');
+      console.error('Hadith init:', e);
+    } finally {
+      initializing = false;
+      await tick();
+      inputEl?.focus();
+    }
   });
 
-  function handleInput() {
-    results = searchHadiths(query);
+  onDestroy(() => {
+    if (searchTimer) clearTimeout(searchTimer);
+  });
+
+  function scheduleSearch() {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, 120);
+  }
+
+  function runSearch() {
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = undefined;
+    }
+    const q = query;
+    const id = ++requestId;
+    if (!q.trim()) {
+      results = [];
+      searching = false;
+      return;
+    }
+    searching = true;
+    error = '';
+    searchHadiths(q)
+      .then((r) => {
+        if (id === requestId) results = r;
+      })
+      .catch((e) => {
+        if (id === requestId) {
+          results = [];
+          error = t('hadith.searchError');
+          console.error('Hadith search:', e);
+        }
+      })
+      .finally(() => {
+        if (id === requestId) searching = false;
+      });
   }
 
   function insertHadith(r: HadithSearchResult) {
@@ -35,44 +84,52 @@
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') dispatch('close');
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runSearch();
+    }
   }
 </script>
 
 <div class="overlay" on:click={() => dispatch('close')} on:keydown role="presentation">
-  <div class="dialog" on:click|stopPropagation on:keydown role="dialog" tabindex="-1">
+  <div class="dialog" on:click|stopPropagation on:keydown={onKeydown} role="dialog" tabindex="-1">
     <div class="header">
-      <h3>بحث في الأحاديث</h3>
+      <h3>{t('hadith.title')}</h3>
       <button class="close-btn" on:click={() => dispatch('close')}>✕</button>
     </div>
 
     <input
       bind:this={inputEl}
       bind:value={query}
-      on:input={handleInput}
+      on:input={scheduleSearch}
       on:keydown={onKeydown}
       class="search-input"
-      placeholder={loading ? loadStatus : 'ابحث في الأحاديث...'}
+      placeholder={initializing ? loadStatus : t('hadith.searchPlaceholder')}
       dir="rtl"
-      disabled={loading}
+      disabled={initializing}
     />
 
-    {#if loading}
+    {#if initializing || searching}
       <div class="loading-bar">
         <div class="bar"></div>
-        <span class="load-text">{loadStatus}</span>
+        <span class="load-text">{initializing ? loadStatus : t('hadith.searching')}</span>
       </div>
     {/if}
 
+    {#if error}
+      <div class="empty">{error}</div>
+    {/if}
+
     <div class="results">
-      {#if !loading && results.length === 0 && query.trim()}
-        <div class="empty">لا توجد نتائج</div>
+      {#if !initializing && !searching && !error && results.length === 0 && query.trim()}
+        <div class="empty">{t('hadith.noResults')}</div>
       {/if}
       {#each results as r, i}
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
         <div class="result-item" class:selected={false} on:click={() => insertHadith(r)}>
           <div class="result-meta">
             <span class="book-badge">{r.bookTitle}</span>
-            <span class="ref">رقم {r.idInBook}</span>
+            <span class="ref">{t('hadith.number', { n: r.idInBook })}</span>
             {#if r.chapter}
               <span class="chapter">{r.chapter}</span>
             {/if}
@@ -83,7 +140,7 @@
     </div>
 
     <div class="footer">
-      <span class="attribution">{totalLoaded} حديث من 9 كتب</span>
+      <span class="attribution">{t('hadith.attribution', { n: totalLoaded, books: bookCount })}</span>
     </div>
   </div>
 </div>

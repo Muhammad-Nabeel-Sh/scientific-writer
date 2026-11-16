@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from "svelte";
+  import { t } from "$lib/i18n";
   import { invoke } from "@tauri-apps/api/core";
 
   export let appendText: (text: string) => void;
@@ -101,7 +102,7 @@
     tabindex="-1"
   >
     <div class="header">
-      <h3>القاموس</h3>
+      <h3>{t('dictionary.title')}</h3>
       <button class="close-btn" on:click={() => dispatch("close")}>✕</button>
     </div>
 
