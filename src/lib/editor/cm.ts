@@ -38,6 +38,8 @@ import { renderMath, getSymbol } from '$lib/math';
 import { sanitizeHtml } from '$lib/sanitize';
 import { findMathRanges, mathRangeAt, texTokens, updateMathRanges, type MathRange } from './math-ranges';
 import { mathCompletions } from './math-completions';
+import { attributeBlocksInLine } from '$lib/md/styles';
+import { paragraphAt, type LineRange } from '$lib/writer';
 
 /* ── API used by the toolbar and dialogs ── */
 
@@ -58,6 +60,8 @@ export interface EditorApi {
   scrollToLine(line: number): void;
   /** Put the caret at `pos` and scroll it to the top (mode switches, F1). */
   scrollToPos(pos: number): void;
+  /** Put the caret at `pos`, scrolled into view mid-screen, and focus (click in the preview, WR3). */
+  revealPos(pos: number): void;
 }
 
 export function createEditorApi(view: EditorView): EditorApi {
@@ -111,6 +115,11 @@ export function createEditorApi(view: EditorView): EditorApi {
       const n = Math.min(Math.max(line + 1, 1), view.state.doc.lines);
       const pos = view.state.doc.line(n).from;
       view.dispatch({ selection: EditorSelection.cursor(pos), effects: EditorView.scrollIntoView(pos, { y: 'start' }) });
+      view.focus();
+    },
+    revealPos(pos) {
+      const p = Math.max(0, Math.min(pos, view.state.doc.length));
+      view.dispatch({ selection: EditorSelection.cursor(p), effects: EditorView.scrollIntoView(p, { y: 'center' }) });
       view.focus();
     },
     scrollToPos(pos) {
@@ -360,6 +369,8 @@ const theme = EditorView.theme(
     '.cm-lintRange-info': { backgroundImage: 'none', textDecoration: 'underline wavy #4fa3ff', textUnderlineOffset: '3px' },
     '.cm-lintRange-warning': { backgroundImage: 'none', textDecoration: 'underline wavy #e37400', textUnderlineOffset: '3px' },
     '.cm-placeholder': { color: '#666' },
+    // {.style} attribute blocks: quiet, and an isolated left-to-right run
+    '.cm-attr': { color: '#8b949e', unicodeBidi: 'isolate', direction: 'ltr', fontSize: '0.9em' },
   },
   { dark: true },
 );
@@ -370,11 +381,111 @@ export interface EditorCallbacks {
   onChange(doc: string): void;
   /** Called for key combos before CodeMirror's keymap; return true when handled. */
   onKeydown?(e: KeyboardEvent, view: EditorView): boolean;
+  /** The caret moved (or the text changed under it). */
+  onCaret?(pos: number): void;
 }
 
 export const readOnlyCompartment = new Compartment();
+export const focusCompartment = new Compartment();
 
-export function editorExtensions(cb: EditorCallbacks, readOnly = false): Extension[] {
+/* ── attribute blocks: left-to-right islands, like formulas ── */
+
+const attrMark = Decoration.mark({ class: 'cm-attr', bidiIsolate: Direction.LTR, attributes: { dir: 'ltr' } });
+
+function buildAttrMarks(view: EditorView): DecorationSet {
+  const b = new RangeSetBuilder<Decoration>();
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to; ) {
+      const line = view.state.doc.lineAt(pos);
+      if (line.text.includes('{')) {
+        for (const [a, e] of attributeBlocksInLine(line.text)) b.add(line.from + a, line.from + e, attrMark);
+      }
+      pos = line.to + 1;
+    }
+  }
+  return b.finish();
+}
+
+const attributeIsolates = ViewPlugin.fromClass(
+  class {
+    marks: DecorationSet;
+    constructor(view: EditorView) {
+      this.marks = buildAttrMarks(view);
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged || u.viewportChanged) this.marks = buildAttrMarks(u.view);
+    }
+  },
+  {
+    decorations: (v) => v.marks,
+    provide: (plugin) => EditorView.bidiIsolatedRanges.of((view) => view.plugin(plugin)?.marks ?? Decoration.none),
+  },
+);
+
+/* ── focus writing (WR1): dim all but the current paragraph, typewriter scrolling ── */
+
+/** The caret's paragraph, looked for within a window of lines (cheap on long notes). */
+export function caretParagraph(state: EditorState, pos: number): LineRange {
+  const doc = state.doc;
+  const line = doc.lineAt(pos).number;
+  const first = doc.line(Math.max(1, line - 300));
+  const last = doc.line(Math.min(doc.lines, line + 300));
+  const r = paragraphAt(doc.sliceString(first.from, last.to), pos - first.from);
+  const lineOffset = first.number - 1;
+  return { fromLine: r.fromLine + lineOffset, toLine: r.toLine + lineOffset, from: r.from + first.from, to: r.to + first.from };
+}
+
+const dimmedLine = Decoration.line({ class: 'cm-dimmed' });
+
+function buildDimming(view: EditorView): DecorationSet {
+  const b = new RangeSetBuilder<Decoration>();
+  const p = caretParagraph(view.state, view.state.selection.main.head);
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to; ) {
+      const line = view.state.doc.lineAt(pos);
+      const n = line.number - 1;
+      if (n < p.fromLine || n > p.toLine) b.add(line.from, line.from, dimmedLine);
+      pos = line.to + 1;
+    }
+  }
+  return b.finish();
+}
+
+const dimOthers = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = buildDimming(view);
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged || u.selectionSet || u.viewportChanged) this.decorations = buildDimming(u.view);
+    }
+  },
+  { decorations: (v) => v.decorations },
+);
+
+/** Keep the caret's line in the middle of the editor while typing or moving. */
+const typewriter = EditorView.updateListener.of((u) => {
+  if (!(u.docChanged || u.selectionSet) || !u.view.hasFocus) return;
+  const head = u.state.selection.main.head;
+  requestAnimationFrame(() => {
+    if (u.view.state.selection.main.head !== head) return;
+    u.view.dispatch({ effects: EditorView.scrollIntoView(head, { y: 'center' }) });
+  });
+});
+
+const focusTheme = EditorView.theme({
+  '.cm-line': { transition: 'opacity 0.2s' },
+  '.cm-line.cm-dimmed': { opacity: '0.3' },
+  // room above and below so the first and last lines can reach the middle
+  '.cm-content': { paddingTop: '40vh', paddingBottom: '40vh' },
+});
+
+export function focusExtensions(on: boolean): Extension {
+  return on ? [dimOthers, typewriter, focusTheme] : [];
+}
+
+export function editorExtensions(cb: EditorCallbacks, readOnly = false, focus = false): Extension[] {
   return [
     history(),
     drawSelection(),
@@ -398,7 +509,10 @@ export function editorExtensions(cb: EditorCallbacks, readOnly = false): Extensi
     readOnlyCompartment.of(EditorState.readOnly.of(readOnly)),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) cb.onChange(u.state.doc.toString());
+      if (u.docChanged || u.selectionSet) cb.onCaret?.(u.state.selection.main.head);
     }),
+    attributeIsolates,
+    focusCompartment.of(focusExtensions(focus)),
     theme,
   ];
 }

@@ -638,9 +638,24 @@ Today's app becomes Writer mode, plus:
 
 | ID | Owner | Task |
 |---|---|---|
-| WR1 | [OC] | Focus writing: hide side panels, dim all but the current paragraph, typewriter scrolling. |
-| WR2 | [OC] | "Write in style" hints: the paragraph style of the current block shown in the status bar (from F3), with no formatting tools. |
-| WR3 | [CL] | Preview follows the caret both ways (F2): click in the preview to move the caret, and the editor scroll moves the preview. |
+| WR1 ✅ | [OC] | Focus writing: hide side panels, dim all but the current paragraph, typewriter scrolling. |
+| WR2 ✅ | [OC] | "Write in style" hints: the paragraph style of the current block shown in the status bar (from F3), with no formatting tools. |
+| WR3 ✅ | [CL] | Preview follows the caret both ways (F2): click in the preview to move the caret, and the editor scroll moves the preview. |
+
+#### 8.1 status (2026-11-17)
+
+WR1–WR3 are done (Claude did the opencode tasks too, as asked). 429 tests pass; checked in the browser.
+
+- **WR1 — focus writing** (`src/lib/writer.ts`, `focusExtensions` in `cm.ts`):
+  - **Switch:** Ctrl+Alt+F or the status-bar button; Esc leaves (only when no dialog is open). Remembered across sessions; Writer mode only.
+  - **Panels:** the tree, the preview and both toolbars are hidden; the text sits in a centred 780 px column. The editor itself is not re-mounted.
+  - **Dimming:** every line outside the caret's paragraph is dimmed (heading = its own paragraph; a fenced block = one paragraph). The paragraph is found in a window of lines around the caret, so long notes stay fast.
+  - **Typewriter scrolling:** the caret's line is kept mid-screen while typing or moving; padding above and below lets the first and last lines reach the middle.
+- **WR2 — status bar** (`WriterStatusBar.svelte`): line and column, the current paragraph's style by its Arabic label («النمط: حاشية» / «متن عادي»), its word count, and the focus switch. Information only — styling stays in Editor mode.
+- **WR3 — editor ⇄ preview** (`followSource` in `source-map.ts`):
+  - **Scroll:** the preview follows the line at the top of the editor, placed proportionally inside its block, once per frame, and again after each render so it does not drift while typing.
+  - **Click:** clicking text in the preview puts the caret at that word (mid-screen) — not on links, footnote marks or references, and not when text is being selected.
+- **Also:** `{.style}` attribute blocks in the source are quiet grey left-to-right islands (like formulas), so they no longer scramble Arabic lines.
 
 #### 8.2 Editor mode (المحرر)
 

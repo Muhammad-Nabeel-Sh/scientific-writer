@@ -99,6 +99,26 @@ export function setParagraphStyle(source: string, name: string | null): string {
   return items.length ? `${body} {${items.join(' ')}}` : body;
 }
 
+const ANY_BLOCK_RE = new RegExp(BLOCK, 'gu');
+
+/**
+ * Attribute blocks in one source line, as [from, to) offsets: a span's
+ * `]{…}` and a block's trailing `{…}`. Strict like the parser, so Quran
+ * quotations in braces and glosses are never matched. The editor isolates
+ * these as left-to-right runs so they read correctly inside Arabic lines.
+ */
+export function attributeBlocksInLine(line: string): [number, number][] {
+  const out: [number, number][] = [];
+  for (const m of line.matchAll(ANY_BLOCK_RE)) {
+    const at = m.index!;
+    const end = at + m[0].length;
+    const afterSpan = at > 0 && line[at - 1] === ']';
+    const trailing = line.slice(end).trim() === '';
+    if (afterSpan || trailing) out.push([at, end]);
+  }
+  return out;
+}
+
 /** The paragraph style a paragraph/heading source currently has (first class), if any. */
 export function paragraphStyleOf(source: string): string | null {
   const m = TRAILING_RE.exec(source);

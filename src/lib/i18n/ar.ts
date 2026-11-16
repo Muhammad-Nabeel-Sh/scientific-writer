@@ -142,6 +142,15 @@ export const ar = {
     editorHint: 'مراجعة النص وتنسيقه — Ctrl+Alt+2',
     publisherHint: 'التخطيط والإخراج — Ctrl+Alt+3',
   },
+  writer: {
+    line: 'سطر {line}، عمود {column}',
+    style: 'النمط: {name}',
+    noStyle: 'النمط: متن عادي',
+    words: '{count} كلمة في الفقرة',
+    focus: 'وضع التركيز',
+    focusOn: 'وضع التركيز (Ctrl+Alt+F) — Esc للخروج',
+    exitFocus: 'خروج من التركيز',
+  },
   stylesPanel: {
     title: 'الأنماط',
     paragraph: 'أنماط الفقرات',

@@ -76,6 +76,13 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 .workspace:not(.mode-writer) .handle.writer-only { display: none; }
 .workspace:not(.mode-writer) .panel.right { flex: 1; min-width: 0; }
 
+/* Focus writing (WR1): only the text — no tree, no preview, no toolbars.
+   The editor stays where it is (state, undo); only the panels around it go. */
+.app-layout.focus-writing > .panel.left,
+.app-layout.focus-writing > .handle,
+.app-layout.focus-writing .workspace .panel.right,
+.app-layout.focus-writing .workspace .handle.writer-only { display: none; }
+
 /* Editor: a comfortable reading column */
 .workspace.mode-editor .panel.right { background: #fff; }
 .workspace.mode-editor .preview { max-width: 860px; margin: 0 auto; }

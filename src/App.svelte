@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    hierarchy, activeNoteId, noteContent, bibEntries, backlinksIndex,
+    hierarchy, activeNoteId, noteContent, bibEntries, backlinksIndex, activeDialog,
     openTabs, activeTabId, openNoteTab, closeNoteTab, updateTabContent, renameTab,
     openTabList, pushHierarchySnapshot, undoHierarchy, redoHierarchy,
     recentWorkspaces, loadRecentWorkspaces, addRecentWorkspace,
@@ -32,6 +32,7 @@
   import StylesPanel from "./components/StylesPanel.svelte";
   import LayoutPanel from "./components/LayoutPanel.svelte";
   import { appMode } from "$lib/modes";
+  import { focusWriting, isFocusShortcut } from "$lib/writer";
   import QuickOpen from "./components/QuickOpen.svelte";
   import Tabs from "./components/Tabs.svelte";
   import AssetsPanel from "./components/AssetsPanel.svelte";
@@ -180,6 +181,17 @@
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
 
+    // Focus writing (WR1): Ctrl+Alt+F toggles; Esc leaves it when no dialog is open.
+    if (isFocusShortcut(e)) {
+      e.preventDefault();
+      if ($appMode === 'writer') $focusWriting = !$focusWriting;
+      return;
+    }
+    if (key === 'escape' && $focusWriting && $appMode === 'writer' && !$activeDialog && !e.defaultPrevented) {
+      $focusWriting = false;
+      return;
+    }
+
     if (ctrl && key === 'p') {
       e.preventDefault();
       showQuickOpen = true;
@@ -324,7 +336,7 @@
 
 <svelte:window on:keydown={handleGlobalKeydown} />
 
-<div class="app-layout">
+<div class="app-layout" class:focus-writing={$focusWriting && $appMode === "writer"}>
   <aside class="panel left" style="width: {leftWidth}px;">
     <HierarchyTree on:about={() => (showSplash = true)} on:undo={undoHierarchy} />
     <div class="refs-row">

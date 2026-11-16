@@ -81,6 +81,11 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   Editor (rendered document + `StylesPanel`), Publisher (page sheet + `LayoutPanel`).
   The editor stays mounted in every mode; never move note state into a mode's
   panel. Switch with `setMode()`; position sync goes through `$lib/source-map`.
+- **Writer mode** (`src/lib/writer.ts`): `focusWriting` (Ctrl+Alt+F, Esc),
+  `caretPos` and `editorTopPos` are published by `CodeEditor`; the preview
+  follows `editorTopPos` with `followSource`. Find the caret's paragraph with
+  the windowed helpers (`paragraphAround`, `caretParagraph`), never by
+  splitting the whole note on every caret move.
 - **Source map:** preview wrappers carry `data-src-from/to`; use
   `viewToSource` / `sourceToView`, never search the source for rendered text.
 - **Layout** (`$lib/layout`): page model (`page.ts`), named styles (`styles.ts`),

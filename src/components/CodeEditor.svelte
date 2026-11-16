@@ -22,11 +22,15 @@
     createEditorApi,
     editorExtensions,
     readOnlyCompartment,
+    focusCompartment,
+    focusExtensions,
     applyDiagnostics,
     mathRangesOf,
   } from "$lib/editor/cm";
   import { mathDiagnostics, spellingDiagnostics } from "$lib/editor/diagnostics";
   import { runBinding } from "$lib/editor/commands";
+  import { focusWriting, caretPos, editorTopPos } from "$lib/writer";
+  import { appMode } from "$lib/modes";
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
@@ -45,8 +49,13 @@
     return EditorState.create({
       doc,
       extensions: editorExtensions(
-        { onChange, onKeydown: (e) => (view ? runBinding(e, api!) : false) },
+        {
+          onChange,
+          onKeydown: (e) => (view ? runBinding(e, api!) : false),
+          onCaret: (pos) => caretPos.set(pos),
+        },
         get(noteLoading),
+        focusOn,
       ),
     });
   }
@@ -62,6 +71,8 @@
       const saved = id ? states.get(id) : undefined;
       view.setState(saved && saved.doc.toString() === content ? saved : freshState(content));
       setReadOnly(get(noteLoading));
+      setFocus(focusOn); // a saved state keeps the focus setting it was saved with
+      caretPos.set(view.state.selection.main.head);
       applyAllDiagnostics();
       return;
     }
@@ -86,9 +97,31 @@
     ]);
   }
 
+  /* ── focus writing (WR1): only in Writer mode ── */
+  let focusOn = false;
+  $: focusOn = $focusWriting && $appMode === "writer";
+  function setFocus(on: boolean) {
+    view?.dispatch({ effects: focusCompartment.reconfigure(focusExtensions(on)) });
+  }
+  $: setFocus(focusOn);
+
+  /** The line at the top of the visible area (document-relative heights; padding-safe). */
+  function topLine(v: EditorView) {
+    return v.lineBlockAtHeight(v.scrollDOM.getBoundingClientRect().top - v.documentTop);
+  }
+
+  let scrollFrame = 0;
   function onScroll() {
     if (!view) return;
-    const block = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
+    // the preview follows the editor's scroll (WR3), once per frame
+    if (!scrollFrame) {
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        if (!view) return;
+        editorTopPos.set(topLine(view).from);
+      });
+    }
+    const block = topLine(view);
     const line = view.state.doc.lineAt(block.from).number - 1;
     let nearest: string | null = null;
     for (const item of get(outlineItems)) {

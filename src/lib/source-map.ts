@@ -216,6 +216,49 @@ export function topVisibleSource(root: HTMLElement, scroller: HTMLElement): numb
   return null;
 }
 
+/** Screen box of a block wrapper (display: contents wrappers: from their children). */
+function blockBox(b: HTMLElement): { top: number; bottom: number } | null {
+  if (getComputedStyle(b).display !== 'contents') {
+    const r = b.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom };
+  }
+  const first = b.firstElementChild;
+  const last = b.lastElementChild;
+  if (!first || !last) return null;
+  return { top: first.getBoundingClientRect().top, bottom: last.getBoundingClientRect().bottom };
+}
+
+/**
+ * Scroll `scroller` so that source position `pos` is at its top, placed
+ * proportionally inside its block (the preview following the editor, WR3).
+ * Returns false when there is no mapped block.
+ */
+export function followSource(root: HTMLElement, scroller: HTMLElement, pos: number): boolean {
+  const blocks = Array.from(root.querySelectorAll<HTMLElement>('[data-src-from]'));
+  if (!blocks.length) return false;
+  let target = blocks[blocks.length - 1];
+  let fraction = 1;
+  for (const b of blocks) {
+    const from = Number(b.dataset.srcFrom);
+    const to = Number(b.dataset.srcTo);
+    if (pos < from) {
+      target = b;
+      fraction = 0;
+      break;
+    }
+    if (pos <= to) {
+      target = b;
+      fraction = to > from ? (pos - from) / (to - from) : 0;
+      break;
+    }
+  }
+  const box = blockBox(target);
+  if (!box) return false;
+  const y = box.top + fraction * (box.bottom - box.top);
+  scroller.scrollTop += y - scroller.getBoundingClientRect().top;
+  return true;
+}
+
 /** Scroll the preview so the block holding source position `pos` is at the top. */
 export function scrollPreviewTo(root: HTMLElement, pos: number, text: string): void {
   const point = sourceToView(root, pos, text);

@@ -2,7 +2,7 @@
   import {
     noteContent, previewRef, bibEntries, citedKeys, missingCitationKeys,
     digitStyle, ligatureSettings,
-    fontSettings, kashidaConfig, hierarchy, activeNoteId, symbolEditorRequest, renderWarnings,
+    fontSettings, kashidaConfig, hierarchy, activeNoteId, symbolEditorRequest, renderWarnings, editorApi,
   } from "$lib/stores";
   import { mathRegistryVersion } from "$lib/math";
   import { renderDocument, type DigitStyle } from "$lib/markdown";
@@ -20,7 +20,8 @@
   import { projectLayout } from "$lib/layout-workspace";
   import { resolveLayout, stylesToCss, pageLayoutToCss } from "$lib/layout";
   import { parseFrontMatter } from "$lib/frontmatter";
-  import { viewToSource } from "$lib/source-map";
+  import { viewToSource, followSource } from "$lib/source-map";
+  import { editorTopPos } from "$lib/writer";
 
   const RENDER_DELAY = 150;
   // Long documents take longer to render: wait for a longer pause in typing
@@ -140,6 +141,10 @@
     }
     prevKashidaEnabled = kashida.enabled;
     markFocused();
+    // blocks above may have changed height: keep following the editor (WR3)
+    if ($appMode === "writer" && $editorTopPos !== null && previewEl.parentElement) {
+      followSource(previewEl, previewEl.parentElement, $editorTopPos);
+    }
   }
 
   // $mathRegistryVersion: re-render when custom math symbols change.
@@ -195,6 +200,22 @@
     $previewFocus = pos;
   }
 
+  /* ── Writer mode: the preview follows the editor; a click moves the caret (WR3) ── */
+  $: if ($appMode === "writer" && $editorTopPos !== null && previewEl?.parentElement) {
+    followSource(previewEl, previewEl.parentElement, $editorTopPos);
+  }
+
+  function caretFromClick(e: MouseEvent) {
+    const sel = previewEl.ownerDocument.getSelection();
+    if (sel && !sel.isCollapsed) return; // the user is selecting text to copy
+    const doc = previewEl.ownerDocument as Document & {
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    };
+    const cp = doc.caretPositionFromPoint?.(e.clientX, e.clientY);
+    const pos = viewToSource(previewEl, cp?.offsetNode ?? (e.target as Node), cp?.offset ?? 0, content);
+    if (pos !== null) $editorApi?.revealPos(pos);
+  }
+
   function handlePreviewClick(e: MouseEvent) {
     const target = e.target as HTMLElement;
     if ($appMode === "editor") focusFromClick(e);
@@ -213,7 +234,10 @@
       if (noteId) {
         $activeNoteId = noteId;
       }
+      return;
     }
+    // links, footnote marks and cross-references keep their own behaviour
+    if ($appMode === "writer" && !target.closest("a")) caretFromClick(e);
   }
 
   function handlePreviewKeydown(e: KeyboardEvent) {

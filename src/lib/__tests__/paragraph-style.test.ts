@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { setParagraphStyle, paragraphStyleOf } from '$lib/md/styles';
+import { setParagraphStyle, paragraphStyleOf, attributeBlocksInLine } from '$lib/md/styles';
 
 describe('setParagraphStyle', () => {
   it('adds, replaces and removes the paragraph style', () => {
@@ -26,5 +26,17 @@ describe('setParagraphStyle', () => {
   it('reads the current style', () => {
     expect(paragraphStyleOf('نص {.حاشية}')).toBe('حاشية');
     expect(paragraphStyleOf('نص')).toBeNull();
+  });
+});
+
+
+describe('attributeBlocksInLine', () => {
+  it('finds span and trailing attribute blocks only', () => {
+    const line = 'فيه [مصطلح]{.مصطلح} و {إن الصلاة} آخر. {.حاشية}';
+    const found = attributeBlocksInLine(line).map(([a, b]) => line.slice(a, b));
+    expect(found).toEqual(['{.مصطلح}', '{.حاشية}']);
+  });
+  it('ignores a strict-looking block in the middle of prose', () => {
+    expect(attributeBlocksInLine('نص {.x} ثم نص')).toEqual([]);
   });
 });
