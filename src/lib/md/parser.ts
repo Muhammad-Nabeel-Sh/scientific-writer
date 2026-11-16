@@ -10,7 +10,8 @@ import { academicBlocksPlugin, blockRefText } from '../blocks';
 import { footnotePlugin } from '../footnotes';
 import { classicalBookPlugin } from '../markdown-classical';
 import { createEnv, escapeHtml, type RenderEnv, type RenderOptions } from './env';
-import { frontMatterLanguage, parseFrontMatter } from '../frontmatter';
+import { frontMatterLanguage, frontMatterSectionNumbering, parseFrontMatter } from '../frontmatter';
+import { applySectionNumbering } from './section-numbering';
 import { inlineRefsPlugin } from './inline-refs';
 import { mathPlugin } from './math';
 import { structurePlugin } from './structure';
@@ -89,10 +90,17 @@ export interface ParseResult {
 export function parse(text: string, options: RenderOptions = {}): ParseResult {
   const { meta, body, bodyLineOffset } = parseFrontMatter(text);
   const lang = frontMatterLanguage(meta);
-  const env = createEnv({ ...options, labelLang: options.labelLang ?? lang });
+  const env = createEnv({
+    ...options,
+    labelLang: options.labelLang ?? lang,
+    sectionNumbering: frontMatterSectionNumbering(meta) ?? options.sectionNumbering ?? 'none',
+  });
   env.documentLang = lang;
   env.frontMatter = meta;
   const tokens = getParser().parse(body, env);
+  if (env.options.sectionNumbering !== 'none') {
+    applySectionNumbering(tokens, env.options.sectionNumbering);
+  }
   if (bodyLineOffset > 0) {
     // Keep line numbers relative to the original text (outline, diagnostics, dialogs).
     for (const tok of tokens) {

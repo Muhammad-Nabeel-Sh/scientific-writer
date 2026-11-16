@@ -68,3 +68,21 @@ export function parseFrontMatter(text: string): FrontMatterResult {
 export function frontMatterLanguage(meta: Record<string, string>): 'ar' | 'en' | undefined {
   return meta.lang === 'ar' || meta.lang === 'en' ? meta.lang : undefined;
 }
+
+/**
+ * `number-sections: ar|en|none` (or `section-numbering`). Returns undefined
+ * when the front matter does not mention it, so callers can fall back to their
+ * own option.
+ */
+export function frontMatterSectionNumbering(
+  meta: Record<string, string>,
+): 'ar' | 'en' | 'none' | undefined {
+  const raw = (meta['number-sections'] ?? meta['section-numbering'] ?? meta['numberSections'] ?? '')
+    .trim()
+    .toLowerCase();
+  if (!raw) return undefined;
+  if (raw === 'none' || raw === 'off' || raw === 'false') return 'none';
+  if (raw === 'ar' || raw === 'arabic' || raw === 'arabic-words') return 'ar';
+  if (raw === 'en' || raw === 'english' || raw === 'western') return 'en';
+  return undefined;
+}

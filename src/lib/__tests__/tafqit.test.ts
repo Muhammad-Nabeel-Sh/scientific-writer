@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertToArabicWords } from '$lib/tafqit';
+import { convertToArabicWords, toArabicOrdinal } from '$lib/tafqit';
 
 describe('convertToArabicWords', () => {
   it('converts zero and small integers', () => {
@@ -68,5 +68,41 @@ describe('convertToArabicWords', () => {
     expect(convertToArabicWords(1e12)).toBe('تريليون');
     expect(convertToArabicWords(2e12)).toBe('تريليونان');
     expect(convertToArabicWords(3e12)).toBe('ثلاثة تريليونات');
+  });
+});
+
+describe('toArabicOrdinal', () => {
+  it('converts the first ten ordinals', () => {
+    expect(toArabicOrdinal(1)).toBe('الأول');
+    expect(toArabicOrdinal(2)).toBe('الثاني');
+    expect(toArabicOrdinal(9)).toBe('التاسع');
+    expect(toArabicOrdinal(10)).toBe('العاشر');
+  });
+
+  it('converts 11–19 with عشر', () => {
+    expect(toArabicOrdinal(11)).toBe('الحادي عشر');
+    expect(toArabicOrdinal(12)).toBe('الثاني عشر');
+    expect(toArabicOrdinal(19)).toBe('التاسع عشر');
+  });
+
+  it('converts tens and compounds', () => {
+    expect(toArabicOrdinal(20)).toBe('العشرون');
+    expect(toArabicOrdinal(21)).toBe('الحادي والعشرون');
+    expect(toArabicOrdinal(22)).toBe('الثاني والعشرون');
+    expect(toArabicOrdinal(99)).toBe('التاسع والتسعون');
+  });
+
+  it('converts hundreds', () => {
+    expect(toArabicOrdinal(100)).toBe('المائة');
+    expect(toArabicOrdinal(101)).toBe('المائة والحادي');
+    expect(toArabicOrdinal(200)).toBe('المئتان');
+    expect(toArabicOrdinal(999)).toBe('التسعمائة والتاسع والتسعون');
+  });
+
+  it('falls back to cardinal words for thousands and non-positive input', () => {
+    expect(toArabicOrdinal(1000)).toBe('ألف');
+    expect(toArabicOrdinal(3000)).toBe('ثلاثة آلاف');
+    expect(toArabicOrdinal(0)).toBe('0');
+    expect(toArabicOrdinal(-2)).toBe('-2');
   });
 });

@@ -156,3 +156,74 @@ export function convertToArabicWords(value: number | string): string {
     : "فاصلة " + fracWords.join(" ");
   return negative ? "سالب " + body : body;
 }
+
+const ordinalOnes = [
+  "",
+  "الأول",
+  "الثاني",
+  "الثالث",
+  "الرابع",
+  "الخامس",
+  "السادس",
+  "السابع",
+  "الثامن",
+  "التاسع",
+  "العاشر",
+];
+
+const ordinalTens = [
+  "",
+  "",
+  "العشرون",
+  "الثلاثون",
+  "الأربعون",
+  "الخمسون",
+  "الستون",
+  "السبعون",
+  "الثمانون",
+  "التسعون",
+];
+
+const ordinalHundreds = [
+  "",
+  "المائة",
+  "المئتان",
+  "الثلاثمائة",
+  "الأربعمائة",
+  "الخمسمائة",
+  "الستمائة",
+  "السبعمائة",
+  "الثمانمائة",
+  "التسعمائة",
+];
+
+function ordinalBelowHundred(n: number): string {
+  if (n <= 10) return ordinalOnes[n];
+  if (n < 20) {
+    const unit = n - 10;
+    return unit === 1 ? "الحادي عشر" : `${ordinalOnes[unit]} عشر`;
+  }
+  const tensDigit = Math.floor(n / 10);
+  const unit = n % 10;
+  if (unit === 0) return ordinalTens[tensDigit];
+  const unitWord = unit === 1 ? "الحادي" : ordinalOnes[unit];
+  return `${unitWord} و${ordinalTens[tensDigit]}`;
+}
+
+/**
+ * Masculine Arabic ordinal word used for sections and chapters:
+ * 1 → الأول, 11 → الحادي عشر, 21 → الحادي والعشرون, 101 → الحادي والمائة.
+ * Numbers ≥ 1000 fall back to cardinal words (sections that large are rare).
+ */
+export function toArabicOrdinal(n: number): string {
+  const num = Math.round(n);
+  if (num <= 0) return String(num);
+  if (num >= 1000) return convertToArabicWords(num);
+  if (num <= 100) return num === 100 ? ordinalHundreds[1] : ordinalBelowHundred(num);
+
+  const hundred = Math.floor(num / 100);
+  const rest = num % 100;
+  if (rest === 0) return ordinalHundreds[hundred];
+  const restWord = rest === 1 ? "الحادي" : ordinalBelowHundred(rest);
+  return `${ordinalHundreds[hundred]} و${restWord}`;
+}

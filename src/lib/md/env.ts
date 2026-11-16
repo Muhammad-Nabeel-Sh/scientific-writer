@@ -13,10 +13,14 @@ export type DigitStyle = 'auto' | 'eastern' | 'western';
 /** Language used for generated labels ("Figure"/"الشكل" …). 'auto' guesses per element. */
 export type LabelLang = 'auto' | 'ar' | 'en';
 
+/** Add "الفصل الأول" / "Chapter 1" prefixes to headings. 'none' leaves them untouched. */
+export type SectionNumbering = 'none' | 'ar' | 'en';
+
 export interface RenderOptions {
   bibEntries?: BibEntry[];
   digitStyle?: DigitStyle;
   labelLang?: LabelLang;
+  sectionNumbering?: SectionNumbering;
   /** Default direction for math. 'rtl' is experimental (MathML only, see docs/rtl-math-spike.md). */
   mathDir?: 'ltr' | 'rtl';
   /** Map a `[[wiki link]]` target name to a note id. Without it, wiki links stay literal text. */
@@ -69,7 +73,7 @@ export interface RenderWarning {
 }
 
 export interface RenderEnv {
-  options: Required<Pick<RenderOptions, 'digitStyle' | 'labelLang'>> & RenderOptions;
+  options: Required<Pick<RenderOptions, 'digitStyle' | 'labelLang' | 'sectionNumbering'>> & RenderOptions;
   equations: EquationInfo[];
   figures: FigureInfo[];
   tables: TableInfo[];
@@ -88,7 +92,7 @@ export interface RenderEnv {
 
 export function createEnv(options: RenderOptions = {}): RenderEnv {
   return {
-    options: { digitStyle: 'auto', labelLang: 'auto', ...options },
+    options: { digitStyle: 'auto', labelLang: 'auto', sectionNumbering: 'none', ...options },
     equations: [],
     figures: [],
     tables: [],
