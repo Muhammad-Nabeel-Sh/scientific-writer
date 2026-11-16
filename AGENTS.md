@@ -23,7 +23,7 @@ scientific-writer/
 │   │   └── publishing/   # AST + LaTeX/Typst/DOCX/HTML exporters
 │   └── routes/           # +page.svelte, +layout.svelte, +layout.ts
 ├── src-tauri/            # Rust Tauri backend
-│   ├── src/lib.rs        # 20 commands: workspace, file I/O, assets, hadith, dictionary, spellcheck, pandoc
+│   ├── src/lib.rs        # 22 commands: workspace, file I/O, assets, hadith, dictionary, spellcheck, pandoc
 │   ├── src/workspace.rs  # Trusted-root registry, path resolution, atomic writes
 │   ├── src/main.rs
 │   ├── db/dicts.sqlite   # Embedded Arabic lexicons database
@@ -53,6 +53,12 @@ the **Desktop development with C++** workload), not just `cargo check`.
 
 ## Svelte convention
 Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `$store` auto-subscription, `on:event` handlers, `createEventDispatcher`. Follow existing style for consistency.
+
+- UI strings live in `src/lib/i18n/ar.ts` and are read through `t()`
+  (`import { t } from '$lib/i18n'`). Do not add new hard-coded UI labels; content
+  inserted into notes (for example the default `نص` placeholder) stays separate.
+- Dialogs use `use:dialogA11y` (`src/lib/dialog-a11y.ts`) for initial focus,
+  Tab trapping, Escape and optional Enter confirmation.
 
 ## RTL & theming
 - Full RTL layout (`direction: rtl` on `<body>`), dark theme (`--bg: #121212`)
@@ -122,10 +128,13 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 ## Tauri details
 - `tauri.conf.json` configures the window (1400×900), a strict CSP, and an
   asset-protocol scope widened at runtime to trusted workspaces
-- Rust backend has 20 commands: workspace (3), file I/O (9), assets (2), hadith (2), dictionary (2), spellcheck (1), pandoc export (1)
+- Rust backend has 22 commands: workspace (3), file I/O (9), assets (2), hadith (4), dictionary (2), spellcheck (1), pandoc export (1)
 - `src-tauri/db/dicts.sqlite` bundled with 10 Arabic dictionaries (Lisan al-Arab, Al-Waseet, etc.)
 - Run `python scripts/build-dict-fts.py --bench` once to build the normalized
   FTS5 dictionary index (the app falls back to `LIKE` without it).
+- Run `python scripts/build-hadith-db.py --bench` once to build
+  `src-tauri/db/hadith.sqlite` from the nine JSON books. Both SQLite files are
+  git-ignored; the hadith dialog falls back to JSON + fuse.js when it is absent.
 - `src-tauri/capabilities/default.json` grants only core window + opener
   permissions; there are no generic FS or dialog permissions for the webview
 - Plugins: `tauri_plugin_dialog` (called from Rust only), `tauri_plugin_opener`

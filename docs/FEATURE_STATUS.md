@@ -54,7 +54,7 @@
 - [x] **Automatic Table of Contents** — Manuscript compiler generates TOC with up to 3 heading levels.
 - [ ] **Index generation** — not implemented.
 - [x] **List-of-Figures / List-of-Tables** — Manuscript compiler auto-generates LoF/LoT from document figures/tables.
-- [ ] **Section numbering in Arabic** — not implemented (الفصل الأول → المبحث الأول → etc.).
+- [x] **Section numbering in Arabic** — opt-in through front matter (`number-sections: ar|en`) or the `sectionNumbering` render option; headings become الفصل الأول / المبحث الثاني / المطلب الثالث using `tafqit.ts` ordinals.
 
 ## 8. Collaboration & Cross-reference
 
@@ -67,7 +67,7 @@
 
 - [x] **Islamic calendar conversion** — `src/lib/hijri.ts` wraps `@umalqura/core`; DateDialog provides bidirectional Hijri↔Gregorian picker with 6 output formats.
 - [x] **Qurʾān citation tool** — QuranDialog searches embedded `quran.json` (6236 verses), inserts formatted block quotes with surah:ayah references.
-- [x] **Hadith citation tool** — HadithDialog lazy-loads 9-book hadith dataset via Rust IPC, fuzzy-search via fuse.js, inserts formatted quotes.
+- [x] **Hadith citation tool** — HadithDialog searches the 9-book dataset through SQLite FTS5 (`src-tauri/db/hadith.sqlite`, built by `scripts/build-hadith-db.py`), with a JSON + fuse.js fallback when the database is absent, and inserts formatted quotes.
 - [ ] **Poetry scansion (ʿArūḍ)** — poetry fence (`` ```poetry ``) renders verse layout; meter analysis not implemented.
 
 ## 10. UI/UX Polish

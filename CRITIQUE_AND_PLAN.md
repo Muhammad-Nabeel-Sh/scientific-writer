@@ -254,7 +254,7 @@ Claude's and opencode's tasks are done. **P1.5 was also done by Claude** (the at
 - **P1.2:** `src/lib/sanitize.ts` (DOMPurify). It's applied at every `{@html}` and in the print-to-PDF iframe. Tests check that KaTeX output keeps every element and attribute. Raw HTML in notes still works, sanitised. External `http(s)`/`mailto` links open in the system browser (`src/lib/external-links.ts`, `opener:allow-open-url`).
 - **P1.3:** CSP is set in `tauri.conf.json` (a separate, looser `devCsp` for Vite). The asset-protocol scope is empty in config and widened at runtime to trusted roots only. A copy of the build loaded with the CSP raised no violations.
 - **P1.6:** Undo history is per note (`src/lib/note-history.ts`). Saving goes through `src/lib/save-queue.ts` + `src/lib/note-saver.ts`, a debounced queue that remembers which note each edit belongs to. Pending saves are written before switching note or workspace and dropped when a note is deleted. Empty notes now save, and save errors show as a toast. The editor is read-only while a note loads. App.svelte no longer re-reads the note from disk on every hierarchy change (that used to overwrite unsaved edits). Undo/redo now actually updates the store, so the change gets saved and previewed (before, it only changed the textarea).
-- **P1.8:** Hadith JSON is bundled as `hadith/<book>.json` via `bundle.resources`, and `resource_path()` resolves it. The `project_root()` fallback is debug-only now. *Not done:* the SQLite/FTS5 conversion; it's moved to X4.
+- **P1.8:** Hadith JSON is bundled as `hadith/<book>.json` via `bundle.resources`, and `resource_path()` resolves it. The `project_root()` fallback is debug-only now. The deferred SQLite/FTS5 conversion was completed as **X4** (`db/hadith.sqlite`, with the JSON books kept as a fallback).
 - **opencode tasks:** P1.4 validates asset basenames (separators, `..`, drive/ADS colons, trailing dots/spaces, Windows reserved names) and export formats; P1.7 moves `read_hadith_book`, `export_pandoc`, `search_dictionary`, `check_spelling` and `read_binary_file` to `spawn_blocking`; P1.9 flushes `noteSaver` on `onCloseRequested`; P1.10 updated AGENTS/ARCHITECTURE; P1.11 is covered by the reserved-name check.
 
 **Not verified (do these when MSVC is available):**
@@ -491,11 +491,11 @@ All four Phase 5 tasks are done.
 | X1 ✅ | [CL] | **Migrate textarea → CodeMirror 6** with `EditorView.perLineTextDirection`, markdown + LaTeX-in-math highlighting, native history (removes the custom stack), decorations for spelling and math diagnostics, `\` autocomplete from the registry. Keep the `insertAtCursor` API so all dialogs keep working. | All toolbar actions and dialogs work; undo per tab is native |
 | X2 ✅ | [CL] | **Split `Editor.svelte`**: toolbar component, dialog host (one `activeDialog` enum instead of 20 booleans), editor core. | Editor.svelte < 400 lines |
 | X3 ✅ | [CL] | **Incremental preview** for long documents: render per top-level block with caching keyed by block source hash; or render only the visible chapter. | 300-page fixture stays responsive |
-| X4 | [OC] | Move hadith/Quran fuzzy search into a Web Worker (if hadith stays JSON) — skip if P1.8 moved it to SQLite FTS. | — |
+| X4 ✅ | [OC] | Move hadith/Quran fuzzy search into a Web Worker (if hadith stays JSON) — skip if P1.8 moved it to SQLite FTS. | — |
 
 #### Phase 6 status (2026-11-15)
 
-X1–X3 are done (Claude). X4 is opencode's and still open.
+X1–X4 are done (X1–X3 by Claude, X4 by opencode).
 
 - **X1 — CodeMirror 6** (`src/lib/editor/`, `CodeEditor.svelte`):
   - **Direction:** per-line text direction from the first strong letter, with the formula's TeX excluded. Blank lines inherit the editor's direction.
@@ -526,17 +526,34 @@ X1–X3 are done (Claude). X4 is opencode's and still open.
     | Keystroke in the editor | — | 15–25 ms |
     | Render after an edit | 1.3 s | 0.12 s (Node) / ~0.4 s (browser) |
     | Preview DOM update after an edit | full re-sanitise of 11 MB | one block, ~120 ms including layout |
+- **X4 — hadith FTS5 instead of a Web Worker:**
+  - P1.8 kept the JSON books, so this task did the deferred SQLite conversion.
+  - **Build:** `scripts/build-hadith-db.py` creates `src-tauri/db/hadith.sqlite` (git-ignored, ~124 MB) with `books`, `chapters` and `hadiths` tables plus an external-content FTS5 index over normalized Arabic, normalized chapter headings and English. 9 books, **40,943 hadiths**, ~9 s to build.
+  - **Query:** `HadithState` pools one connection; `search_hadith` normalizes tashkeel/alif/ya/ta/waw, turns each token into a quoted prefix and joins with `AND`, ranks with `bm25` (Arabic weight 10, chapter 2, English 1). Typical queries 0.02–0.5 ms; very common words (الصلاة، prayer) ~35–40 ms.
+  - **Frontend:** `hadith.ts` asks `get_hadith_status` first and uses FTS when present. Without the database it still loads the nine JSON books and builds the fuse.js index, so a clean checkout and the installer keep working.
+  - **Tests:** query normalization, Arabic/chapter/English/multi-term matching, row/book counts.
+  - The Qurʾān search stays in memory: 6,236 verses are small enough and do not need a worker.
 - **Fixes found on the way:**
   - A blockquote with `dir="auto"` always resolved to LTR, because the paragraphs inside carry their own `dir`. It now takes the direction of its first strong letter.
   - List direction detection copied the whole token array for every list.
 
 ### Phase 7 — Polish (opencode)
 
-- [OC] Dialog consistency: focus trap, `Esc` closes, `Enter` confirms, return focus to editor.
-- [OC] Extract Arabic UI strings into `src/lib/i18n/ar.ts` (no behaviour change) as groundwork for an English UI.
-- [OC] Section numbering in Arabic ordinal words (الفصل الأول، المبحث الثاني…) using `tafqit.ts` ordinals — listed as missing in the feature-status file.
-- [OC] Clean `ARCHITECTURE.md` to match the code after Phases 1–3.
-- [OC] Commit the pending `TableEditor.svelte` / `table-utils.ts` work with tests for `extractTableAt` / `tableToMarkdown` (round-trip property: parse → serialise → parse is identity).
+- [x] Dialog consistency: focus trap, `Esc` closes, `Enter` confirms, return focus to editor.
+- [x] Extract Arabic UI strings into `src/lib/i18n/ar.ts` (no behaviour change) as groundwork for an English UI.
+- [x] Section numbering in Arabic ordinal words (الفصل الأول، المبحث الثاني…) using `tafqit.ts` ordinals — listed as missing in the feature-status file.
+- [x] Clean `ARCHITECTURE.md` to match the code after Phases 1–3.
+- [x] Commit the pending `TableEditor.svelte` / `table-utils.ts` work with tests for `extractTableAt` / `tableToMarkdown` (round-trip property: parse → serialise → parse is identity).
+
+#### Phase 7 status (2026-11-16)
+
+All five polish tasks are done.
+
+- **Dialogs:** `src/lib/dialog-a11y.ts` provides initial focus, a Tab trap, Escape-to-close and optional Enter confirmation. `EditorDialogs` wraps every editor dialog with it and returns focus to CodeMirror on close; Search, New Project, Quick Open, Assets, the symbol editor, Tafqit and Date dialogs use it too. New Project, the table dialog, Tafqit and Date confirm on Enter.
+- **i18n:** `src/lib/i18n/ar.ts` is the typed Arabic catalogue, read through `t()` from `src/lib/i18n/index.ts` (supports `{name}` placeholders). The toolbar, insert bar, tabs, outline, backlinks, stats, global search, quick open, new-project, assets, hadith and the main dialog titles are migrated with no behaviour change. Content inserted into notes stays out of the catalogue.
+- **Section numbering:** `toArabicOrdinal()` in `tafqit.ts` (الأول، الحادي عشر، الحادي والعشرون، المائة…). Front matter `number-sections: ar|en`, or the `sectionNumbering` render option, prefixes headings (الفصل/المبحث/المطلب/الفرع) with counters that reset at deeper levels. It flows through preview, outline and the publishing AST; already-labelled headings are left alone and the Markdown source is untouched.
+- **ARCHITECTURE.md:** rewritten for the CodeMirror editor, incremental preview, front-matter/section numbering, the FTS databases, current commands and the 22-command backend.
+- **Table work:** `src/lib/__tests__/table-utils.test.ts` covers `extractTableAt` ranges/captions/alignment, the `parse → serialise → parse` identity for pipe tables, merged-cell HTML, auto-numbering, CSV/Tab parsing and `cloneTable` isolation.
 
 ### Suggested order & ownership summary
 

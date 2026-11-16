@@ -78,7 +78,20 @@ python scripts/build-dict-fts.py --bench
 It adds `word_norm`/`root_norm` columns and one FTS5 table per lexicon
 (~12 MB extra) and reports warm-query latency.
 
-### 2. Run the desktop app
+### 2. Build the hadith search database (recommended)
+
+`src-tauri/db/hadith.sqlite` is generated from the bundled JSON books and is
+also **not tracked in git**. Build it once (about 9 seconds, ~124 MB):
+
+```bash
+python scripts/build-hadith-db.py --bench
+```
+
+The app bundles `db/hadith.sqlite` through `tauri.conf.json`. If it is absent,
+the hadith dialog still works by loading the nine JSON books and building a
+fuse.js index in the webview (slower and memory-heavy, but fully functional).
+
+### 3. Run the desktop app
 
 ```bash
 npm run tauri dev
@@ -145,6 +158,7 @@ scientific-writer/
 | `docs/hadith-json-1.2.0/` | ~59 MB | 9-book Ḥadīth dataset (JSON). |
 | `src/lib/quran.json` | — | 6,236 Qurʾān verses for search/insert. |
 | `src-tauri/db/dicts.sqlite` | ~165–177 MB | Arabic lexicons; **not in git** (see above). |
+| `src-tauri/db/hadith.sqlite` | ~124 MB | Ḥadīth FTS index; generated, **not in git** (see above). |
 | `src-tauri/resources/hunspell/` | ~7 MB | Arabic Hunspell dictionary for spellcheck. |
 
 ## Troubleshooting
