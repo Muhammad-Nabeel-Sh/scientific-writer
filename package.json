@@ -33,6 +33,7 @@
     "highlight.js": "^11.11.1",
     "katex": "^0.17.0",
     "markdown-it": "^14.2.0",
+    "markdown-it-bracketed-spans": "^1.0.3",
     "markdown-it-container": "^4.0.0",
     "markdown-it-footnote": "^4.0.0"
   },

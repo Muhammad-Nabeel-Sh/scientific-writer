@@ -28,11 +28,16 @@
   import Editor from "./components/Editor.svelte";
   import Preview from "./components/Preview.svelte";
   import SplashScreen from "./components/SplashScreen.svelte";
+  import ModeSwitcher from "./components/ModeSwitcher.svelte";
+  import StylesPanel from "./components/StylesPanel.svelte";
+  import LayoutPanel from "./components/LayoutPanel.svelte";
+  import { appMode } from "$lib/modes";
   import QuickOpen from "./components/QuickOpen.svelte";
   import Tabs from "./components/Tabs.svelte";
   import AssetsPanel from "./components/AssetsPanel.svelte";
   import SymbolEditorDialog from "./components/SymbolEditorDialog.svelte";
   import { reloadWorkspaceSymbols } from "$lib/math-workspace";
+  import { reloadProjectLayout } from "$lib/layout-workspace";
 
   let showSplash = true;
   let leftWidth = 280;
@@ -77,6 +82,8 @@
       $exportStatus = { exporting: false, label: '', error: `مشكلات في الرموز المخصصة: ${symbolProblems[0]}` };
       setTimeout(() => ($exportStatus = { exporting: false, label: '' }), 8000);
     }
+    const layoutProblems = await reloadProjectLayout();
+    if (layoutProblems.length > 0) console.warn('[layout] layout.json:', layoutProblems);
     const bibContent = await ensureBibliography();
     $bibEntries = parseBibTeX(bibContent);
     $backlinksIndex = await buildBacklinksIndex(data);
@@ -349,7 +356,9 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="handle" on:mousedown={(e) => startDrag(e, "left")}></div>
 
-  <main class="panel center">
+  <!-- Phase 8 (F1): one workspace, three modes over the same note. The editor
+       stays mounted in every mode (its state and undo history live there). -->
+  <div class="workspace mode-{$appMode}">
     {#if !isTauriRuntime}
       <div
         class="runtime-warning"
@@ -359,15 +368,27 @@
         هذا عرض للمتصفح فقط. شغّل <code style="direction:ltr;unicode-bidi:isolate;">npm run tauri dev</code> لفتح التطبيق المكتبي وتفعيل الملفات والقواميس.
       </div>
     {/if}
-    <Tabs {switchToTab} {onCloseTab} />
-    <Editor />
-  </main>
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="handle" on:mousedown={(e) => startDrag(e, "right")}></div>
+    <div class="workspace-bar">
+      <ModeSwitcher />
+      <div class="workspace-tabs"><Tabs {switchToTab} {onCloseTab} /></div>
+    </div>
+    <div class="workspace-body">
+      <main class="panel center">
+        <Editor />
+      </main>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="handle writer-only" on:mousedown={(e) => startDrag(e, "right")}></div>
 
-  <aside class="panel right" style="width: {rightWidth}px;">
-    <Preview />
-  </aside>
+      <aside class="panel right" style={$appMode === "writer" ? `width: ${rightWidth}px;` : ""}>
+        <Preview />
+      </aside>
+      {#if $appMode === "editor"}
+        <StylesPanel />
+      {:else if $appMode === "publisher"}
+        <LayoutPanel />
+      {/if}
+    </div>
+  </div>
 </div>
 
 {#if showSplash}

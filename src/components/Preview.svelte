@@ -15,6 +15,12 @@
   import { sanitizeHtml } from "$lib/sanitize";
   import { onDestroy } from "svelte";
   import { PreviewBlocks } from "$lib/preview-blocks";
+  import { onMount } from "svelte";
+  import { appMode, previewFocus } from "$lib/modes";
+  import { projectLayout } from "$lib/layout-workspace";
+  import { resolveLayout, stylesToCss, pageLayoutToCss } from "$lib/layout";
+  import { parseFrontMatter } from "$lib/frontmatter";
+  import { viewToSource } from "$lib/source-map";
 
   const RENDER_DELAY = 150;
   // Long documents take longer to render: wait for a longer pause in typing
@@ -118,6 +124,7 @@
       previewEl,
       result.blockHtml.map((b) => resolveAssets(b, wsDir)),
       force,
+      result.blockRanges,
     );
     $citedKeys = result.citations.used;
     $missingCitationKeys = result.citations.missing;
@@ -132,6 +139,7 @@
       clearKashida(previewEl);
     }
     prevKashidaEnabled = kashida.enabled;
+    markFocused();
   }
 
   // $mathRegistryVersion: re-render when custom math symbols change.
@@ -141,8 +149,55 @@
     if (renderTimer) clearTimeout(renderTimer);
   });
 
+  /* ── named styles and page model (Phase 8) ── */
+  // front-matter `layout:` names a preset for this note; re-read only when the
+  // settled text changes would be cheaper, but the parse is a few lines.
+  $: layoutKey = (() => {
+    const v = parseFrontMatter(content).meta.layout;
+    return typeof v === "string" ? v : undefined;
+  })();
+  $: resolved = resolveLayout($projectLayout, layoutKey);
+  let layoutStyleEl: HTMLStyleElement | null = null;
+  onMount(() => {
+    layoutStyleEl = document.createElement("style");
+    layoutStyleEl.dataset.sw = "layout-styles";
+    document.head.appendChild(layoutStyleEl);
+    return () => layoutStyleEl?.remove();
+  });
+  // Style text comes from validated definitions (validateStyle / validatePageLayout), set as text, never as HTML.
+  $: if (layoutStyleEl) {
+    layoutStyleEl.textContent =
+      stylesToCss(resolved.styles) + "\n" + ($appMode === "publisher" ? pageLayoutToCss(resolved.page) : "");
+  }
+
+  /* ── Editor mode: the clicked block is the target of style actions ── */
+  function markFocused() {
+    if (!previewEl) return;
+    previewEl.querySelectorAll(".sw-focused").forEach((el) => el.classList.remove("sw-focused"));
+    const pos = $previewFocus;
+    if ($appMode !== "editor" || pos === null) return;
+    for (const el of previewEl.querySelectorAll<HTMLElement>("[data-src-from]")) {
+      if (pos >= Number(el.dataset.srcFrom) && pos <= Number(el.dataset.srcTo)) {
+        el.firstElementChild?.classList.add("sw-focused");
+        break;
+      }
+    }
+  }
+  $: $previewFocus, $appMode, markFocused();
+
+  function focusFromClick(e: MouseEvent) {
+    const doc = previewEl.ownerDocument as Document & {
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    };
+    const cp = doc.caretPositionFromPoint?.(e.clientX, e.clientY);
+    const node = cp?.offsetNode ?? (e.target as Node);
+    const pos = viewToSource(previewEl, node, cp?.offset ?? 0, content);
+    $previewFocus = pos;
+  }
+
   function handlePreviewClick(e: MouseEvent) {
     const target = e.target as HTMLElement;
+    if ($appMode === "editor") focusFromClick(e);
     // ⚠ on a formula with an undefined macro → offer to define it (M10 → M9 dialog)
     const issue = target.closest('.sw-math-issue-macro') as HTMLElement | null;
     if (issue) {
@@ -169,5 +224,5 @@
 
 </script>
 
-<div bind:this={previewEl} class="preview" dir="auto" style={previewStyle} on:click={handlePreviewClick} on:keydown={handlePreviewKeydown} role="none"></div>
+<div bind:this={previewEl} class="preview" class:page-sheet={$appMode === "publisher"} class:editing={$appMode === "editor"} dir="auto" style={previewStyle} on:click={handlePreviewClick} on:keydown={handlePreviewKeydown} role="none"></div>
 

@@ -24,8 +24,11 @@ export class PreviewBlocks {
    * Make `root` show `blocks` (raw, unsanitised HTML per block). Keeps the
    * unchanged leading and trailing blocks; returns the wrappers it created.
    * `force` rebuilds everything (e.g. kashida settings changed).
+   * `ranges` (renderDocument().blockRanges) are written to every wrapper as
+   * data-src-from / data-src-to, kept ones included: they shift when text
+   * above them changes even if their HTML does not (source map, F2).
    */
-  update(root: HTMLElement, blocks: string[], force = false): HTMLElement[] {
+  update(root: HTMLElement, blocks: string[], force = false, ranges?: ([number, number] | null)[]): HTMLElement[] {
     const nextClean = new Map<string, string>();
     const old = Array.from(root.children) as BlockEl[];
     const managed = old.every((el) => el[RAW] !== undefined);
@@ -62,6 +65,20 @@ export class PreviewBlocks {
     }
     root.insertBefore(frag, anchor);
     this.clean = nextClean;
+    if (ranges) {
+      const all = root.children;
+      for (let i = 0; i < all.length; i++) {
+        const el = all[i] as HTMLElement;
+        const r = ranges[i];
+        if (r) {
+          el.dataset.srcFrom = String(r[0]);
+          el.dataset.srcTo = String(r[1]);
+        } else {
+          delete el.dataset.srcFrom;
+          delete el.dataset.srcTo;
+        }
+      }
+    }
     return created;
   }
 }

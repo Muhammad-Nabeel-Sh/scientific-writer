@@ -19,9 +19,22 @@ function renderInline(nodes: InlineNode[]): string {
       case 'wikiLink': out += `[[${n.target}${n.display ? `|${n.display}` : ''}]]`; break;
       case 'lineBreak': out += '\\\n'; break;
       case 'inlineImage': out += `![${n.alt}](${n.src}${n.title ? ` "${n.title}"` : ''})`; break;
+      case 'styledSpan': out += `[${renderInline(n.children)}]${attrBlock(n.classes, n.style)}`; break;
     }
   }
   return out;
+}
+
+/** `{.style style="…"}` for styled spans and blocks (Phase 8, F3). */
+function attrBlock(classes: string[] = [], style?: string): string {
+  const parts = classes.map((c) => `.${c}`);
+  if (style) parts.push(`style="${style.replace(/"/g, "'")}"`);
+  return parts.length ? `{${parts.join(' ')}}` : '';
+}
+
+function trailingAttrs(b: { styles?: string[]; inlineStyle?: string }): string {
+  const a = attrBlock(b.styles, b.inlineStyle);
+  return a ? ` ${a}` : '';
 }
 
 function renderBlocks(blocks: BlockNode[], indent = ''): string {
@@ -29,10 +42,10 @@ function renderBlocks(blocks: BlockNode[], indent = ''): string {
   for (const block of blocks) {
     switch (block.type) {
       case 'heading':
-        out += `${'#'.repeat(block.level)} ${renderInline(block.children)}\n\n`;
+        out += `${'#'.repeat(block.level)} ${renderInline(block.children)}${trailingAttrs(block)}\n\n`;
         break;
       case 'paragraph':
-        out += `${renderInline(block.children)}\n\n`;
+        out += `${renderInline(block.children)}${trailingAttrs(block)}\n\n`;
         break;
       case 'thematicBreak':
         out += `---\n\n`;

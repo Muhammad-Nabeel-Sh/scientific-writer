@@ -41,7 +41,33 @@ export interface RenderResult extends DocumentAnalysis {
    * preview sanitises and replaces only the blocks that changed (X3).
    */
   blockHtml: string[];
+  /**
+   * Source range of each block (character offsets in the text passed to
+   * renderDocument), or null for generated blocks (footnotes, bibliography).
+   * The source map (F2) is built on these.
+   */
+  blockRanges: (SourceRange | null)[];
 }
+
+export type SourceRange = [from: number, to: number];
+
+/** Character range of a token group, from markdown-it's line maps. */
+function groupRange(group: Token[], lineOffsets: number[], text: string): SourceRange | null {
+  let first = -1;
+  let last = -1;
+  for (const t of group) {
+    if (!t.map) continue;
+    if (first === -1) first = t.map[0];
+    last = Math.max(last, t.map[1]);
+  }
+  if (first === -1) return null;
+  const from = lineOffsets[first] ?? text.length;
+  let to = last < lineOffsets.length ? lineOffsets[last] : text.length;
+  // exclude the line break(s) that end the block
+  while (to > from && (text[to - 1] === '\n' || text[to - 1] === '\r')) to--;
+  return [from, to];
+}
+
 
 const VOID_TAGS = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr',
@@ -87,21 +113,28 @@ export function renderDocument(text: string, options: RenderOptions = {}): Rende
   const md = getParser();
   let env = createEnv(options);
   let blockHtml: string[];
+  let blockRanges: (SourceRange | null)[];
   try {
     const parsed = parse(text, options);
     env = parsed.env;
-    blockHtml = topLevelGroups(parsed.tokens).map((g) => md.renderer.render(g, md.options, env));
+    const groups = topLevelGroups(parsed.tokens);
+    blockHtml = groups.map((g) => md.renderer.render(g, md.options, env));
+    const offsets = computeLineOffsets(text);
+    blockRanges = groups.map((g) => groupRange(g, offsets, text));
   } catch (e) {
     env.warnings.push({ kind: 'render', message: e instanceof Error ? e.message : String(e) });
     blockHtml = [RENDER_ERROR_HTML];
+    blockRanges = [null];
   }
   const bib = options.bibEntries ?? [];
   if (bib.length > 0 && (env.citations.used.length > 0 || env.citations.missing.length > 0)) {
     blockHtml.push(generateBibliographyHtml(env.citations.used, bib, env.citations.missing));
+    blockRanges.push(null);
   }
   return {
     html: blockHtml.join(''),
     blockHtml,
+    blockRanges,
     equations: env.equations,
     figures: env.figures,
     tables: env.tables,

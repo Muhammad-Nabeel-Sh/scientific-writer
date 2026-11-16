@@ -18,6 +18,8 @@ import { blockRefText } from '../blocks';
 import { getSymbols, type MathSymbol } from '../math';
 import { expandMacros, stripHtmlClass, unwrapCommand } from '../math/tex-macros';
 import { bodyWithoutTitle } from './title';
+import { pageLayoutToTypst } from '../layout/page';
+import { styleId, styleToTypst } from '../layout/styles';
 
 export const MITEX_VERSION = '0.2.7';
 
@@ -75,6 +77,31 @@ interface Ctx {
   /** equation number or label → Typst label */
   eqLabels: Map<string, string>;
   bib: Map<string, BibEntry>;
+  /** Named styles defined in the header: name → Typst function (F3). */
+  styleIds: Map<string, string>;
+}
+
+/** Direct formatting (already allow-listed) that Typst can express: colour, bold, italic. */
+function directFormatting(style: string | undefined, body: string): string {
+  if (!style) return body;
+  let out = body;
+  for (const decl of style.split(';')) {
+    const [prop, raw] = decl.split(':').map((x) => x?.trim());
+    if (!prop || !raw) continue;
+    if (prop === 'color' && /^#[0-9a-fA-F]{6}$/.test(raw)) out = `#text(fill: rgb("${raw}"))[${out}]`;
+    else if (prop === 'font-weight' && /^(bold|[6-9]00)$/.test(raw)) out = `#strong[${out}]`;
+    else if (prop === 'font-style' && raw === 'italic') out = `#emph[${out}]`;
+  }
+  return out;
+}
+
+function withStyles(names: string[] | undefined, body: string, ctx: Ctx): string {
+  let out = body;
+  for (const name of [...(names ?? [])].reverse()) {
+    const id = ctx.styleIds.get(name);
+    if (id) out = `#${id}[${out}]`;
+  }
+  return out;
 }
 
 function renderInline(nodes: InlineNode[], ctx: Ctx): string {
@@ -107,6 +134,9 @@ function renderInline(nodes: InlineNode[], ctx: Ctx): string {
       case 'wikiLink': out += escapeTypst(n.display || n.target); break;
       case 'lineBreak': out += ` \\\n`; break;
       case 'inlineImage': out += `#box(image(${str(n.src)}, height: 1em))`; break;
+      case 'styledSpan':
+        out += withStyles(n.classes, directFormatting(n.style, renderInline(n.children, ctx)), ctx);
+        break;
     }
   }
   return out;
@@ -130,7 +160,7 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         out += `${'='.repeat(Math.max(1, block.level - (ctx.headingShift ?? 0)))} ${renderInline(block.children, ctx)}\n\n`;
         break;
       case 'paragraph':
-        out += `${renderInline(block.children, ctx)}\n\n`;
+        out += `${withStyles(block.styles, directFormatting(block.inlineStyle, renderInline(block.children, ctx)), ctx)}\n\n`;
         break;
       case 'thematicBreak':
         out += `#line(length: 100%)\n\n`;
@@ -245,7 +275,18 @@ export class TypstExporter implements Exporter {
     const rtl = model.meta.direction === 'rtl' || model.meta.lang === 'ar';
     const footnotes = new Map<string, BlockNode[]>();
     const eqLabels = new Map<string, string>();
+    const styleNames = new Set<string>();
+    const spanClasses = (nodes: InlineNode[]) => {
+      for (const n of nodes) {
+        if (n.type === 'styledSpan') n.classes.forEach((c) => styleNames.add(c));
+        if ('children' in n) spanClasses(n.children);
+      }
+    };
     walk(model.blocks, (b) => {
+      if (b.type === 'paragraph' || b.type === 'heading') {
+        (b.styles ?? []).forEach((s) => styleNames.add(s));
+        spanClasses(b.children);
+      }
       if (b.type === 'footnoteDefinition') footnotes.set(b.id, b.children);
       if (b.type === 'mathBlock' && b.id) {
         const label = typstLabel(b.id);
@@ -253,7 +294,17 @@ export class TypstExporter implements Exporter {
         if (b.label) eqLabels.set(b.label, label);
       }
     });
-    const ctx: Ctx = { rtl, footnotes, eqLabels, bib: new Map(model.bibEntries.map((e) => [e.key, e])) };
+    const usedStyles = (model.meta.styles ?? []).filter((s) => styleNames.has(s.name));
+    const styleIds = new Map(usedStyles.map((s) => [s.name, styleId(s.name)]));
+    const ctx: Ctx = { rtl, footnotes, eqLabels, bib: new Map(model.bibEntries.map((e) => [e.key, e])), styleIds };
+    const layout = model.meta.layout;
+    // {title} / {chapter} in running heads (page.ts pageLayoutToTypst)
+    const running = layout
+      ? [
+          `#let sw-title = [${escapeTypst(model.meta.title ?? '')}]`,
+          '#let sw-chapter = context { let h = query(selector(heading.where(level: 1)).before(here())); if h.len() > 0 { h.last().body } }',
+        ]
+      : [];
 
     const font = safeFontName(model.meta.arabicFont);
     const header = [
@@ -261,9 +312,13 @@ export class TypstExporter implements Exporter {
       `// KatibMath-Regular.otf: fonts-src/katib-math/dist/ (الكاتب العلمي).`,
       '// Known limits: right-to-left ($$[rtl]) equations and mirrored operators are exported left-to-right / unmirrored.',
       `#import "@preview/mitex:${MITEX_VERSION}": mitex, mi`,
-      '#set page(paper: "a4", margin: 2.5cm)',
+      ...running,
+      ...(layout ? [] : ['#set page(paper: "a4", margin: 2.5cm)']),
       `#set text(font: (${str(font)}, "Katib Math"), lang: "${rtl ? 'ar' : 'en'}", dir: ${rtl ? 'rtl' : 'ltr'}, size: 12pt)`,
       '#set par(justify: true)',
+      // Page layout (layout.json): after the base text settings so its size and leading win.
+      ...(layout ? ['// Page layout (layout.json)', pageLayoutToTypst(layout)] : []),
+      ...(usedStyles.length ? ['// Named styles (styles.json)', ...usedStyles.map(styleToTypst)] : []),
       // Arabic documents: number on the left (the end side in RTL), Arabic-Indic
       // digits unless the document's digit style is Western.
       rtl

@@ -76,6 +76,22 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   `renderDocument().blockHtml`); whole-document analyses (outline, stats) follow
   `settledContent`, not `noteContent`, so typing in long notes stays fast.
 
+## Modes, layout and styles (Phase 8)
+- **Three modes over one note** (`src/lib/modes.ts`): Writer (editor + preview),
+  Editor (rendered document + `StylesPanel`), Publisher (page sheet + `LayoutPanel`).
+  The editor stays mounted in every mode; never move note state into a mode's
+  panel. Switch with `setMode()`; position sync goes through `$lib/source-map`.
+- **Source map:** preview wrappers carry `data-src-from/to`; use
+  `viewToSource` / `sourceToView`, never search the source for rendered text.
+- **Layout** (`$lib/layout`): page model (`page.ts`), named styles (`styles.ts`),
+  presets (`presets.ts`, `registerLayout()`). The project's choice lives in
+  `{workspace}/layout.json` (`layout-workspace.ts`); front-matter `layout:` wins
+  for one note. Exporters read `meta.layout` / `meta.styles`.
+- **Style syntax:** `{.name}` at the end of a paragraph/heading, `[text]{.name}`
+  spans, `[text]{style="…"}` (allow-listed CSS). Parsed by the strict rule in
+  `src/lib/md/styles.ts` — do not add `markdown-it-attrs`: it eats Quran
+  quotations in `{…}` and interlinear glosses.
+
 ## Math symbols
 - **Import math only from `$lib/math`** (`src/lib/math/index.ts`): it registers the
   built-in symbol sets. Never import `katex` outside

@@ -56,6 +56,8 @@ export interface EditorApi {
   focus(): void;
   /** Scroll so that 0-based `line` is at the top. */
   scrollToLine(line: number): void;
+  /** Put the caret at `pos` and scroll it to the top (mode switches, F1). */
+  scrollToPos(pos: number): void;
 }
 
 export function createEditorApi(view: EditorView): EditorApi {
@@ -109,6 +111,11 @@ export function createEditorApi(view: EditorView): EditorApi {
       const n = Math.min(Math.max(line + 1, 1), view.state.doc.lines);
       const pos = view.state.doc.line(n).from;
       view.dispatch({ selection: EditorSelection.cursor(pos), effects: EditorView.scrollIntoView(pos, { y: 'start' }) });
+      view.focus();
+    },
+    scrollToPos(pos) {
+      const p = Math.max(0, Math.min(pos, view.state.doc.length));
+      view.dispatch({ selection: EditorSelection.cursor(p), effects: EditorView.scrollIntoView(p, { y: 'start', yMargin: 40 }) });
       view.focus();
     },
   };

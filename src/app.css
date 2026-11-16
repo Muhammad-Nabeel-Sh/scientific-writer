@@ -47,6 +47,63 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
   color: #1a1a1a;
 }
 
+/* ── Phase 8 (F1): workspace with three modes ──
+   writer:    editor | preview          (as before)
+   editor:    rendered document + styles panel; the editor is hidden but mounted
+   publisher: page sheet on a desk + layout panel */
+.workspace {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+}
+.workspace-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 1rem 0;
+  flex-shrink: 0;
+}
+.workspace-tabs { flex: 1; min-width: 0; }
+.workspace-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.workspace-body > .panel { height: 100%; }
+.workspace:not(.mode-writer) .panel.center,
+.workspace:not(.mode-writer) .handle.writer-only { display: none; }
+.workspace:not(.mode-writer) .panel.right { flex: 1; min-width: 0; }
+
+/* Editor: a comfortable reading column */
+.workspace.mode-editor .panel.right { background: #fff; }
+.workspace.mode-editor .preview { max-width: 860px; margin: 0 auto; }
+.preview.editing > .pv-block > * { cursor: pointer; }
+.preview.editing .sw-focused {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+/* Publisher: the document on a page of the chosen size (a continuous galley;
+   pagination is PB2). Variables come from pageLayoutToCss (layout.json). */
+.workspace.mode-publisher .panel.right { background: #8a8d93; padding: 24px; }
+.preview.page-sheet {
+  width: var(--page-width, 210mm);
+  min-height: var(--page-height, 297mm);
+  margin: 0 auto;
+  padding: var(--margin-top, 25mm) var(--margin-right, 25mm) var(--margin-bottom, 25mm) var(--margin-left, 25mm);
+  font-size: var(--font-size, 12pt) !important;
+  line-height: var(--line-height, 1.5);
+  column-count: var(--columns, 1);
+  column-gap: var(--column-gap, 8mm);
+  background: #fff;
+  color: #1a1a1a;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+}
+.preview.page-sheet.pv-long > .pv-block { padding-inline: 0; margin-inline: 0; }
+
 .handle {
   width: 6px;
   cursor: col-resize;

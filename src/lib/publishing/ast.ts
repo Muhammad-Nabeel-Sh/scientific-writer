@@ -1,6 +1,8 @@
 /* ── Publishing AST: block-level nodes ── */
 
 import type { BibEntry } from '../bibliography';
+import type { PageLayout } from '../layout/page';
+import type { TextStyle } from '../layout/styles';
 
 /* ── Position metadata ── */
 
@@ -25,7 +27,24 @@ export type InlineNode =
   | BlockRefNode
   | WikiLinkNode
   | LineBreakNode
-  | InlineImageNode;
+  | InlineImageNode
+  | StyledSpanNode;
+
+/** `[text]{.style}` or `[text]{style="…"}` (Phase 8, F3). */
+export interface StyledSpanNode {
+  type: 'styledSpan';
+  /** Named character styles (styles.json). */
+  classes: string[];
+  /** Allow-listed direct formatting (already filtered). */
+  style?: string;
+  children: InlineNode[];
+}
+
+/** Named paragraph styles and direct formatting on a block (`{.حاشية}` at its end). */
+export interface BlockStyle {
+  styles?: string[];
+  inlineStyle?: string;
+}
 
 export interface TextNode {
   type: 'text';
@@ -129,14 +148,14 @@ export type BlockNode =
   | HtmlBlockNode
   | FigureGroupNode;
 
-export interface HeadingNode {
+export interface HeadingNode extends BlockStyle {
   type: 'heading';
   level: number;
   children: InlineNode[];
   id?: string;
 }
 
-export interface ParagraphNode {
+export interface ParagraphNode extends BlockStyle {
   type: 'paragraph';
   children: InlineNode[];
 }
@@ -276,6 +295,12 @@ export interface DocumentMeta {
   digitStyle?: 'auto' | 'eastern' | 'western';
   /** Arabic text font family for XeLaTeX; defaults to Amiri. */
   arabicFont?: string;
+  /** Page model in effect (Phase 8, F4); exporters fall back to A4 when absent. */
+  layout?: PageLayout;
+  /** Named styles in effect (F3). */
+  styles?: TextStyle[];
+  /** Layout preset id from front-matter (`layout: sharh-mamzouj`). */
+  layoutPreset?: string;
   [key: string]: unknown;
 }
 

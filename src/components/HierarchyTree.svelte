@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher, onMount } from 'svelte';
   import { hierarchy, activeNoteId } from '$lib/stores';
+  import { projectLayout } from '$lib/layout-workspace';
   import type { TreeNode } from '$lib/stores';
   import { invoke } from '@tauri-apps/api/core';
   import { createId } from '$lib/utils';
@@ -192,6 +193,11 @@
       doc.meta.direction = doc.meta.direction || 'rtl';
       doc.meta.digitStyle = $digitStyle;
       doc.meta.arabicFont = $fontSettings.family;
+      // Page model and named styles: project layout.json, front-matter `layout:` wins (Phase 8).
+      const { resolveLayout } = await import('$lib/layout');
+      const resolved = resolveLayout($projectLayout, doc.meta.layoutPreset);
+      doc.meta.layout = resolved.page;
+      doc.meta.styles = resolved.styles;
       const result = await exporter.export(doc, $noteContent);
 
       let blob: Blob;

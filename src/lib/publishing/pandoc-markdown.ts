@@ -36,6 +36,12 @@ function inline(nodes: InlineNode[]): string {
       case 'wikiLink': out += escapePandoc(n.display || n.target); break;
       case 'lineBreak': out += '\\\n'; break;
       case 'inlineImage': out += `![${escapePandoc(n.alt)}](${n.src})`; break;
+      // Word: a named character style (Pandoc custom-style); the first class names it.
+      case 'styledSpan':
+        out += n.classes.length
+          ? `[${inline(n.children)}]{custom-style="${n.classes[0].replace(/"/g, '')}"}`
+          : inline(n.children);
+        break;
     }
   }
   return out;
@@ -62,7 +68,10 @@ function block(node: BlockNode): string {
     case 'heading':
       return `${'#'.repeat(Math.min(node.level, 6))} ${inline(node.children)}\n\n`;
     case 'paragraph':
-      return `${inline(node.children)}\n\n`;
+      // Word: a named paragraph style (Pandoc custom-style on a fenced div).
+      return node.styles?.length
+        ? `::: {custom-style="${node.styles[0].replace(/"/g, '')}"}\n${inline(node.children)}\n:::\n\n`
+        : `${inline(node.children)}\n\n`;
     case 'thematicBreak':
       return '---\n\n';
     case 'codeBlock': {

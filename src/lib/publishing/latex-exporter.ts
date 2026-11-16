@@ -15,6 +15,8 @@ import { blockRefText } from '../blocks';
 import { getSymbols } from '../math';
 import { arabicInMathForLatex, latexSymbolSetup } from '../math/to-latex';
 import { bodyWithoutTitle } from './title';
+import { pageLayoutToLatex, type LatexPageSetup } from '../layout/page';
+import { stylesToLatex, styleId } from '../layout/styles';
 
 const LATEX_ESCAPES: Record<string, string> = {
   '\\': '\\textbackslash{}',
@@ -54,6 +56,10 @@ export interface LatexPreambleOptions {
   packages?: string[];
   /** Registry symbol definitions (to-latex.ts). */
   definitions?: string;
+  /** Page setup from the layout (Phase 8, F4); A4 with 2.5 cm margins when absent. */
+  page?: LatexPageSetup;
+  /** Named style definitions (F3), after the language setup. */
+  styleDefinitions?: string;
 }
 
 /** Map the app's digit style to polyglossia's Arabic numerals option. */
@@ -70,6 +76,19 @@ function safeFontName(font: string | undefined): string {
 
 const BASE_PACKAGES = ['graphicx', 'listings', 'soul', 'caption', 'geometry'];
 
+const DEFAULT_GEOMETRY = '\\geometry{right=2.5cm,left=2.5cm,top=2.5cm,bottom=2.5cm}';
+
+function documentClass(o: LatexPreambleOptions): string {
+  const opts = o.page ? [...o.page.classOptions] : ['12pt'];
+  if (!o.page) opts.push('a4paper');
+  return `\\documentclass[${opts.join(',')}]{article}`;
+}
+
+/** \swtitle for running heads ({title} in header/footer templates). */
+function runningTitle(o: LatexPreambleOptions): string {
+  return o.page ? `\n\\newcommand{\\swtitle}{${escapeLatex(o.title || '')}}` : '';
+}
+
 function titleBlock(o: LatexPreambleOptions): string {
   if (!o.title && !o.author) return '';
   return `\\title{${escapeLatex(o.title || '')}}\n\\author{${escapeLatex(o.author || '')}}\n\\date{${escapeLatex(o.date || '')}}\n\\maketitle\n`;
@@ -78,7 +97,11 @@ function titleBlock(o: LatexPreambleOptions): string {
 export function buildLatexPreamble(o: LatexPreambleOptions): string {
   const xelatex = o.xelatex ?? o.rtl;
   const arabicFont = safeFontName(o.arabicFont);
-  const packages = [...new Set([...BASE_PACKAGES, ...(o.packages ?? [])])];
+  const packages = [...new Set([...BASE_PACKAGES, ...(o.packages ?? []), ...(o.page?.packages ?? [])])];
+  const geometry = o.page ? '' : DEFAULT_GEOMETRY;
+  // Page setup after polyglossia: \abjad page numbers need its Arabic module.
+  const pageSetup = o.page ? `\n% Page layout (layout.json)\n${o.page.preamble}${runningTitle(o)}` : '';
+  const styleDefs = o.styleDefinitions ? `\n${o.styleDefinitions}` : '';
   const pkgLines = packages.map((p) => `\\usepackage{${p}}`).join('\n');
   const definitions = o.definitions ? `\n${o.definitions}\n` : '';
 
@@ -100,10 +123,10 @@ export function buildLatexPreamble(o: LatexPreambleOptions): string {
     return `% Compile with: xelatex <file>.tex (run twice for references)
 % Fonts: "${arabicFont}" must be installed; put KatibMath-Regular.otf
 % (fonts-src/katib-math/dist/) next to this file.
-\\documentclass[12pt,a4paper]{article}
+${documentClass(o)}
 \\usepackage{amsmath,mathtools}
 ${pkgLines}
-\\geometry{right=2.5cm,left=2.5cm,top=2.5cm,bottom=2.5cm}
+${geometry}
 \\lstset{basicstyle=\\ttfamily\\small,showstringspaces=false,breaklines=true,columns=fullflexible}
 \\usepackage{fontspec}
 \\usepackage{unicode-math}
@@ -113,19 +136,19 @@ ${pkgLines}
 \\usepackage{hyperref}
 \\usepackage{polyglossia}
 ${langLines}
-% main language: ${main}; other: ${other}${sectionSep}
+% main language: ${main}; other: ${other}${sectionSep}${pageSetup}${styleDefs}
 ${definitions}
 \\begin{document}
 ${titleBlock(o)}`;
   }
 
-  return `\\documentclass[12pt,a4paper]{article}
+  return `${documentClass(o)}
 \\usepackage[utf8]{inputenc}
 \\usepackage{amsmath,amssymb,mathtools}
 ${pkgLines}
-\\geometry{right=2.5cm,left=2.5cm,top=2.5cm,bottom=2.5cm}
+${geometry}
 \\lstset{basicstyle=\\ttfamily\\small,showstringspaces=false,breaklines=true,columns=fullflexible}
-\\usepackage{hyperref}
+\\usepackage{hyperref}${pageSetup}${styleDefs}
 ${definitions}
 \\begin{document}
 ${titleBlock(o)}`;
@@ -147,6 +170,32 @@ interface Ctx {
   eqLabels: Map<string, string>;
   /** 1 when the only H1 became the document title: H2 → \section, H3 → \subsection … */
   headingShift: number;
+  /** Named styles defined in the preamble: name → LaTeX id (F3). */
+  styleIds: Map<string, string>;
+}
+
+/** Direct formatting (already allow-listed) that LaTeX can express: colour, bold, italic. */
+function directFormatting(style: string | undefined, body: string): string {
+  if (!style) return body;
+  let out = body;
+  for (const decl of style.split(';')) {
+    const [prop, raw] = decl.split(':').map((x) => x?.trim());
+    if (!prop || !raw) continue;
+    if (prop === 'color' && /^#[0-9a-fA-F]{6}$/.test(raw)) out = `\\textcolor[HTML]{${raw.slice(1).toUpperCase()}}{${out}}`;
+    else if (prop === 'font-weight' && /^(bold|[6-9]00)$/.test(raw)) out = `\\textbf{${out}}`;
+    else if (prop === 'font-style' && raw === 'italic') out = `\\textit{${out}}`;
+  }
+  return out;
+}
+
+/** Wrap a paragraph body in its named-style environments. */
+function styledBlock(styles: string[] | undefined, body: string, ctx: Ctx): string {
+  let out = body;
+  for (const name of [...(styles ?? [])].reverse()) {
+    const id = ctx.styleIds.get(name);
+    if (id) out = `\\begin{${id}}\n${out}\n\\end{${id}}`;
+  }
+  return out;
 }
 
 /** Escape text, wrapping passages in the document's other language. */
@@ -205,6 +254,15 @@ function renderInline(nodes: InlineNode[], ctx: Ctx): string {
       case 'wikiLink': out += textRuns(n.display || n.target, ctx); break;
       case 'lineBreak': out += `\\\\\n`; break;
       case 'inlineImage': out += `\\includegraphics[height=1em]{${n.src}}`; break;
+      case 'styledSpan': {
+        let inner = directFormatting(n.style, renderInline(n.children, ctx));
+        for (const name of [...n.classes].reverse()) {
+          const id = ctx.styleIds.get(name);
+          if (id) inner = `\\${id}{${inner}}`;
+        }
+        out += inner;
+        break;
+      }
     }
   }
   return out;
@@ -248,8 +306,9 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
       case 'paragraph': {
         const text = plain(block.children);
         const env = ctx.wrapRuns ? blockLanguageEnv(text, ctx.rtl) : null;
-        const inner = renderInline(block.children, env ? { ...ctx, wrapRuns: false } : ctx);
-        out += env ? `\\begin{${env}}\n${inner}\n\\end{${env}}\n\n` : `${inner}\n\n`;
+        const inner = directFormatting(block.inlineStyle, renderInline(block.children, env ? { ...ctx, wrapRuns: false } : ctx));
+        const body = env ? `\\begin{${env}}\n${inner}\n\\end{${env}}` : inner;
+        out += `${styledBlock(block.styles, body, ctx)}\n\n`;
         break;
       }
       case 'thematicBreak':
@@ -381,6 +440,7 @@ function scan(model: DocumentModel) {
   const math: string[] = [];
   const footnotes = new Map<string, BlockNode[]>();
   const eqLabels = new Map<string, string>();
+  const styleNames = new Set<string>();
   let prose = '';
   walk(model.blocks, (b) => {
     if (b.type === 'mathBlock') {
@@ -391,6 +451,8 @@ function scan(model: DocumentModel) {
     if (b.type === 'heading' || b.type === 'paragraph') {
       inlineMath(b.children, math);
       prose += plain(b.children);
+      for (const s of b.styles ?? []) styleNames.add(s);
+      spanClasses(b.children, styleNames);
     }
     if (b.type === 'table') for (const r of [...b.header, ...b.body]) for (const c of r.cells) {
       inlineMath(c.children, math);
@@ -398,7 +460,14 @@ function scan(model: DocumentModel) {
     }
     if (b.type === 'poetry') for (const v of b.verses) prose += v.sadr + (v.ajuz ?? '');
   });
-  return { math, footnotes, eqLabels, prose };
+  return { math, footnotes, eqLabels, prose, styleNames };
+}
+
+function spanClasses(nodes: InlineNode[], acc: Set<string>): void {
+  for (const n of nodes) {
+    if (n.type === 'styledSpan') for (const c of n.classes) acc.add(c);
+    if ('children' in n) spanClasses(n.children, acc);
+  }
 }
 
 export class LatexExporter implements Exporter {
@@ -408,12 +477,17 @@ export class LatexExporter implements Exporter {
 
   export(model: DocumentModel): ExportResult {
     const rtl = model.meta.direction === 'rtl' || model.meta.lang === 'ar';
-    const { math, footnotes, eqLabels, prose } = scan(model);
+    const { math, footnotes, eqLabels, prose, styleNames } = scan(model);
     const symbols = latexSymbolSetup(math, getSymbols());
     const needsXelatex = rtl || ARABIC.test(prose) || math.some((m) => ARABIC.test(m)) || symbols.used.length > 0;
     // The title is set by \maketitle; don't repeat the first H1 as a section.
     const { blocks, headingShift } = bodyWithoutTitle(model);
-    const ctx: Ctx = { rtl, wrapRuns: needsXelatex, footnotes, eqLabels, headingShift };
+    // Only the named styles the document uses are defined.
+    const usedStyles = (model.meta.styles ?? []).filter((s) => styleNames.has(s.name));
+    const styleSetup = stylesToLatex(usedStyles);
+    const styleIds = new Map(usedStyles.map((s) => [s.name, styleId(s.name)]));
+    const ctx: Ctx = { rtl, wrapRuns: needsXelatex, footnotes, eqLabels, headingShift, styleIds };
+    const page = model.meta.layout ? pageLayoutToLatex(model.meta.layout) : undefined;
 
     const preamble = buildLatexPreamble({
       rtl,
@@ -423,8 +497,10 @@ export class LatexExporter implements Exporter {
       title: model.meta.title,
       author: model.meta.author,
       date: model.meta.date,
-      packages: symbols.packages,
+      packages: [...symbols.packages, ...styleSetup.packages],
       definitions: symbols.definitions,
+      page,
+      styleDefinitions: styleSetup.definitions,
     });
     const body = renderBlocks(blocks, ctx);
     const bib = renderBibliography(model.bibEntries, ctx);

@@ -555,7 +555,7 @@ All five polish tasks are done.
 - **ARCHITECTURE.md:** rewritten for the CodeMirror editor, incremental preview, front-matter/section numbering, the FTS databases, current commands and the 22-command backend.
 - **Table work:** `src/lib/__tests__/table-utils.test.ts` covers `extractTableAt` ranges/captions/alignment, the `parse → serialise → parse` identity for pipe tables, merged-cell HTML, auto-numbering, CSV/Tab parsing and `cloneTable` isolation.
 
-### Phase 8 — Intent-driven modes: Writer, Editor, Publisher (planned, not started)
+### Phase 8 — Intent-driven modes: Writer, Editor, Publisher (foundations done)
 
 The app becomes **intent-driven**: the same document is worked on in one of
 three modes, chosen by what the user is doing right now. A mode is not a
@@ -593,11 +593,44 @@ over the same Markdown source, and the user can switch at any moment.
 
 | ID | Owner | Task | Done when |
 |---|---|---|---|
-| F1 | [CL] | **Mode shell.** `appMode` store (`writer` / `editor` / `publisher`), remembered per open tab. A mode switcher in the top bar: three segments, Ctrl+Alt+1/2/3, all strings in `i18n/ar.ts`. A `ModeShell.svelte` arranges the panels per mode; the existing components move into it unchanged. | Switching modes keeps text, caret and undo; tests for the mode store |
-| F2 | [CL] | **Source map.** Every rendered block carries `data-src-from/to` (markdown-it `token.map` plus character offsets). Inline offsets come from a renderer plugin that re-locates text tokens in the block source. API: `sourceToView(pos)` and `viewToSource(node, offset)`. | Property test: for random documents every mapped range equals its source slice |
-| F3 | [CL] | **Style model** (`styles.json`). Paragraph styles (متن، حاشية، عنوان فصل، شاهد شعري، آية، اقتباس، تعريف) and character styles (مصطلح، علم، تشديد). Each holds font, size, weight, colour, line height, alignment, indents, spacing and numbering. In Markdown: block attributes `{.حاشية}`, spans `[نص]{.مصطلح}` (Pandoc syntax, `markdown-it-attrs`, attribute allow-list, sanitised). Exported as CSS classes, Typst `show` rules, LaTeX environments and DOCX styles. | Same styled sample in preview, Typst, LaTeX and DOCX |
-| F4 | [CL] | **Page model** (`layout.json`), validated like `MathSymbol`:<br>• page size and orientation; inner/outer margins; binding side (right for Arabic)<br>• columns; header/footer templates; first-page and chapter-opening variants<br>• page-number style (Arabic-Indic, Western, abjad for front matter, Roman); chapter start (any/odd)<br>• widows/orphans; baseline grid<br>• **regions** for the classical layouts (main text, commentary, margin glosses, apparatus)<br>Exported to CSS `@page`, Typst `#set page`, LaTeX `geometry` + `fancyhdr`, DOCX sections. | Schema, validation and four exporters; Typst and Tectonic compile checks |
-| F5 | [CL] | **Layout preset registry**: `registerLayout()`, like `registerTemplate()`. A preset = page model + styles + master pages + numbering + typography rules + a thumbnail. Presets are data, so users can save their own from the Publisher. | Built-in presets load; a user preset round-trips through the workspace |
+| F1 ✅ | [CL] | **Mode shell.** `appMode` store (`writer` / `editor` / `publisher`), remembered per open tab. A mode switcher in the top bar: three segments, Ctrl+Alt+1/2/3, all strings in `i18n/ar.ts`. A `ModeShell.svelte` arranges the panels per mode; the existing components move into it unchanged. | Switching modes keeps text, caret and undo; tests for the mode store |
+| F2 ✅ | [CL] | **Source map.** Every rendered block carries `data-src-from/to` (markdown-it `token.map` plus character offsets). Inline offsets come from a renderer plugin that re-locates text tokens in the block source. API: `sourceToView(pos)` and `viewToSource(node, offset)`. | Property test: for random documents every mapped range equals its source slice |
+| F3 ✅ | [CL] | **Style model** (`styles.json`). Paragraph styles (متن، حاشية، عنوان فصل، شاهد شعري، آية، اقتباس، تعريف) and character styles (مصطلح، علم، تشديد). Each holds font, size, weight, colour, line height, alignment, indents, spacing and numbering. In Markdown: block attributes `{.حاشية}`, spans `[نص]{.مصطلح}` (Pandoc syntax, `markdown-it-attrs`, attribute allow-list, sanitised). Exported as CSS classes, Typst `show` rules, LaTeX environments and DOCX styles. | Same styled sample in preview, Typst, LaTeX and DOCX |
+| F4 ✅ | [CL] | **Page model** (`layout.json`), validated like `MathSymbol`:<br>• page size and orientation; inner/outer margins; binding side (right for Arabic)<br>• columns; header/footer templates; first-page and chapter-opening variants<br>• page-number style (Arabic-Indic, Western, abjad for front matter, Roman); chapter start (any/odd)<br>• widows/orphans; baseline grid<br>• **regions** for the classical layouts (main text, commentary, margin glosses, apparatus)<br>Exported to CSS `@page`, Typst `#set page`, LaTeX `geometry` + `fancyhdr`, DOCX sections. | Schema, validation and four exporters; Typst and Tectonic compile checks |
+| F5 ✅ | [CL] | **Layout preset registry**: `registerLayout()`, like `registerTemplate()`. A preset = page model + styles + master pages + numbering + typography rules + a thumbnail. Presets are data, so users can save their own from the Publisher. | Built-in presets load; a user preset round-trips through the workspace |
+
+#### 8.0 status (2026-11-17)
+
+F1–F5 are done (Claude). 415 tests pass; typecheck and build are clean.
+
+- **F1 — modes** (`src/lib/modes.ts`, `ModeSwitcher.svelte`, `App.svelte` workspace):
+  - **Switcher:** Writer / Editor / Publisher in a bar beside the tabs; Ctrl+Alt+1/2/3; the mode is remembered per note.
+  - **Same note:** the editor stays mounted in every mode, so text, caret and undo are untouched.
+  - **Position sync:** switching carries the position both ways through the source map (verified in the browser: Writer→Editor puts the caret's heading at the top; Editor→Writer puts the caret on the paragraph at the top of the view).
+  - **Editor mode:** the rendered document full width with a styles panel (`StylesPanel.svelte`). Click a paragraph or heading, pick a paragraph style; the change is one undoable edit.
+  - **Publisher mode:** the document on a page sheet sized by the layout (`.page-sheet`, from `pageLayoutToCss`) on a grey desk, with `LayoutPanel.svelte` (presets by category; size, margins, type size, leading, columns, mirroring, page numbering), saved to `layout.json`. It is a continuous galley: pagination is PB2.
+  - The plan's `ModeShell.svelte` became a `.workspace` block in `App.svelte` (mode classes on one element) — fewer moving parts.
+- **F2 — source map** (`src/lib/source-map.ts`):
+  - **Blocks:** `renderDocument().blockRanges` (from token line maps, front-matter offset included) become `data-src-from/to` on every preview wrapper, kept wrappers included.
+  - **Inline:** greedy alignment of visible text with the block source (markup skipped; Arabic-Indic digits, typographic quotes and whitespace accepted; formulas masked out and treated as atomic).
+  - **API:** `viewToSource`, `sourceToView`, `topVisibleSource`, `scrollPreviewTo`.
+  - **Tests:** property tests on random documents (every mapped character equals its source character; source→view→source returns to the same position for visible words), formulas, shifted blocks, front-matter.
+- **F3 — named styles** (`src/lib/layout/styles.ts`, `src/lib/md/styles.ts`):
+  - **Syntax:** `{.حاشية}` at the end of a paragraph or heading, `[نص]{.مصطلح}` spans, `[نص]{style="…"}` direct formatting.
+  - **Own attribute rule, not `markdown-it-attrs`:** that plugin deleted Quran quotations in braces (`{إن الصلاة …}`) and interlinear glosses (`word{%gloss%}`). The in-house rule accepts only `.class`, `style=`, `dir=`, `lang=`; anything else stays text. Inline CSS is filtered to typographic properties.
+  - **Defaults:** متن، شرح، حاشية، آية، شاهد شعري، اقتباس، تعريف، عنوان فصل; character styles مصطلح، علم، تشديد، متن ممزوج.
+  - **Targets:** preview CSS (style name = class), Typst functions, LaTeX environments/commands (`xfp` for relative sizes on older TeX), Word custom styles through Pandoc `custom-style`, and the Markdown exporter round-trips the syntax.
+  - **Stored in `layout.json`** (`styles` beside the preset), not a separate `styles.json`: one project file for presentation.
+- **F4 — page model** (`src/lib/layout/page.ts`):
+  - **Model:** size/orientation, inner/outer margins with binding side, mirroring, columns, type size and leading, running heads with `{title}`/`{chapter}`/`{page}`, chapter starts, page-number styles (Arabic-Indic, Western, abjad with the classical forms — يا، يه — Roman), widows/orphans, regions for the classical layouts. Validated with Arabic messages.
+  - **Targets:** CSS `@page` + page-sheet variables, Typst `#set page` (mirrored margins, running heads, "١" numbering), LaTeX `geometry` + `fancyhdr` + `\pagenumbering` / polyglossia `\abjad`. Without a layout the exporters produce exactly what they did before.
+  - **DOCX page geometry is not set**: Pandoc cannot take it from Markdown; it needs a generated reference document (PB6).
+  - **Compile-checked:** a styled sample under three presets (modern book, thesis with abjad page numbers, two-column article) compiles with Tectonic and Typst, no errors or missing characters; PDFs checked visually (page sizes, running heads on the right in Arabic, styles).
+- **F5 — presets** (`src/lib/layout/presets.ts`, `src/lib/layout-workspace.ts`):
+  - **Registry:** `registerLayout()` with validation; twelve built-in presets (the eleven of 8.4 with sharh in its two variants). Templates suggest one (`layoutForTemplate`).
+  - **Project file:** `{workspace}/layout.json` (preset, page overrides, styles, user presets), loaded on workspace init; invalid parts are dropped and reported, never the whole file. Front-matter `layout: hashiya` wins for one note.
+  - **Exports** use the resolved layout and styles.
+- **Fixed on the way:** a front-matter `title:` made the exporters drop the first H1 (the first chapter heading); now only an H1 equal to the title is dropped.
 
 #### 8.1 Writer mode (الكاتب)
 

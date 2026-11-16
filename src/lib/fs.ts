@@ -275,3 +275,18 @@ export async function writeMathSymbolsFile(content: string): Promise<void> {
   const dir = await getWorkspaceDir();
   await invoke('write_text_file', { path: `${dir}/${MATH_SYMBOLS_FILE}`, content });
 }
+
+/** `{workspace}/layout.json`: chosen layout preset, overrides, user presets (Phase 8, F5). */
+const LAYOUT_FILE = 'layout.json';
+
+export async function readLayoutFile(): Promise<string | null> {
+  const dir = await getWorkspaceDir();
+  const path = `${dir}/${LAYOUT_FILE}`;
+  if (!(await invoke<boolean>('file_exists', { path }))) return null;
+  return invoke<string>('read_text_file', { path });
+}
+
+export async function writeLayoutFile(content: string): Promise<void> {
+  const dir = await getWorkspaceDir();
+  await invoke('write_text_file', { path: `${dir}/${LAYOUT_FILE}`, content });
+}

@@ -34,6 +34,16 @@ class Cursor {
   }
 }
 
+/** Style classes / direct formatting set by the attribute rule (md/styles.ts). */
+function blockStyle(t: Token): { styles?: string[]; inlineStyle?: string } {
+  const styles: string[] | undefined = t.meta?.styleClasses;
+  const inlineStyle: string | undefined = t.meta?.inlineStyle;
+  return {
+    ...(styles?.length ? { styles } : {}),
+    ...(inlineStyle ? { inlineStyle } : {}),
+  };
+}
+
 /* ── inline ── */
 
 function pushText(out: InlineNode[], value: string): void {
@@ -76,6 +86,12 @@ function inlines(c: Cursor, close?: string): InlineNode[] {
           children: inlines(c, 'link_close'),
         });
         break;
+      case 'span_open': {
+        const classes: string[] = t.meta?.styleClasses ?? [];
+        const style: string | undefined = t.meta?.inlineStyle;
+        out.push({ type: 'styledSpan', classes, ...(style ? { style } : {}), children: inlines(c, 'span_close') });
+        break;
+      }
       case 'code_inline':
         out.push({ type: 'inlineCode', value: t.content });
         break;
@@ -198,7 +214,7 @@ function blocks(c: Cursor, close?: string): BlockNode[] {
 
     switch (t.type) {
       case 'heading_open':
-        out.push({ type: 'heading', level: Number(t.tag.slice(1)), children: inlineOf(c.next()) });
+        out.push({ type: 'heading', level: Number(t.tag.slice(1)), children: inlineOf(c.next()), ...blockStyle(t) });
         c.next(); // heading_close
         break;
 
@@ -218,7 +234,7 @@ function blocks(c: Cursor, close?: string): BlockNode[] {
             number: fig?.number,
           });
         } else {
-          out.push({ type: 'paragraph', children: inlineOf(inline) });
+          out.push({ type: 'paragraph', children: inlineOf(inline), ...blockStyle(t) });
         }
         break;
       }

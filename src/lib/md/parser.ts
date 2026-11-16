@@ -14,6 +14,7 @@ import { frontMatterLanguage, frontMatterSectionNumbering, parseFrontMatter } fr
 import { applySectionNumbering } from './section-numbering';
 import { inlineRefsPlugin } from './inline-refs';
 import { mathPlugin } from './math';
+import { stylesPlugin } from './styles';
 import { structurePlugin } from './structure';
 
 export interface PoetryVerse {
@@ -66,6 +67,7 @@ function createParser(): MarkdownIt {
   });
 
   md.use(mathPlugin)
+    .use(stylesPlugin)
     .use(inlineRefsPlugin)
     .use(structurePlugin, { blockRefText: () => blockRefText })
     .use(academicBlocksPlugin)

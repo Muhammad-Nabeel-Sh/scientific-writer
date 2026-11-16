@@ -53,7 +53,10 @@ export function parseDocument(markdown: string, bibEntries: BibEntry[] = []): Do
   const { tokens, env } = parse(markdown, { bibEntries, digitStyle: 'western' });
   const blocks = tokensToBlocks(tokens);
 
-  const meta: DocumentMeta = { ...frontMatter };
+  const { layout: layoutKey, ...rest } = frontMatter as Record<string, unknown>;
+  const meta: DocumentMeta = { ...rest };
+  // front-matter `layout: hashiya` names a preset; meta.layout is the resolved page model.
+  if (typeof layoutKey === 'string' && layoutKey.trim()) meta.layoutPreset = layoutKey.trim();
   const first = blocks[0];
   if (!meta.title && first?.type === 'heading' && first.level === 1) {
     meta.title = plainText(first.children);

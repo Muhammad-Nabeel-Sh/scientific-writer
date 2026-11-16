@@ -4,7 +4,7 @@
  * as a section. If that was the only H1, the remaining headings move up one
  * level (H2 → top-level section), so numbering starts at 1, not 0.1.
  */
-import type { BlockNode, DocumentModel } from './ast';
+import type { BlockNode, DocumentModel, InlineNode } from './ast';
 
 export interface BodyWithoutTitle {
   blocks: BlockNode[];
@@ -20,9 +20,20 @@ function hasH1(blocks: BlockNode[]): boolean {
   );
 }
 
+function plainText(nodes: InlineNode[]): string {
+  return nodes.map((n) => ('value' in n ? n.value : 'children' in n ? plainText(n.children) : '')).join('');
+}
+
 export function bodyWithoutTitle(model: DocumentModel): BodyWithoutTitle {
   const first = model.blocks[0];
-  if (!model.meta.title || first?.type !== 'heading' || first.level !== 1) {
+  // Only when that H1 *is* the title: a front-matter title must not swallow
+  // the first chapter heading.
+  if (
+    !model.meta.title ||
+    first?.type !== 'heading' ||
+    first.level !== 1 ||
+    plainText(first.children).trim() !== model.meta.title.trim()
+  ) {
     return { blocks: model.blocks, headingShift: 0 };
   }
   const rest = model.blocks.slice(1);
