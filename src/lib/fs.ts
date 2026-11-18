@@ -276,6 +276,32 @@ export async function writeMathSymbolsFile(content: string): Promise<void> {
   await invoke('write_text_file', { path: `${dir}/${MATH_SYMBOLS_FILE}`, content });
 }
 
+/** `{workspace}/{note}.review.json`: comments on a note (Phase 8.2, ED4). */
+export async function readReviewFile(noteId: string): Promise<string | null> {
+  const dir = await getWorkspaceDir();
+  const path = `${dir}/${noteId}.review.json`;
+  if (!(await invoke<boolean>('file_exists', { path }))) return null;
+  return invoke<string>('read_text_file', { path });
+}
+
+export async function writeReviewFile(noteId: string, content: string): Promise<void> {
+  const dir = await getWorkspaceDir();
+  await invoke('write_text_file', { path: `${dir}/${noteId}.review.json`, content });
+}
+
+/** `{workspace}/glossary.json`: preferred terms and their variants (ED5). */
+export async function readGlossaryFile(): Promise<string | null> {
+  const dir = await getWorkspaceDir();
+  const path = `${dir}/glossary.json`;
+  if (!(await invoke<boolean>('file_exists', { path }))) return null;
+  return invoke<string>('read_text_file', { path });
+}
+
+export async function writeGlossaryFile(content: string): Promise<void> {
+  const dir = await getWorkspaceDir();
+  await invoke('write_text_file', { path: `${dir}/glossary.json`, content });
+}
+
 /** `{workspace}/layout.json`: chosen layout preset, overrides, user presets (Phase 8, F5). */
 const LAYOUT_FILE = 'layout.json';
 

@@ -35,6 +35,11 @@ const STYLE_PROPS = new Set([
   'line-height',
   'text-indent',
   'letter-spacing',
+  // paragraph indent and spacing (Editor mode, ED1)
+  'margin-inline-start',
+  'margin-inline-end',
+  'margin-top',
+  'margin-bottom',
 ]);
 
 /** Values: words, numbers with units, #hex colours, quoted font names, rgb(). No url(), expression(), escapes. */
@@ -119,6 +124,43 @@ export function attributeBlocksInLine(line: string): [number, number][] {
   return out;
 }
 
+export type StyleMarker =
+  /** `… {.name}` at the end of a line: [from, to) includes the space before it. */
+  | { kind: 'paragraph'; from: number; to: number; name: string }
+  /** `[text]{.name}`: `[` at open, `]` at close, the attribute block ends at to. */
+  | { kind: 'span'; open: number; close: number; to: number; name: string };
+
+/**
+ * Style markers in one line, for Writer mode to fold into labels (8.2).
+ * `name` is the first class ('' for blocks with only style/dir/lang).
+ */
+export function styleMarkersInLine(line: string): StyleMarker[] {
+  const out: StyleMarker[] = [];
+  for (const [at, end] of attributeBlocksInLine(line)) {
+    const m = LEADING_RE.exec(line.slice(at, end));
+    const name = m ? (parseAttributes(m[1]).classes[0] ?? '') : '';
+    if (at > 0 && line[at - 1] === ']') {
+      // the matching `[` (nested brackets allowed, escaped ones skipped)
+      let depth = 0;
+      let open = -1;
+      for (let i = at - 1; i >= 0; i--) {
+        if (i > 0 && line[i - 1] === '\\') continue;
+        if (line[i] === ']') depth++;
+        else if (line[i] === '[' && --depth === 0) {
+          open = i;
+          break;
+        }
+      }
+      if (open !== -1) out.push({ kind: 'span', open, close: at - 1, to: end, name });
+    } else {
+      let from = at;
+      while (from > 0 && (line[from - 1] === ' ' || line[from - 1] === '\t')) from--;
+      out.push({ kind: 'paragraph', from, to: end, name });
+    }
+  }
+  return out;
+}
+
 /** The paragraph style a paragraph/heading source currently has (first class), if any. */
 export function paragraphStyleOf(source: string): string | null {
   const m = TRAILING_RE.exec(source);
@@ -194,4 +236,28 @@ function attributes(state: StateCore): void {
 export function stylesPlugin(md: MarkdownIt): void {
   md.use(bracketedSpans);
   md.core.ruler.after('inline', 'sw_attributes', attributes);
+}
+
+/* ── building blocks for Editor mode (src/lib/editing) ── */
+
+/** The trailing attribute block of a paragraph/heading source: its body and parsed items. */
+export function splitTrailingAttributes(source: string): { body: string; attrs: ParsedAttributes | null; raw: string | null } {
+  const m = TRAILING_RE.exec(source);
+  if (!m) return { body: source, attrs: null, raw: null };
+  return { body: source.slice(0, m.index), attrs: parseAttributes(m[1]), raw: m[0] };
+}
+
+/** `{.a .b style="…"}` (or '' when empty). */
+export function formatAttributeBlock(a: ParsedAttributes): string {
+  const items = a.classes.map((c) => `.${c}`);
+  if (a.style) items.push(`style="${a.style.replace(/"/g, "'")}"`);
+  if (a.dir) items.push(`dir=${a.dir}`);
+  if (a.lang) items.push(`lang=${a.lang}`);
+  return items.length ? `{${items.join(' ')}}` : '';
+}
+
+/** A span attribute block at the start of `text` (after `]`), if any. */
+export function leadingAttributeBlock(text: string): { length: number; attrs: ParsedAttributes } | null {
+  const m = LEADING_RE.exec(text);
+  return m ? { length: m[0].length, attrs: parseAttributes(m[1]) } : null;
 }

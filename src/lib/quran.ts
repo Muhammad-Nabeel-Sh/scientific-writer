@@ -7,7 +7,8 @@ export interface Verse {
   sname: string;
 }
 
-const verses: Verse[] = quranData.verses;
+/** All verses (Tanzil). */
+export const verses: Verse[] = quranData.verses;
 
 const DIACRITICS = /[\u064B-\u065F\u0670\u0640\u06D6-\u06DC\u06DE\u06E9]/g;
 
@@ -15,7 +16,8 @@ function stripDiacritics(s: string): string {
   return s.replace(DIACRITICS, '');
 }
 
-function normalizeArabic(s: string): string {
+/** Diacritics stripped, alef/yaa/taa-marbuta forms unified, spaces collapsed. */
+export function normalizeArabic(s: string): string {
   return stripDiacritics(s)
     .replace(/[إأآا]/g, 'ا')
     .replace(/ى/g, 'ي')

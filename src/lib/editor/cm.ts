@@ -23,6 +23,7 @@ import {
   drawSelection,
   highlightActiveLine,
   placeholder as placeholderExt,
+  WidgetType,
   type DecorationSet,
   type ViewUpdate,
 } from '@codemirror/view';
@@ -38,7 +39,8 @@ import { renderMath, getSymbol } from '$lib/math';
 import { sanitizeHtml } from '$lib/sanitize';
 import { findMathRanges, mathRangeAt, texTokens, updateMathRanges, type MathRange } from './math-ranges';
 import { mathCompletions } from './math-completions';
-import { attributeBlocksInLine } from '$lib/md/styles';
+import { attributeBlocksInLine, styleMarkersInLine } from '$lib/md/styles';
+import { t } from '$lib/i18n';
 import { paragraphAt, type LineRange } from '$lib/writer';
 
 /* ── API used by the toolbar and dialogs ── */
@@ -371,6 +373,20 @@ const theme = EditorView.theme(
     '.cm-placeholder': { color: '#666' },
     // {.style} attribute blocks: quiet, and an isolated left-to-right run
     '.cm-attr': { color: '#8b949e', unicodeBidi: 'isolate', direction: 'ltr', fontSize: '0.9em' },
+    '.cm-style-label': {
+      display: 'inline-block',
+      marginInlineStart: '6px',
+      padding: '0 6px',
+      borderRadius: '8px',
+      background: 'rgba(124, 77, 255, 0.18)',
+      color: '#b39ddb',
+      fontSize: '0.72em',
+      lineHeight: '1.5',
+      verticalAlign: 'middle',
+      cursor: 'default',
+    },
+    '.cm-style-label-span': { marginInlineStart: '2px', padding: '0 4px', fontSize: '0.65em', verticalAlign: 'super' },
+    '.cm-styled-span': { borderBottom: '1px dotted #b39ddb' },
   },
   { dark: true },
 );
@@ -419,6 +435,75 @@ const attributeIsolates = ViewPlugin.fromClass(
   {
     decorations: (v) => v.marks,
     provide: (plugin) => EditorView.bidiIsolatedRanges.of((view) => view.plugin(plugin)?.marks ?? Decoration.none),
+  },
+);
+
+/* ── style markers (8.2): `{.name}` and `[text]{.name}` shown as small labels,
+   raw only on the caret's line, so Writer mode stays plain text to read ── */
+
+class StyleLabel extends WidgetType {
+  constructor(readonly name: string, readonly span: boolean) {
+    super();
+  }
+  eq(other: StyleLabel) {
+    return other.name === this.name && other.span === this.span;
+  }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = this.span ? 'cm-style-label cm-style-label-span' : 'cm-style-label';
+    const label = this.name ? this.name.replace(/[-_]/g, ' ') : t('wp.markerFallback');
+    el.textContent = label;
+    el.title = t('wp.markerTitle', { name: label });
+    return el;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
+const hiddenBracket = Decoration.replace({});
+const styledSpan = Decoration.mark({ class: 'cm-styled-span' });
+
+function buildStyleMarkers(view: EditorView): DecorationSet {
+  const ranges: { from: number; to: number; deco: Decoration }[] = [];
+  const caretLines = new Set(view.state.selection.ranges.map((r) => view.state.doc.lineAt(r.head).number));
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to; ) {
+      const line = view.state.doc.lineAt(pos);
+      pos = line.to + 1;
+      if (!line.text.includes('{') || caretLines.has(line.number)) continue;
+      for (const m of styleMarkersInLine(line.text)) {
+        const at = line.from;
+        if (m.kind === 'paragraph') {
+          ranges.push({ from: at + m.from, to: at + m.to, deco: Decoration.replace({ widget: new StyleLabel(m.name, false) }) });
+        } else {
+          ranges.push({ from: at + m.open, to: at + m.open + 1, deco: hiddenBracket });
+          if (m.close > m.open + 1) ranges.push({ from: at + m.open + 1, to: at + m.close, deco: styledSpan });
+          ranges.push({ from: at + m.close, to: at + m.to, deco: Decoration.replace({ widget: new StyleLabel(m.name, true) }) });
+        }
+      }
+    }
+  }
+  ranges.sort((a, b) => a.from - b.from || a.to - b.to);
+  const b = new RangeSetBuilder<Decoration>();
+  for (const r of ranges) b.add(r.from, r.to, r.deco);
+  return b.finish();
+}
+
+const styleMarkers = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = buildStyleMarkers(view);
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged || u.viewportChanged || u.selectionSet) this.decorations = buildStyleMarkers(u.view);
+    }
+  },
+  {
+    decorations: (v) => v.decorations,
+    // the caret steps over a folded marker as one unit
+    provide: (plugin) => EditorView.atomicRanges.of((view) => view.plugin(plugin)?.decorations ?? Decoration.none),
   },
 );
 
@@ -512,6 +597,7 @@ export function editorExtensions(cb: EditorCallbacks, readOnly = false, focus = 
       if (u.docChanged || u.selectionSet) cb.onCaret?.(u.state.selection.main.head);
     }),
     attributeIsolates,
+    styleMarkers,
     focusCompartment.of(focusExtensions(focus)),
     theme,
   ];

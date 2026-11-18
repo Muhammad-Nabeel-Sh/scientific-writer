@@ -16,7 +16,8 @@
   import { onDestroy } from "svelte";
   import { PreviewBlocks } from "$lib/preview-blocks";
   import { onMount } from "svelte";
-  import { appMode, previewFocus } from "$lib/modes";
+  import { appMode, previewRendered } from "$lib/modes";
+  import { documentFontStyle } from "$lib/preview-style";
   import { projectLayout } from "$lib/layout-workspace";
   import { resolveLayout, stylesToCss, pageLayoutToCss } from "$lib/layout";
   import { parseFrontMatter } from "$lib/frontmatter";
@@ -63,22 +64,7 @@
     );
   }
 
-  function ligatureSettingsCSS(): string {
-    const s = $ligatureSettings;
-    const parts: string[] = [];
-    if (!s.required) parts.push('"rlig" 0');
-    if (!s.standard) parts.push('"liga" 0');
-    if (s.discretionary) parts.push('"dlig" 1');
-    return parts.join(', ');
-  }
-
-  function fontSettingsCSS(): string {
-    const f = $fontSettings;
-    const widthAxis = f.family === 'Readex Pro' ? 'HEXP' : 'wdth';
-    return `"wght" ${f.weight}, "opsz" ${f.opticalSize}, "${widthAxis}" ${f.width}`;
-  }
-
-  $: previewStyle = `font-family: ${$fontSettings.family}, 'Amiri', 'Noto Sans Arabic', 'Readex Pro', serif; font-weight: ${$fontSettings.weight}; font-size: ${$fontSettings.fontSize}px; font-variation-settings: ${fontSettingsCSS()}; font-feature-settings: ${ligatureSettingsCSS() || 'normal'};`;
+  $: previewStyle = documentFontStyle($fontSettings, $ligatureSettings);
 
   function scheduleRender(
     text: string,
@@ -140,7 +126,7 @@
       clearKashida(previewEl);
     }
     prevKashidaEnabled = kashida.enabled;
-    markFocused();
+    previewRendered.update((n) => n + 1);
     // blocks above may have changed height: keep following the editor (WR3)
     if ($appMode === "writer" && $editorTopPos !== null && previewEl.parentElement) {
       followSource(previewEl, previewEl.parentElement, $editorTopPos);
@@ -148,7 +134,8 @@
   }
 
   // $mathRegistryVersion: re-render when custom math symbols change.
-  $: scheduleRender(content, entries, $digitStyle, $kashidaConfig, linkResolver, workspaceDir, $mathRegistryVersion);
+  // Editor mode shows the word processor instead: no rendering there.
+  $: if ($appMode !== "editor") scheduleRender(content, entries, $digitStyle, $kashidaConfig, linkResolver, workspaceDir, $mathRegistryVersion);
 
   onDestroy(() => {
     if (renderTimer) clearTimeout(renderTimer);
@@ -175,31 +162,6 @@
       stylesToCss(resolved.styles) + "\n" + ($appMode === "publisher" ? pageLayoutToCss(resolved.page) : "");
   }
 
-  /* ── Editor mode: the clicked block is the target of style actions ── */
-  function markFocused() {
-    if (!previewEl) return;
-    previewEl.querySelectorAll(".sw-focused").forEach((el) => el.classList.remove("sw-focused"));
-    const pos = $previewFocus;
-    if ($appMode !== "editor" || pos === null) return;
-    for (const el of previewEl.querySelectorAll<HTMLElement>("[data-src-from]")) {
-      if (pos >= Number(el.dataset.srcFrom) && pos <= Number(el.dataset.srcTo)) {
-        el.firstElementChild?.classList.add("sw-focused");
-        break;
-      }
-    }
-  }
-  $: $previewFocus, $appMode, markFocused();
-
-  function focusFromClick(e: MouseEvent) {
-    const doc = previewEl.ownerDocument as Document & {
-      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
-    };
-    const cp = doc.caretPositionFromPoint?.(e.clientX, e.clientY);
-    const node = cp?.offsetNode ?? (e.target as Node);
-    const pos = viewToSource(previewEl, node, cp?.offset ?? 0, content);
-    $previewFocus = pos;
-  }
-
   /* ── Writer mode: the preview follows the editor; a click moves the caret (WR3) ── */
   $: if ($appMode === "writer" && $editorTopPos !== null && previewEl?.parentElement) {
     followSource(previewEl, previewEl.parentElement, $editorTopPos);
@@ -218,7 +180,6 @@
 
   function handlePreviewClick(e: MouseEvent) {
     const target = e.target as HTMLElement;
-    if ($appMode === "editor") focusFromClick(e);
     // ⚠ on a formula with an undefined macro → offer to define it (M10 → M9 dialog)
     const issue = target.closest('.sw-math-issue-macro') as HTMLElement | null;
     if (issue) {
@@ -248,5 +209,5 @@
 
 </script>
 
-<div bind:this={previewEl} class="preview" class:page-sheet={$appMode === "publisher"} class:editing={$appMode === "editor"} dir="auto" style={previewStyle} on:click={handlePreviewClick} on:keydown={handlePreviewKeydown} role="none"></div>
+<div bind:this={previewEl} class="preview" class:page-sheet={$appMode === "publisher"} dir="auto" style={previewStyle} on:click={handlePreviewClick} on:keydown={handlePreviewKeydown} role="none"></div>
 

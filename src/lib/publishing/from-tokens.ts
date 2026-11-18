@@ -86,6 +86,14 @@ function inlines(c: Cursor, close?: string): InlineNode[] {
           children: inlines(c, 'link_close'),
         });
         break;
+      // Suggested changes (CriticMarkup): exports keep the text as it is until a
+      // suggestion is accepted — deleted text stays, inserted text is dropped.
+      case 'critic_del_open':
+        out.push(...inlines(c, 'critic_del_close'));
+        break;
+      case 'critic_ins_open':
+        inlines(c, 'critic_ins_close');
+        break;
       case 'span_open': {
         const classes: string[] = t.meta?.styleClasses ?? [];
         const style: string | undefined = t.meta?.inlineStyle;

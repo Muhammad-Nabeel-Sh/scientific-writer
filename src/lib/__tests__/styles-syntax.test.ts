@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { renderDocument } from '$lib/markdown';
 import { sanitizeHtml } from '$lib/sanitize';
-import { filterInlineStyle } from '$lib/md/styles';
+import { filterInlineStyle, styleMarkersInLine } from '$lib/md/styles';
 import { parseDocument } from '$lib/publishing/document';
 import { LatexExporter } from '$lib/publishing/latex-exporter';
 import { TypstExporter } from '$lib/publishing/typst-exporter';
@@ -107,5 +107,50 @@ describe('document title vs first chapter', () => {
   it('an H1 that is the title is printed once, as the title', () => {
     const tex = new LatexExporter().export(parseDocument('# كتاب\n\nنص')).content as string;
     expect(tex.match(/كتاب/g)?.length).toBe(1);
+  });
+});
+
+describe('direct formatting in exports (ED1)', () => {
+  const doc = 'نص فيه [كبير]{style="font-size: 1.2em"} و[خط]{style="font-family: Amiri"}. {style="text-align: center"}';
+  it('LaTeX: relscale, fontspec and a centred paragraph', () => {
+    const tex = new LatexExporter().export(parseDocument(doc)).content as string;
+    expect(tex).toContain('{\\relscale{1.2}كبير}');
+    expect(tex).toContain('{\\fontspec{Amiri}خط}');
+    expect(tex).toContain('\\begin{center}');
+    expect(tex).toContain('\\usepackage{relsize}');
+  });
+  it('Typst: text size, font and align', () => {
+    const typ = new TypstExporter().export(parseDocument(doc)).content as string;
+    expect(typ).toContain('#text(size: 1.2em)[كبير]');
+    expect(typ).toContain('#text(font: "Amiri")[خط]');
+    expect(typ).toContain('#align(center)[');
+  });
+});
+
+describe('style markers for Writer mode (8.2)', () => {
+  it('finds a trailing paragraph marker with the space before it', () => {
+    expect(styleMarkersInLine('نص الفقرة {.حاشية}')).toEqual([{ kind: 'paragraph', from: 9, to: 18, name: 'حاشية' }]);
+  });
+  it('finds a span with its brackets', () => {
+    const line = 'هذا [مصطلح مهم]{.مصطلح} في الجملة';
+    const [m] = styleMarkersInLine(line);
+    expect(m.kind).toBe('span');
+    if (m.kind !== 'span') return;
+    expect(line[m.open]).toBe('[');
+    expect(line[m.close]).toBe(']');
+    expect(line.slice(m.close + 1, m.to)).toBe('{.مصطلح}');
+    expect(m.name).toBe('مصطلح');
+  });
+  it('handles nested and escaped brackets', () => {
+    const line = 'أ [ب [ج] \\[د]{.x}';
+    const [m] = styleMarkersInLine(line);
+    expect(m.kind === 'span' && line.slice(m.open, m.close + 1)).toBe('[ب [ج] \\[د]');
+  });
+  it('leaves Quran braces and glosses alone', () => {
+    expect(styleMarkersInLine('قال تعالى {الحمد لله رب العالمين}')).toEqual([]);
+    expect(styleMarkersInLine('كلمة{%شرح%} بعدها')).toEqual([]);
+  });
+  it('names a style-only block with an empty name', () => {
+    expect(styleMarkersInLine('نص {dir=ltr}')).toEqual([{ kind: 'paragraph', from: 2, to: 12, name: '' }]);
   });
 });

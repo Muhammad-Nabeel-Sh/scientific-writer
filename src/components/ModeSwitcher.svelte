@@ -2,7 +2,9 @@
   /**
    * Writer / Editor / Publisher switch (Phase 8, F1). Switching keeps the
    * place in the document: the caret's position becomes the preview's
-   * scroll position and back, through the source map (F2).
+   * scroll position and back, through the source map (F2). Editor mode is
+   * the word processor: its pending changes are written first, and it maps
+   * its own positions to the Markdown.
    */
   import { tick } from "svelte";
   import { get } from "svelte/store";
@@ -10,6 +12,7 @@
   import { appMode, setMode, modeForShortcut, MODES, type AppMode } from "$lib/modes";
   import { editorApi, noteContent, previewRef } from "$lib/stores";
   import { scrollPreviewTo, topVisibleSource } from "$lib/source-map";
+  import { wordProcessor } from "$lib/wysiwyg/store";
 
   const LABELS = { writer: "modes.writer", editor: "modes.editor", publisher: "modes.publisher" } as const;
   const HINTS = { writer: "modes.writerHint", editor: "modes.editorHint", publisher: "modes.publisherHint" } as const;
@@ -18,12 +21,16 @@
     const from = get(appMode);
     if (mode === from) return;
     const preview = get(previewRef);
-    const text = get(noteContent);
     const api = get(editorApi);
+    const wp = get(wordProcessor);
     // Where the user is now, as a source position.
     let pos: number | null = null;
     if (from === "writer") pos = api?.getSelection().from ?? null;
-    else if (preview?.parentElement) pos = topVisibleSource(preview, preview.parentElement);
+    else if (from === "editor" && wp) {
+      wp.flush(); // the note must hold what is on screen before anything else reads it
+      const scroller = document.querySelector<HTMLElement>(".wp-scroller");
+      pos = scroller ? wp.topSource(scroller) : null;
+    } else if (preview?.parentElement) pos = topVisibleSource(preview, preview.parentElement);
 
     setMode(mode);
     await tick();
@@ -31,7 +38,8 @@
     await new Promise((r) => requestAnimationFrame(() => r(null)));
     if (pos === null) return;
     if (mode === "writer") api?.scrollToPos(pos);
-    else if (preview) scrollPreviewTo(preview, pos, text);
+    else if (mode === "editor") get(wordProcessor)?.revealSource(pos);
+    else if (preview) scrollPreviewTo(preview, pos, get(noteContent));
   }
 
   function onKeydown(e: KeyboardEvent) {

@@ -108,6 +108,15 @@ describe('source map (F2): random documents', () => {
     expect(checked).toBeGreaterThan(5);
   });
 
+  it('a point at the end of an element maps to the end of its text, not of the block', () => {
+    const text = 'في **المكتبة** بعد العصر';
+    const root = mount(text);
+    const strong = root.querySelector('strong')!;
+    const start = viewToSource(root, strong, 0, text)!;
+    const end = viewToSource(root, strong, strong.childNodes.length, text)!;
+    expect(text.slice(start, end).replace(/\*/g, '')).toBe('المكتبة');
+  });
+
   it('a formula maps to its source', () => {
     const text = 'نص $\\jaa س$ وبعده\n\n$$\n\\rsum_{ك=1}^{ن} ك\n$$';
     const root = mount(text);

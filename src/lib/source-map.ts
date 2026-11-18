@@ -120,6 +120,38 @@ function range(block: HTMLElement): [number, number] {
   return [Number(block.dataset.srcFrom), Number(block.dataset.srcTo)];
 }
 
+/* ── block-level helpers (Editor mode, ED1/ED2) ── */
+
+/** The block wrapper (with data-src-from/to) holding `node`, if any. */
+export function blockElementOf(root: Element, node: Node): HTMLElement | null {
+  return blockOf(node, root);
+}
+
+/** A block's visible text, as the source map sees it (formulas and ⚠ markers excluded). */
+export function blockVisibleText(el: Element): string {
+  return collect(el).text;
+}
+
+export interface BlockAlignment {
+  from: number;
+  to: number;
+  visible: string;
+  /** visible[i] → index in text.slice(from, to), or -1 for generated text. */
+  map: Int32Array;
+}
+
+/** Source range, visible text and alignment of a block, for in-place editing. */
+export function blockAlignment(block: HTMLElement, text: string): BlockAlignment {
+  const [from, to] = range(block);
+  const visible = collect(block).text;
+  return { from, to, visible, map: alignText(maskMath(text.slice(from, to)), visible) };
+}
+
+/** Canonical form for comparing visible texts (digits, quotes, spaces). */
+export function canonicalText(s: string): string {
+  return Array.from(s, canonical).join('').replace(/\s+/g, ' ').trim();
+}
+
 /* ── view → source ── */
 
 /** Position in `text` for a point in the preview (null outside mapped blocks). */
@@ -144,8 +176,16 @@ export function viewToSource(root: Element, node: Node, offset: number, text: st
   } else {
     // element + child index: the first text at or after that child
     const child = node.childNodes[offset] ?? null;
-    const after = pieces.find((p) => child && (child === p.node || child.contains(p.node) || (child.compareDocumentPosition(p.node) & 4)));
-    vis = after ? after.start : visible.length;
+    if (child) {
+      const after = pieces.find((p) => child === p.node || child.contains(p.node) || child.compareDocumentPosition(p.node) & 4);
+      vis = after ? after.start : visible.length;
+    } else {
+      // offset == child count: just after the element's own last text
+      const inside = pieces.filter((p) => node.contains(p.node));
+      const last = inside[inside.length - 1];
+      const next = pieces.find((p) => node.compareDocumentPosition(p.node) & 4 && !node.contains(p.node));
+      vis = last ? last.start + last.node.length : next ? next.start : visible.length;
+    }
   }
   if (vis < 0) return from;
   const map = alignText(maskMath(slice), visible);

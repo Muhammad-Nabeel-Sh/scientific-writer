@@ -77,6 +77,8 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   `settledContent`, not `noteContent`, so typing in long notes stays fast.
 
 ## Modes, layout and styles (Phase 8)
+
+**Direction:** the app is moving from three modes to **one block editor with views** (Write / Review / Publish / Source). See CRITIQUE_AND_PLAN.md 8.3–8.4. Build new editing features in the ProseMirror editor (`src/lib/wysiwyg/`), not in CodeMirror; CodeMirror is becoming the Source view. The notes below describe the code as it is today.
 - **Three modes over one note** (`src/lib/modes.ts`): Writer (editor + preview),
   Editor (rendered document + `StylesPanel`), Publisher (page sheet + `LayoutPanel`).
   The editor stays mounted in every mode; never move note state into a mode's
@@ -86,6 +88,23 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   follows `editorTopPos` with `followSource`. Find the caret's paragraph with
   the windowed helpers (`paragraphAround`, `caretParagraph`), never by
   splitting the whole note on every caret move.
+- **Editor mode** is a ProseMirror word processor (`src/lib/wysiwyg/`,
+  `WordProcessor.svelte`; side panels read `$wordProcessor` / `$wpInfo`).
+  Markdown → document in `from-markdown.ts`, back in `to-markdown.ts`; every
+  block keeps its source, so untouched blocks round-trip byte-identically
+  (`wysiwyg-roundtrip.test.ts` — keep it passing for any schema change). Any
+  syntax the schema does not model becomes a protected `raw_block` /
+  `raw_inline` atom carrying its exact source; never drop or rewrite it.
+  Changes reach the note only through `onMarkdown` → one `$editorApi.replaceRange`.
+  Node views that show rendered HTML (formulas, protected blocks) must render
+  lazily through `wysiwyg/lazy-render.ts` (`cachedHtml`, `whenNear`): eager
+  rendering made a 300-page note take 30 s to open (docs/sp1-editor-spike.md).
+  Formatting is **named styles only** — never write CSS into a note from the
+  UI. Suggestions are `ins`/`del` marks written as CriticMarkup (`md/critic.ts`);
+  exports keep the pre-suggestion text. Comments live in `{note}.review.json`,
+  anchored in the word processor's plain text; the glossary in `glossary.json`.
+- **Writer mode** folds `{.name}` / `[text]{.name}` markers into labels
+  (`styleMarkersInLine` + the `styleMarkers` plugin in `cm.ts`); raw on the caret's line.
 - **Source map:** preview wrappers carry `data-src-from/to`; use
   `viewToSource` / `sourceToView`, never search the source for rendered text.
 - **Layout** (`$lib/layout`): page model (`page.ts`), named styles (`styles.ts`),

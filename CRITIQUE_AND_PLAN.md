@@ -555,41 +555,48 @@ All five polish tasks are done.
 - **ARCHITECTURE.md:** rewritten for the CodeMirror editor, incremental preview, front-matter/section numbering, the FTS databases, current commands and the 22-command backend.
 - **Table work:** `src/lib/__tests__/table-utils.test.ts` covers `extractTableAt` ranges/captions/alignment, the `parse → serialise → parse` identity for pipe tables, merged-cell HTML, auto-numbering, CSV/Tab parsing and `cloneTable` isolation.
 
-### Phase 8 — Intent-driven modes: Writer, Editor, Publisher (foundations done)
+### Phase 8 — One editor, many views (re-planned 2026-11-18)
 
-The app becomes **intent-driven**: the same document is worked on in one of
-three modes, chosen by what the user is doing right now. A mode is not a
-different file or a conversion step. It is a different *surface and toolset*
-over the same Markdown source, and the user can switch at any moment.
+**Why the plan changed.** The first Phase 8 split the app into three modes. Writer edited Markdown in CodeMirror; Editor edited a ProseMirror document. Two editing engines over one file meant every feature was built twice and behaved twice:
+- bullets and numbering
+- Enter and Tab
+- undo
+- paste
+- shortcuts
 
-| Mode | Intent | Main surface | Tools |
-|---|---|---|---|
-| **الكاتب — Writer** (today's app) | write content | CodeMirror source + continuous preview | Quran, hadith, citations, equations, symbols, dictionary, spell check, outline |
-| **المحرر — Editor** | revise and shape the text | the rendered document, continuous, editable block by block | named styles, font/paragraph formatting, comments and review, consistency checks (references, terms, numbering, citations) |
-| **الناشر — Publisher** | lay out and produce | paged view (pages / spreads) | layout presets, page setup, master pages, typography, preflight, PDF/print |
+Markdown/LaTeX users were at home in Writer mode, but Word users — most Arabic academics, students and editors of classical texts — were left in a second-class mode.
 
-**Principles**
+**The new direction:** one editor for everyone, with *views* instead of modes. The note is a document of blocks that you write on directly, as in Notion or RemNote. Markdown (with LaTeX for math) stays the file format, clean and diffable, but nobody has to see it. Markdown habits still work, as typing shortcuts.
 
-1. **One source of truth.** Markdown plus three side files per project:
-   - `layout.json`: the page model
-   - `styles.json`: named styles
-   - `{note}.review.json`: comments
-   Every mode reads and writes the same data, so every export still works and
-   the project stays diffable.
-2. **Modes are interchangeable.**
-   - Switching keeps the reading position and the selection, mapped through the source map (F2).
-   - It keeps the undo history: every edit, in any mode, is a CodeMirror transaction.
-   - It keeps the open dialogs' context.
-   - Switching is instant: it changes which panels are shown, never the data.
-3. **Nothing is mode-locked.** A writer can still glance at pages, and a
-   publisher can still fix a typo. Each mode only changes the *defaults*: which
-   surface is large, which toolbar is shown, which panels are open.
-4. **Layouts are presentation, templates are content.** The existing new-project
-   templates (thesis, article, book, lecture, classical book) stay content
-   scaffolds. Each one *suggests* a layout preset, and the user can change it
-   at any time without touching the text.
+**Design principles** (taken from Notion and RemNote):
 
-#### 8.0 Foundations (needed by all three modes)
+1. **One surface, everything is a block.** Paragraphs, headings, lists, equations, tables, Quran verses, hadith, poetry and theorem boxes are all blocks with the same handle, menu, drag-and-drop, undo and keyboard behaviour. A feature is built once.
+2. **Insert from where you are.** `/` opens a searchable menu of everything that can be inserted (Arabic and English keywords). `@` cites a reference. `[[` links a note. `$` starts a formula. Dialogs remain only for big tasks, such as browsing hadith or editing a symbol.
+3. **Chrome appears when needed.** These appear only when relevant:
+   - a block handle on hover
+   - a small toolbar on a selection
+   - a popover on a formula or footnote
+   - side panels hidden until asked for
+
+   A slim formatting bar stays at the top, so Word users find bold, lists and styles where they expect them, and it can be hidden.
+4. **Keyboard-first, mouse-friendly.**
+   - Markdown shortcuts as you type (`#`, `- `, `1. `, `> `, `**`, `$`, `---`).
+   - Tab and Shift+Tab to nest.
+   - Ctrl+Shift+↑/↓ to move a block.
+   - Everything also reachable by mouse.
+5. **Pages are notes, notes are pages.**
+   - The tree is a sidebar of nested pages, with breadcrumbs, sub-page links inside the text, and a backlinks section at the end of each page (RemNote-style).
+6. **Views change the chrome, never the data.** Write, Review, Publish and Source are the same document, selection and undo history.
+7. **Styles, not formatting.** Named styles stay the only way to change how text looks (8.0 F3). Notes never contain CSS.
+
+| View | For | What changes |
+|---|---|---|
+| **كتابة — Write** (default) | writing | the editor alone, centred; optional focus mode (dim other paragraphs, typewriter scrolling) |
+| **مراجعة — Review** | revising | suggestion mode on, comments in the margin, the checks list |
+| **نشر — Publish** | laying out | the same document cut into pages (8.5), with the layout panel |
+| **المصدر — Source** | power users | the Markdown in CodeMirror, opened at the current block; edits there come back to the document |
+
+#### 8.0 Foundations (done; all carry over)
 
 | ID | Owner | Task | Done when |
 |---|---|---|---|
@@ -627,14 +634,14 @@ F1–F5 are done (Claude). 415 tests pass; typecheck and build are clean.
   - **DOCX page geometry is not set**: Pandoc cannot take it from Markdown; it needs a generated reference document (PB6).
   - **Compile-checked:** a styled sample under three presets (modern book, thesis with abjad page numbers, two-column article) compiles with Tectonic and Typst, no errors or missing characters; PDFs checked visually (page sizes, running heads on the right in Arabic, styles).
 - **F5 — presets** (`src/lib/layout/presets.ts`, `src/lib/layout-workspace.ts`):
-  - **Registry:** `registerLayout()` with validation; twelve built-in presets (the eleven of 8.4 with sharh in its two variants). Templates suggest one (`layoutForTemplate`).
+  - **Registry:** `registerLayout()` with validation; twelve built-in presets (the eleven of 8.6 with sharh in its two variants). Templates suggest one (`layoutForTemplate`).
   - **Project file:** `{workspace}/layout.json` (preset, page overrides, styles, user presets), loaded on workspace init; invalid parts are dropped and reported, never the whole file. Front-matter `layout: hashiya` wins for one note.
   - **Exports** use the resolved layout and styles.
 - **Fixed on the way:** a front-matter `title:` made the exporters drop the first H1 (the first chapter heading); now only an H1 equal to the title is dropped.
 
-#### 8.1 Writer mode (الكاتب)
+#### 8.1 Writer mode (done; becomes the Source view)
 
-Today's app becomes Writer mode, plus:
+The Markdown editor stays as the Source view; focus writing and the status bar move into the Write view (UE10). Done earlier:
 
 | ID | Owner | Task |
 |---|---|---|
@@ -657,18 +664,109 @@ WR1–WR3 are done (Claude did the opencode tasks too, as asked). 429 tests pass
   - **Click:** clicking text in the preview puts the caret at that word (mid-screen) — not on links, footnote marks or references, and not when text is being selected.
 - **Also:** `{.style}` attribute blocks in the source are quiet grey left-to-right islands (like formulas), so they no longer scramble Arabic lines.
 
-#### 8.2 Editor mode (المحرر)
+#### 8.2 Editor mode (done; becomes the core of the one editor)
 
 | ID | Owner | Task | Done when |
 |---|---|---|---|
-| ED1 | [CL] | **Format the rendered document.** A selection in the document maps to source (F2). A floating toolbar offers bold/italic, character styles, direct font/size/colour as attribute spans, and paragraph style, alignment, indent and spacing as block attributes. Every action is one CodeMirror transaction. | Format → Markdown changes → re-render shows it → exports honour it |
-| ED2 | [CL] | **Edit text in place, one block at a time.** Double-click a paragraph, heading or list item to make that block alone `contenteditable`, then serialise it back to Markdown on blur. Math, tables, code, poetry and academic blocks stay read-only "islands" that open their dialogs. | Unedited blocks byte-identical; edited blocks re-parse to the same DOM |
-| ED3 | [CL] | **Styles panel:** apply, edit and create named styles, with a live preview, and redefine a style from a selection. | — |
-| ED4 | [CL] | **Review:** comments anchored by source range plus a text quote, re-anchored after edits, in `{note}.review.json`. Optional suggestion mode (suggested insertions/deletions as CriticMarkup `{++ ++}` / `{-- --}`, accepted or rejected per change; exports drop or apply them). | Comments survive edits around them; accept/reject round-trips |
-| ED5 | [OC] | **Consistency checks** shown as a list:<br>• unresolved references and citations<br>• duplicate labels<br>• equations never referenced<br>• terminology variants (a user glossary: الدالة / التابع)<br>• mixed digit styles<br>• Quran text that differs from the Tanzil source | Each check has fixtures |
-| ED6 | [OC] | Format painter, clear formatting, shortcuts shared with `commands.ts`. | — |
+| ED1 ✅ | [CL] | **A word processor over the note.** One continuous editable document (ProseMirror): type anywhere, Enter splits, Backspace merges, select across paragraphs, its own undo/redo. Changes are written back to the note as Markdown; untouched blocks stay byte-identical. | Untouched blocks byte-identical; edited notes re-read to the same document |
+| ED2 ✅ | [CL] | **Named styles only.** Paragraph and character styles from the layout; the note keeps a short `{.name}` / `[text]{.name}` marker, never CSS. Writer mode folds the markers into small labels. | No CSS ever written into a note |
+| ED3 ✅ | [CL] | **Styles panel:** apply, edit and create named styles with a live sample, saved in `layout.json`. | — |
+| ED4 ✅ | [CL] | **Review:** suggestion mode (typing/deleting become CriticMarkup `{++ ++}` / `{-- --}`, accepted or rejected one by one or all; exports keep the text before suggestions) and comments in `{note}.review.json`. | Accept/reject round-trips; comments survive edits around them |
+| ED5 ✅ | [OC] | **Consistency checks** shown as a list:<br>• unresolved references and citations<br>• duplicate labels<br>• equations never referenced<br>• terminology variants (a user glossary: الدالة / التابع)<br>• mixed digit styles<br>• Quran text that differs from the Tanzil source | Each check has fixtures |
+| ED6 ✅ | [OC] | Clear formatting, shortcuts shared with `commands.ts`. | — |
 
-#### 8.3 Publisher mode (الناشر)
+#### 8.2 status (2026-11-18)
+
+The first 8.2 version edited the rendered preview one block at a time and wrote direct CSS into notes. It did not feel like a word processor, it had no real undo and it filled notes with `style="…"`. **Editor mode was rebuilt on ProseMirror** (`src/lib/wysiwyg/`, `WordProcessor.svelte`). Claude did the opencode tasks too, as asked. Checked in the browser.
+
+- **Document model** (`wysiwyg/schema.ts`, `from-markdown.ts`, `to-markdown.ts`):
+  - **Editable content:** paragraphs, headings, quotes, lists, bold, italic, strike, links, character styles and suggestion marks are editable.
+  - **Protected content:** everything else is shown rendered but kept as its exact source — formulas, citations, cross-references, footnote marks, images, tables, code, poetry, academic blocks and front matter. Double-clicking one opens it in Writer mode at that place.
+  - **Round trip:** each block remembers its source and the spacing before it, so untouched blocks come back byte-identical. Edited blocks are re-serialised. Text that looks like Markdown is escaped, and spaces around emphasis are moved outside the delimiters.
+  - **Tests:** the golden fixtures round-trip (`wysiwyg-roundtrip.test.ts`).
+- **Sync:** changes are written to the note 120 ms after typing stops, as one minimal edit through `$editorApi` (so Writer mode and saving see them). An outside change, such as a note switch or a fix from the checks, reloads the document. Mode switches write pending changes first and keep the place.
+- **Word-processor toolbar:**
+  - undo and redo
+  - body text or heading level
+  - paragraph style
+  - bold, italic, strike
+  - character style
+  - lists
+  - clear formatting
+  - comment
+  - suggestion mode
+- **Shortcuts:** Ctrl+Z, Ctrl+Y and Ctrl+B/I go through the configurable keybindings. Typing `- `, `1. `, `> ` or `#` starts a list, quote or heading.
+- **Styles** (`StylesPanel.svelte`, `StyleEditor.svelte`): the caret's paragraph (or every paragraph in the selection) takes a paragraph style. A selection takes a character style. Styles are edited or created with a live sample. The alignment, indent and spacing controls are gone: those belong to styles.
+- **Writer mode:** `{.name}` markers and `[text]{.name}` spans fold into small labels (`styleMarkersInLine`, a CodeMirror plugin with atomic ranges). The caret's line shows the raw syntax. Quran braces and glosses are untouched.
+- **Review** (`wysiwyg/suggest.ts`, `ReviewPanel.svelte`):
+  - **Suggestion mode:** typing becomes an insertion, and Backspace/Delete mark a deletion. Deleting your own suggested text removes it.
+  - **Comments:** anchored by quote and context in the document's text, highlighted as decorations, and kept in `{note}.review.json`.
+- **Checks** (`review/checks.ts`, `ChecksPanel.svelte`): unchanged. "Go to" now moves the word processor to the issue.
+- **Removed:** the block-at-a-time editor (`DocumentEditing.svelte`, `editing/format.ts`, `editing/inplace.ts`), direct paragraph formatting, colour/size buttons, the format painter and "redefine style from paragraph".
+- **Fixed on the way:** a selection point at the end of an element (offset = child count) mapped to the end of the whole block in the source map.
+
+#### 8.3 The one editor (blocks, Notion/RemNote style)
+
+Built on the 8.2 ProseMirror core (`src/lib/wysiwyg/`). The rule from 8.2 stays: anything the editor does not model yet is a protected block that keeps its exact source. Each task below turns one kind of protected block into a real editable one.
+
+| ID | Owner | Task | Done when |
+|---|---|---|---|
+| SP1 ✅ | [CL] | **Spike, first.** On the 300-page fixture, build:<br>• inline math editing (UE4)<br>• one footnote edited in place<br>• a table<br>• lists with Arabic-Indic numbering<br>Measure keystroke-to-paint time, load time and memory. Decide whether one ProseMirror document per note scales, or whether long notes need section-level lazy rendering. | Written decision with measurements; typing stays under 30 ms p95 on the fixture |
+| UE1 | [CL] | **Blocks.** A handle (⋮⋮) on the inline-start side of every block on hover:<br>• drag to move<br>• click for the block menu: turn into…, style, duplicate, delete, comment, copy link to block<br>Ctrl+Shift+↑/↓ moves a block, Ctrl+D duplicates it, and selecting several blocks works. | Same behaviour for every block type; tests on the commands |
+| UE2 | [CL] | **Slash menu.** `/` at the caret opens a searchable list of every insertable block and inline item, with fuzzy Arabic and English keywords (fuse.js) and recently used items first. It replaces the insert bar. Big dialogs (hadith browser, symbol editor, table import) open from it. | Every item of today's insert bar and dialogs is reachable from `/` |
+| UE3 | [CL] | **Selection toolbar and slim top bar.** Selecting text shows bold, italic, strike, character style, link, comment and "turn into formula". The fixed top bar (hideable) has undo/redo, heading/paragraph style, lists and the view switcher, and nothing else. | — |
+| UE4 | [CL] | **Inline items edited in place:**<br>• **math:** a TeX popover with live preview, symbol autocomplete from the registry (M-tasks), the `$…$` input rule and RTL math<br>• **citation chip:** `@` opens the bibliography picker; click to change pages or prefix<br>• **cross-reference chip:** pick a label<br>• **footnote:** click to edit in a popover<br>• **wikilink:** `[[` with note search | No inline item needs the Source view any more |
+| UE5 | [CL] | **Rich blocks:**<br>• display equations (popover like UE4, numbering, label)<br>• tables (`prosemirror-tables`: add/remove rows and columns, merge, alignment, caption)<br>• images with caption<br>• code<br>• dividers | Each round-trips through Markdown (golden tests) |
+| UE6 | [OC] | **Arabic and academic blocks as blocks:**<br>• Quran verse (from the Quran dialog, with the Tanzil check)<br>• hadith with its source<br>• poetry (two hemistichs)<br>• theorem / definition / example / proof boxes<br>• matn/sharh containers<br>Each has a small settings popover. | Each round-trips; the classical-book template opens with no protected blocks |
+| UE7 | [CL] | **One list behaviour.** Enter, Tab and Shift+Tab, Backspace at start, and numbering style from the layout (Arabic-Indic, Western, abjad) — identical in every view, because there is one editor. Checklists. | Tests for every list key |
+| UE8 | [CL] | **Collapsible sections.** Fold a heading and everything under it (Notion toggles, RemNote outline folding). The outline panel and folded state are remembered per note. | — |
+| UE9 | [CL] | **Pages, links, backlinks.**<br>• The tree becomes a page sidebar: nested pages, drag to reorder, icons, breadcrumbs above the title.<br>• Sub-page link blocks.<br>• A "linked from" section at the end of each page.<br>• The page title is an editable field above the text. | — |
+| UE10 | [CL] | **Write view.** The editor alone, centred, with:<br>• focus mode (dim other blocks, typewriter scrolling)<br>• the status bar (style, word count)<br>Spell check and math warnings become editor decorations (today they are CodeMirror diagnostics). | Everything the Writer mode had is available here |
+| UE11 | [CL] | **Paste and import.** Pasting from Word, web pages or PDFs gives clean blocks: headings, lists, bold/italic and tables kept; fonts and colours dropped; Word styles mapped to named styles by name. | Fixtures from Word and Google Docs clipboard HTML |
+| UE12 | [OC] | **Arabic details:**<br>• caret and selection across bidi runs<br>• kashida-safe text<br>• Arabic-Indic digits typed or converted<br>• Hijri dates as an inline item<br>• Arabic keyboard shortcuts that work on both layouts | — |
+
+#### SP1 status (2026-11-19)
+
+**Decision: one ProseMirror document per note scales, provided rendering is lazy.** The full write-up is in `docs/sp1-editor-spike.md`.
+
+- **Measured on the 300-page fixture:**
+  - opening went from 20.7 s to 0.67 s
+  - first layout went from 12.5 s to 0.14 s
+  - DOM nodes went from 310,000 to 14,000
+  - a keystroke went from 0.54 s to 2.8 ms (p50) / 7.4 ms (p95)
+  - the untouched book still round-trips byte-identically
+- **What fixed it:** formulas and protected blocks render when they come near the screen, through a sanitised-HTML cache; off-screen blocks skip layout (`content-visibility`); and the full render for protected blocks runs after the document is shown.
+- **Built along the way:**
+  - inline formulas edited in a popover: live preview, `\` symbol completion, RTL switch, Ctrl+M, and typing `$…$`
+  - footnotes edited from their mark
+  - editable pipe tables: caption, alignment, Tab between cells, row and column buttons, Ctrl+T
+  - Arabic-Indic list numbering and footnote marks, decided as in the preview
+- **Carried into the UE tasks:**
+  - Move the deferred full render to a Web Worker: today it freezes the page for up to 2.7 s on a cold open. It should also re-run after edits, so equation numbers stay current. → UE5
+  - Take footnote definitions out of the text flow. → UE4
+  - Re-measure Enter (29 ms p95) with paint in the desktop app.
+
+#### 8.4 Views
+
+| ID | Owner | Task | Done when |
+|---|---|---|---|
+| VW1 | [CL] | **View switcher** replaces the mode switcher: Write / Review / Publish, and Source in a menu (Ctrl+Alt+1/2/3/0). The same editor stays mounted; a view only changes classes and panels. | Switching keeps selection, scroll position and undo |
+| VW2 | [CL] | **Review view:**<br>• suggestion mode on by default<br>• comments as cards in the margin beside their text (Google Docs style), with replies and resolve<br>• the checks list in the side panel, jumping to blocks | — |
+| VW3 | [CL] | **Source view:**<br>• CodeMirror on the Markdown, opened at the current block<br>• on leaving, the document is reloaded from the Markdown, keeping the selection through block source positions<br>• the one place where raw syntax is visible (style markers folded as today) | Edits in Source come back with nothing lost |
+| VW4 | [CL] | **One side panel** (an inspector, hidden by default, opened from small icons):<br>• outline<br>• styles<br>• references<br>• comments<br>• checks<br>• dictionary<br>• page info (front matter as a form, not YAML) | — |
+| VW5 | [OC] | **Onboarding:**<br>• a first-run sample page that teaches `/`, `@`, `[[`, `$` and the block handle by doing<br>• the shortcut sheet (Ctrl+/)<br>• the splash screen updated | — |
+
+**Retired** once the matching tasks land:
+- the side-by-side preview: the editor is the preview
+- the Writer/Editor split and `ModeSwitcher`
+- `EditorInsertBar`: replaced by `/`
+- the source map's preview-click and scroll-following code: no longer needed in Write; kept for Publish
+
+The Markdown pipeline, exporters, dialogs' data code, workspace, security and layouts do not change.
+
+#### 8.5 Publish view (was Publisher mode; tasks unchanged)
+
+The paged view shows the same document; small text fixes are made directly on the page.
 
 | ID | Owner | Task | Done when |
 |---|---|---|---|
@@ -681,7 +779,7 @@ WR1–WR3 are done (Claude did the opencode tasks too, as asked). 429 tests pass
 | PB7 | [OC] | **Preflight:** missing fonts, images under 300 dpi at their placed size, unresolved references, overfull lines (from Typst warnings), empty pages. | — |
 | PB8 | [OC] | Cover and title-page designer from fields (title, author, institution, logo, Hijri/Gregorian year). | — |
 
-#### 8.4 Ready-made layouts (presets, F5)
+#### 8.6 Ready-made layouts (presets, F5)
 
 Every preset ships with a sample document. The content templates suggest one: thesis → L1, article → L2, book → L3, lecture → L4, classical book → L6.
 
@@ -706,25 +804,23 @@ approximately and the Typst PDF (PB6) is the authoritative output.
 #### Order, ownership and risk
 
 ```
-F1 ─┬─> WR1, WR2 (OC)                                 Writer
-    ├─> F2 ─> WR3 ─> ED1 ─> ED2 ─> ED4                Editor
-    │         F3 ─> ED3, ED5 (OC), ED6 (OC)
-    └─> F4 ─> F5 ─> PB1 (spike) ─> PB2 ─> PB3 ─> PB4 ─> PB5 ─> PB6 ─> PB7, PB8 (OC)
-                         └─> L1–L4, L10, L11 ─> L5–L9 (after PB1)
+SP1 (spike) ─> UE1, UE2, UE3 ─> UE4 ─> UE5, UE7 ─> UE10 + VW1 + VW3 ─> Write view is the default
+                                  └─> UE6 (OC), UE12 (OC)
+               UE8, UE9, UE11 ─> VW2, VW4 ─> VW5 (OC)
+F4/F5 (done) ─> PB1 (spike) ─> PB2 ─> PB3 ─> PB4 ─> PB5 ─> PB6 ─> PB7, PB8 (OC)
+                    └─> L1–L4, L10, L11 ─> L5–L9 (after PB1)
 ```
 
-- **Start with F1 and F2.** The modes can ship with their existing surfaces
-  before any new tool exists: Writer as today, Editor with the read-only
-  rendered document, Publisher with print preview. Each later task makes one
-  mode richer.
-- **Risk 1: pagination in the WebView** (PB1), especially the classical
-  regions (L6–L8). The spike comes before anything that depends on it.
-- **Risk 2: WYSIWYG round-trip fidelity** (ED2). Keep editing to one block at
-  a time with a small supported subset, guarded by property tests.
+- **Start with SP1.** If one document per note is too slow on a 300-page book, the editor renders sections lazily before anything else is built on it.
+- **Switch the default only when Write is complete.** The Writer mode (CodeMirror plus preview) stays the default until UE4, UE5, UE7, UE10 and VW3 are done. After that, a user never needs the Source view for ordinary writing.
+- **Risk 1: round-trip fidelity.** Every new editable block type adds golden round-trip tests (`wysiwyg-roundtrip.test.ts`). Untouched blocks must stay byte-identical, and unknown syntax stays a protected block.
+- **Risk 2: long documents.** This is covered by SP1; the fallback is lazy sections.
+- **Risk 3: pagination in the WebView** (PB1), especially the classical regions (L6–L8). The spike comes before anything that depends on it.
 - **Acceptance for the phase:**
-  - the same note can be written in Writer, styled and reviewed in Editor, and laid out as a classical sharh in Publisher
-  - switching modes at any point keeps the text, position and undo history
-  - the exported PDF matches the paged view
+  - A Word user writes a chapter with headings, lists, a table, an equation, a Quran verse, citations and footnotes, without seeing Markdown or opening a dialog they did not ask for.
+  - A Markdown user types the same chapter with Markdown shortcuts, and the file reads as clean Markdown.
+  - The same note is reviewed in Review and laid out as a classical sharh in Publish; switching views keeps the text, position and undo history.
+  - The exported PDF matches the paged view.
 
 ### Suggested order & ownership summary
 

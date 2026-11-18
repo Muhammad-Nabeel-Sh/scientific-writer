@@ -91,8 +91,21 @@ function directFormatting(style: string | undefined, body: string): string {
     if (prop === 'color' && /^#[0-9a-fA-F]{6}$/.test(raw)) out = `#text(fill: rgb("${raw}"))[${out}]`;
     else if (prop === 'font-weight' && /^(bold|[6-9]00)$/.test(raw)) out = `#strong[${out}]`;
     else if (prop === 'font-style' && raw === 'italic') out = `#emph[${out}]`;
+    else if (prop === 'font-size' && /^\d*\.?\d+em$/.test(raw)) out = `#text(size: ${raw})[${out}]`;
+    else if (prop === 'font-family') {
+      const font = raw.replace(/["']/g, '').split(',')[0].trim();
+      if (/^[\p{L}\p{N} _-]+$/u.test(font)) out = `#text(font: "${font}")[${out}]`;
+    }
   }
   return out;
+}
+
+/** Paragraph alignment from direct formatting (Editor mode); other paragraph props are preview-only. */
+function blockAlignment(style: string | undefined, body: string): string {
+  const align = /(?:^|;)\s*text-align:\s*(center|end|start|left|right)/.exec(style ?? '')?.[1];
+  if (!align) return body;
+  const where = align === 'left' ? 'left' : align === 'right' ? 'right' : align;
+  return `#align(${where})[${body}]`;
 }
 
 function withStyles(names: string[] | undefined, body: string, ctx: Ctx): string {
@@ -160,7 +173,7 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         out += `${'='.repeat(Math.max(1, block.level - (ctx.headingShift ?? 0)))} ${renderInline(block.children, ctx)}\n\n`;
         break;
       case 'paragraph':
-        out += `${withStyles(block.styles, directFormatting(block.inlineStyle, renderInline(block.children, ctx)), ctx)}\n\n`;
+        out += `${withStyles(block.styles, blockAlignment(block.inlineStyle, directFormatting(block.inlineStyle, renderInline(block.children, ctx))), ctx)}\n\n`;
         break;
       case 'thematicBreak':
         out += `#line(length: 100%)\n\n`;

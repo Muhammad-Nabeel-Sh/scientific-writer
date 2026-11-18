@@ -29,7 +29,8 @@
   import Preview from "./components/Preview.svelte";
   import SplashScreen from "./components/SplashScreen.svelte";
   import ModeSwitcher from "./components/ModeSwitcher.svelte";
-  import StylesPanel from "./components/StylesPanel.svelte";
+  import EditorSidePanel from "./components/EditorSidePanel.svelte";
+  import WordProcessor from "./components/WordProcessor.svelte";
   import LayoutPanel from "./components/LayoutPanel.svelte";
   import { appMode } from "$lib/modes";
   import { focusWriting, isFocusShortcut } from "$lib/writer";
@@ -395,7 +396,8 @@
         <Preview />
       </aside>
       {#if $appMode === "editor"}
-        <StylesPanel />
+        <WordProcessor />
+        <EditorSidePanel />
       {:else if $appMode === "publisher"}
         <LayoutPanel />
       {/if}

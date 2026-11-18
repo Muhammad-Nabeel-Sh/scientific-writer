@@ -62,10 +62,15 @@ export function comboOf(e: KeyboardEvent): string | null {
   return parts.join('+');
 }
 
+/** The keybindings-store command for a key event (user-configurable keys). */
+export function bindingCommand(e: KeyboardEvent): string | undefined {
+  const combo = comboOf(e);
+  return combo ? get(keybindings).find((b) => b.keys === combo)?.command : undefined;
+}
+
 /** Run a keybinding command; returns true when the key was handled. */
 export function runBinding(e: KeyboardEvent, api: EditorApi): boolean {
-  const combo = comboOf(e);
-  const cmd = combo ? get(keybindings).find((b) => b.keys === combo)?.command : undefined;
+  const cmd = bindingCommand(e);
   switch (cmd) {
     case 'undo': api.undo(); return true;
     case 'redo': api.redo(); return true;

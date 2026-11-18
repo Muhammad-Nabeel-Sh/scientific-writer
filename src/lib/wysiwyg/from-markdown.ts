@@ -1,0 +1,364 @@
+/**
+ * Markdown → word-processor document (Phase 8.2, Editor mode).
+ *
+ * The note is cut into top-level blocks with the app's own parser (so it
+ * sees exactly what the preview sees: one paragraph per line, the Arabic
+ * syntax extensions …). Paragraphs, headings, lists and blockquotes become
+ * editable nodes; anything else becomes a protected `raw_block` holding its
+ * source verbatim. Text between blocks is kept as each block's `gap`.
+ *
+ * `sources` remembers each top-level node's original Markdown: a node the
+ * user does not touch keeps its identity in ProseMirror, and is written back
+ * byte for byte (to-markdown.ts).
+ */
+import type { Node as PMNode, Mark } from 'prosemirror-model';
+import type Token from 'markdown-it/lib/token.mjs';
+import { parseForEditing } from '$lib/md/parser';
+import { topLevelGroups, renderDocument } from '$lib/markdown';
+import { formatAttributeBlock } from '$lib/md/styles';
+import type { BibEntry } from '$lib/bibliography';
+import type { RenderEnv } from '$lib/md/env';
+import { wpSchema as S } from './schema';
+
+export interface WpDocument {
+  doc: PMNode;
+  /** Original Markdown of each top-level node (by identity). */
+  sources: WeakMap<PMNode, string>;
+}
+
+export interface FromMarkdownOptions {
+  bibEntries?: BibEntry[];
+  /** Render protected blocks with the full document (numbering, citations). Default true. */
+  renderBlocks?: boolean;
+}
+
+class Unsupported extends Error {}
+
+/* ── inline ── */
+
+interface InlineCtx {
+  env: RenderEnv;
+}
+
+function reconstructMath(t: Token): string {
+  const dir = t.meta?.dir ? `[${t.meta.dir}]` : '';
+  return t.markup === '\\(' ? `\\(${dir}${t.content}\\)` : `$${dir}${t.content}$`;
+}
+
+function atom(kind: string, source: string, display: string, extra: Record<string, unknown> = {}, marks: readonly Mark[] = []): PMNode {
+  return S.node('raw_inline', { kind, source, display, ...extra }, undefined, marks);
+}
+
+/** Extra attributes besides the first class (kept so nothing is lost on write-back). */
+function extraAttrs(t: Token): { classes: string[]; style?: string } | null {
+  const classes: string[] = t.meta?.styleClasses ?? [];
+  const style: string | undefined = t.meta?.inlineStyle;
+  if (classes.length <= 1 && !style) return null;
+  return { classes: classes.slice(1), ...(style ? { style } : {}) };
+}
+
+function inlines(children: Token[], ctx: InlineCtx): PMNode[] {
+  const out: PMNode[] = [];
+  let marks: readonly Mark[] = [];
+  const push = (m: Mark) => (marks = m.addToSet(marks));
+  const pop = (type: string) => (marks = marks.filter((m) => m.type.name !== type));
+  const text = (s: string) => {
+    if (s) out.push(S.text(s, marks));
+  };
+
+  for (const t of children) {
+    switch (t.type) {
+      case 'text':
+        text(t.content);
+        break;
+      case 'softbreak':
+        text(' ');
+        break;
+      case 'hardbreak':
+        out.push(S.node('hard_break'));
+        break;
+      case 'strong_open':
+        push(S.marks.strong.create());
+        break;
+      case 'strong_close':
+        pop('strong');
+        break;
+      case 'em_open':
+        push(S.marks.em.create());
+        break;
+      case 'em_close':
+        pop('em');
+        break;
+      case 's_open':
+        push(S.marks.strike.create());
+        break;
+      case 's_close':
+        pop('strike');
+        break;
+      case 'link_open':
+        push(S.marks.link.create({ href: t.attrGet('href') ?? '', title: t.attrGet('title') }));
+        break;
+      case 'link_close':
+        pop('link');
+        break;
+      case 'span_open': {
+        const name = t.meta?.styleClasses?.[0];
+        if (!name) throw new Unsupported('span without a style');
+        push(S.marks.char_style.create({ name, extra: extraAttrs(t) }));
+        break;
+      }
+      case 'span_close':
+        pop('char_style');
+        break;
+      case 'critic_ins_open':
+        push(S.marks.ins.create());
+        break;
+      case 'critic_ins_close':
+        pop('ins');
+        break;
+      case 'critic_del_open':
+        push(S.marks.del.create());
+        break;
+      case 'critic_del_close':
+        pop('del');
+        break;
+      case 'code_inline':
+        if (t.content) out.push(S.text(t.content, S.marks.code.create().addToSet(marks)));
+        break;
+      case 'math_inline':
+        out.push(atom('math', reconstructMath(t), t.content, { dir: t.meta?.dir ?? null }, marks));
+        break;
+      case 'sw_citation':
+        out.push(atom('citation', t.content, (t.meta?.formatted as string) ?? t.content, {}, marks));
+        break;
+      case 'sw_xref':
+        out.push(atom('xref', t.content, t.meta?.target?.text ?? t.content, {}, marks));
+        break;
+      case 'sw_wikilink':
+        out.push(atom('wiki', t.content, t.meta?.display || t.meta?.target || t.content, {}, marks));
+        break;
+      case 'sw_gloss':
+        out.push(atom('gloss', t.content, `${t.meta?.base ?? ''} (${t.meta?.gloss ?? ''})`, {}, marks));
+        break;
+      case 'footnote_ref': {
+        const label = t.meta?.label as string | undefined;
+        const inline = ctx.env.footnotes?.list?.[t.meta?.id]?.content as string | undefined;
+        const source = label !== undefined ? `[^${label}]` : inline !== undefined ? `^[${inline}]` : null;
+        if (source === null) throw new Unsupported('footnote reference');
+        out.push(atom('footnote', source, String((t.meta?.id ?? 0) + 1), {}, marks));
+        break;
+      }
+      case 'image': {
+        const title = t.attrGet('title');
+        const src = t.attrGet('src') ?? '';
+        out.push(atom('image', `![${t.content}](${src}${title ? ` "${title}"` : ''})`, t.content || src, {}, marks));
+        break;
+      }
+      case 'html_inline':
+        out.push(atom('html', t.content, t.content, {}, marks));
+        break;
+      default:
+        throw new Unsupported(t.type);
+    }
+  }
+  return out;
+}
+
+/* ── blocks ── */
+
+function paragraphAttrs(open: Token): { style: string | null; extra: ReturnType<typeof extraAttrs> } {
+  return { style: open.meta?.styleClasses?.[0] ?? null, extra: extraAttrs(open) };
+}
+
+/** Convert tokens[i…] (one block); returns the node and the index after it. */
+function block(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
+  const t = tokens[i];
+  switch (t.type) {
+    case 'paragraph_open': {
+      const inline = tokens[i + 1];
+      if (inline?.type !== 'inline' || tokens[i + 2]?.type !== 'paragraph_close') throw new Unsupported('paragraph');
+      const content = inlines(inline.children ?? [], ctx);
+      // a paragraph that is only an image is a figure: keep it protected
+      if (content.length === 1 && content[0].type.name === 'raw_inline' && content[0].attrs.kind === 'image') throw new Unsupported('figure');
+      return [S.node('paragraph', paragraphAttrs(t), content), i + 3];
+    }
+    case 'heading_open': {
+      const inline = tokens[i + 1];
+      if (inline?.type !== 'inline' || tokens[i + 2]?.type !== 'heading_close') throw new Unsupported('heading');
+      return [S.node('heading', { level: Number(t.tag.slice(1)), ...paragraphAttrs(t) }, inlines(inline.children ?? [], ctx)), i + 3];
+    }
+    case 'bullet_list_open':
+    case 'ordered_list_open': {
+      const close = t.type.replace('_open', '_close');
+      const items: PMNode[] = [];
+      let j = i + 1;
+      let tight = true;
+      while (tokens[j] && tokens[j].type !== close) {
+        if (tokens[j].type !== 'list_item_open') throw new Unsupported('list');
+        const [item, next] = listItem(tokens, j, ctx);
+        if (tokens[j + 1]?.type === 'paragraph_open' && !tokens[j + 1].hidden) tight = false;
+        items.push(item);
+        j = next;
+      }
+      const attrs =
+        t.type === 'bullet_list_open'
+          ? { marker: t.markup || '-', tight }
+          : { order: Number(t.attrGet('start') ?? 1), delim: t.markup || '.', tight };
+      return [S.node(t.type === 'bullet_list_open' ? 'bullet_list' : 'ordered_list', attrs, items), j + 1];
+    }
+    case 'table_open': {
+      // pipe tables only: plain rows of cells with inline content
+      const rows: PMNode[] = [];
+      let cells: PMNode[] = [];
+      let j = i + 1;
+      for (; tokens[j] && tokens[j].type !== 'table_close'; j++) {
+        const k = tokens[j];
+        if (k.type === 'tr_open') cells = [];
+        else if (k.type === 'tr_close') rows.push(S.node('table_row', null, cells));
+        else if (k.type === 'th_open' || k.type === 'td_open') {
+          const inline = tokens[j + 1];
+          if (inline?.type !== 'inline') throw new Unsupported('table cell');
+          const align = /text-align:\s*(left|center|right)/.exec(k.attrGet('style') ?? '')?.[1] ?? null;
+          if (k.attrGet('colspan') || k.attrGet('rowspan')) throw new Unsupported('merged cells');
+          cells.push(S.node(k.type === 'th_open' ? 'table_header' : 'table_cell', { align }, inlines(inline.children ?? [], ctx)));
+          j += 2; // inline, close
+        } else if (!/^(thead|tbody)_(open|close)$/.test(k.type)) throw new Unsupported(k.type);
+      }
+      if (!rows.length) throw new Unsupported('empty table');
+      return [S.node('table', { caption: null }, rows), j + 1];
+    }
+    case 'blockquote_open': {
+      const children: PMNode[] = [];
+      let j = i + 1;
+      while (tokens[j] && tokens[j].type !== 'blockquote_close') {
+        const [n, next] = block(tokens, j, ctx);
+        children.push(n);
+        j = next;
+      }
+      if (!children.length) throw new Unsupported('empty quote');
+      return [S.node('blockquote', null, children), j + 1];
+    }
+    default:
+      throw new Unsupported(t.type);
+  }
+}
+
+function listItem(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
+  const children: PMNode[] = [];
+  let j = i + 1;
+  while (tokens[j] && tokens[j].type !== 'list_item_close') {
+    const [n, next] = block(tokens, j, ctx);
+    children.push(n);
+    j = next;
+  }
+  if (children[0]?.type.name !== 'paragraph') children.unshift(S.node('paragraph'));
+  return [S.node('list_item', null, children), j + 1];
+}
+
+/* ── document ── */
+
+function lineStarts(text: string): number[] {
+  const out = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === '\n') out.push(i + 1);
+  return out;
+}
+
+function groupRange(group: Token[], starts: number[], text: string): [number, number] | null {
+  let first = -1;
+  let last = -1;
+  for (const t of group) {
+    if (!t.map) continue;
+    if (first === -1) first = t.map[0];
+    last = Math.max(last, t.map[1]);
+  }
+  if (first === -1) return null;
+  const from = starts[first] ?? text.length;
+  let to = last < starts.length ? starts[last] : text.length;
+  while (to > from && (text[to - 1] === '\n' || text[to - 1] === '\r')) to--;
+  return [from, to];
+}
+
+export function markdownToDoc(text: string, opts: FromMarkdownOptions = {}): WpDocument {
+  const { tokens, env } = parseForEditing(text, { bibEntries: opts.bibEntries });
+  const starts = lineStarts(text);
+  const ctx: InlineCtx = { env };
+
+  // rendered HTML of each top-level block of the full document, for protected blocks
+  const rendered = new Map<number, string>();
+  if (opts.renderBlocks !== false) {
+    const r = renderDocument(text, { bibEntries: opts.bibEntries });
+    r.blockRanges.forEach((range, k) => {
+      if (range) rendered.set(range[0], r.blockHtml[k]);
+    });
+  }
+
+  const nodes: PMNode[] = [];
+  const sources = new WeakMap<PMNode, string>();
+  let cursor = 0;
+
+  const rawFrom = (from: number, to: number, kind: string) => {
+    const source = text.slice(from, to);
+    // rendered HTML, sanitised lazily by the node view when it is shown (lazy-render.ts)
+    const html = rendered.get(from) ?? '';
+    return S.node('raw_block', { gap: text.slice(cursor, from), source, html, kind });
+  };
+  const add = (n: PMNode, source: string, end: number) => {
+    nodes.push(n);
+    sources.set(n, source);
+    cursor = end;
+  };
+
+  // anything between parsed blocks (front-matter, footnote definitions …) stays as written
+  const addUncovered = (until: number) => {
+    const region = text.slice(cursor, until);
+    const trimmed = region.trim();
+    if (!trimmed) return;
+    const from = cursor + region.indexOf(trimmed);
+    const to = from + trimmed.length;
+    const kind = cursor === 0 && trimmed.startsWith('---') ? 'frontmatter' : /^\[\^[^\]]+\]:/.test(trimmed) ? 'footnotes' : 'source';
+    add(rawFrom(from, to, kind), trimmed, to);
+  };
+
+  for (const group of topLevelGroups(tokens)) {
+    const range = groupRange(group, starts, text);
+    if (!range || range[0] < cursor) continue; // generated (footnote list) or overlapping
+    let [from] = range;
+    const to = range[1];
+    // a table's caption line (`جدول: …`) sits just above its rows: it belongs to the table
+    let caption: string | null = null;
+    const captionText = group[0].type === 'table_open' ? (group[0].meta?.caption as string | undefined) : undefined;
+    if (captionText && group[0].map && group[0].map[0] > 0) {
+      const lineFrom = starts[group[0].map[0] - 1];
+      const line = text.slice(lineFrom, from).replace(/\r?\n$/, '');
+      if (lineFrom >= cursor && line.includes(captionText)) {
+        caption = line;
+        from = lineFrom;
+      }
+    }
+    addUncovered(from);
+    const source = text.slice(from, to);
+    let node: PMNode;
+    try {
+      const [n, next] = block(group, 0, ctx);
+      if (next < group.length) throw new Unsupported('trailing tokens');
+      node = n.type.create({ ...n.attrs, gap: text.slice(cursor, from), ...(n.type.name === 'table' ? { caption } : {}) }, n.content, n.marks);
+    } catch (e) {
+      if (!(e instanceof Unsupported)) throw e;
+      node = rawFrom(from, to, group[0].type.replace(/_open$/, ''));
+    }
+    add(node, source, to);
+  }
+  addUncovered(text.length);
+
+  const tail = text.slice(cursor);
+  if (!nodes.length) nodes.push(S.node('paragraph', { gap: '' }));
+  const doc = S.node('doc', { tail }, nodes);
+  return { doc, sources };
+}
+
+/** The attribute block written after a paragraph or heading, or ''. */
+export function blockAttributeSuffix(style: string | null, extra: { classes?: string[]; style?: string } | null): string {
+  const classes = [...(style ? [style] : []), ...(extra?.classes ?? [])];
+  const block = formatAttributeBlock({ classes, style: extra?.style });
+  return block ? ` ${block}` : '';
+}

@@ -1,0 +1,229 @@
+/**
+ * Word-processor document → Markdown (Phase 8.2, Editor mode).
+ *
+ * A top-level block the user did not touch is still the same ProseMirror node
+ * and is written back from `sources`, byte for byte. Only edited blocks are
+ * serialised, in the app's Markdown dialect: one line per paragraph, named
+ * styles as `{.name}` / `[text]{.name}`, suggestions as CriticMarkup.
+ */
+import type { Node as PMNode, Mark } from 'prosemirror-model';
+import { blockAttributeSuffix } from './from-markdown';
+
+/* ── text escaping ── */
+
+/** Characters that would start Markdown (or the app's extensions) if typed as text. */
+function escapeText(s: string): string {
+  return s
+    .replace(/[\\`*_[\]$<]/g, (c) => `\\${c}`)
+    .replace(/\{(?=[.#+\-~%])/g, '\\{')
+    .replace(/~~/g, '\\~\\~')
+    .replace(/\^\[/g, '\\^[');
+}
+
+/** A paragraph must not start like a heading, list, quote or rule. */
+function escapeLineStart(s: string): string {
+  return s
+    .replace(/^(\s*)([#>+])/, '$1\\$2')
+    .replace(/^(\s*)-(\s|$)/, '$1\\-$2')
+    .replace(/^(\s*)(\d+)([.)])(\s)/, '$1$2\\$3$4');
+}
+
+/* ── inline ── */
+
+const ORDER = ['link', 'char_style', 'ins', 'del', 'strong', 'em', 'strike'];
+
+function open(m: Mark): string {
+  switch (m.type.name) {
+    case 'strong':
+      return '**';
+    case 'em':
+      return '*';
+    case 'strike':
+      return '~~';
+    case 'link':
+    case 'char_style':
+      return '[';
+    case 'ins':
+      return '{++';
+    case 'del':
+      return '{--';
+  }
+  return '';
+}
+
+function close(m: Mark): string {
+  switch (m.type.name) {
+    case 'strong':
+      return '**';
+    case 'em':
+      return '*';
+    case 'strike':
+      return '~~';
+    case 'link': {
+      const title = m.attrs.title ? ` "${String(m.attrs.title).replace(/"/g, '\\"')}"` : '';
+      return `](${m.attrs.href}${title})`;
+    }
+    case 'char_style':
+      return `]${blockAttributeSuffix(m.attrs.name, m.attrs.extra).trimStart()}`;
+    case 'ins':
+      return '++}';
+    case 'del':
+      return '--}';
+  }
+  return '';
+}
+
+function sortMarks(marks: readonly Mark[]): Mark[] {
+  return marks.filter((m) => m.type.name !== 'code').sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name));
+}
+
+function codeSpan(text: string): string {
+  const longest = Math.max(0, ...Array.from(text.matchAll(/`+/g), (m) => m[0].length));
+  const fence = '`'.repeat(longest + 1);
+  const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
+/** Inline content of a textblock. `newline` is what follows a hard break (indent inside lists). */
+export function inlineMarkdown(node: PMNode, newline = '\n'): string {
+  let out = '';
+  let active: Mark[] = [];
+
+  // Markdown emphasis cannot end with a space: whitespace before closing delimiters goes after them
+  const closeTo = (keep: number) => {
+    if (active.length <= keep) return;
+    const trail = /\s*$/.exec(out)![0];
+    out = out.slice(0, out.length - trail.length);
+    while (active.length > keep) out += close(active.pop()!);
+    out += trail;
+  };
+
+  node.forEach((child) => {
+    const marks = sortMarks(child.marks);
+    // keep the longest common prefix of open marks, close the rest
+    let common = 0;
+    while (common < active.length && common < marks.length && active[common].eq(marks[common])) common++;
+
+    let text = '';
+    if (child.isText) {
+      const isCode = child.marks.some((m) => m.type.name === 'code');
+      text = isCode ? codeSpan(child.text!) : escapeText(child.text!);
+    } else if (child.type.name === 'raw_inline') {
+      text = child.attrs.source;
+    } else if (child.type.name === 'hard_break') {
+      text = `\\${newline}`;
+    }
+
+    // Markdown emphasis cannot start/end with a space: move edge spaces outside
+    const lead = child.isText && marks.length > common ? /^\s*/.exec(text)![0] : '';
+    closeTo(common);
+    if (lead) {
+      out += lead;
+      text = text.slice(lead.length);
+    }
+    for (let k = common; k < marks.length; k++) {
+      out += open(marks[k]);
+      active.push(marks[k]);
+    }
+    out += text;
+  });
+  closeTo(0);
+  return out;
+}
+
+/* ── blocks ── */
+
+function textblock(node: PMNode, newline = '\n'): string {
+  const inner = inlineMarkdown(node, newline);
+  const suffix = blockAttributeSuffix(node.attrs.style, node.attrs.extra);
+  if (node.type.name === 'heading') return `${'#'.repeat(node.attrs.level)} ${inner}${suffix}`;
+  return `${escapeLineStart(inner)}${suffix}`;
+}
+
+function indentLines(s: string, prefix: string, first = prefix): string {
+  return s
+    .split('\n')
+    .map((l, i) => (i === 0 ? first + l : l ? prefix + l : l))
+    .join('\n');
+}
+
+function list(node: PMNode): string {
+  const items: string[] = [];
+  node.forEach((item, _o, i) => {
+    const marker = node.type.name === 'ordered_list' ? `${node.attrs.order + i}${node.attrs.delim} ` : `${node.attrs.marker} `;
+    const pad = ' '.repeat(marker.length);
+    const parts: string[] = [];
+    item.forEach((child, _o2, k) => {
+      const md = child.type.name === 'paragraph' ? textblock(child, `\n${pad}`) : blockMarkdown(child);
+      parts.push(k === 0 ? md : `${node.attrs.tight ? '' : '\n'}${md}`);
+    });
+    items.push(indentLines(parts.join('\n'), pad, marker));
+  });
+  return items.join(node.attrs.tight ? '\n' : '\n\n');
+}
+
+const DELIMITER: Record<string, string> = { left: ':---', center: ':---:', right: '---:' };
+
+/** A pipe table: its caption line, the header row, the delimiter row (alignments), the body rows. */
+function table(node: PMNode): string {
+  const rows: string[][] = [];
+  const aligns: (string | null)[] = [];
+  node.forEach((row, _o, r) => {
+    const cells: string[] = [];
+    row.forEach((cell) => {
+      // one line per cell; unescaped pipes would end the cell
+      cells.push(inlineMarkdown(cell, ' ').replace(/(?<!\\)\|/g, '\\|').trim());
+      if (r === 0) aligns.push(cell.attrs.align ?? null);
+    });
+    rows.push(cells);
+  });
+  const width = Math.max(1, ...rows.map((r) => r.length));
+  const line = (cells: string[]) => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ')} |`;
+  const delimiter = `|${Array.from({ length: width }, (_, i) => DELIMITER[aligns[i] ?? ''] ?? '---').join('|')}|`;
+  const out = [line(rows[0] ?? []), delimiter, ...rows.slice(1).map(line)];
+  return (node.attrs.caption ? `${node.attrs.caption}\n` : '') + out.join('\n');
+}
+
+/** Markdown of one block (no gap). */
+export function blockMarkdown(node: PMNode): string {
+  switch (node.type.name) {
+    case 'paragraph':
+    case 'heading':
+      return textblock(node);
+    case 'blockquote': {
+      const inner: string[] = [];
+      node.forEach((child, _o, i) => inner.push((i === 0 ? '' : '\n\n') + blockMarkdown(child)));
+      return inner
+        .join('')
+        .split('\n')
+        .map((l) => (l ? `> ${l}` : '>'))
+        .join('\n');
+    }
+    case 'bullet_list':
+    case 'ordered_list':
+      return list(node);
+    case 'raw_block':
+      return node.attrs.source;
+    case 'table':
+      return table(node);
+  }
+  return '';
+}
+
+/** The gap to write before top-level block `i`: as stored, but never gluing two blocks together. */
+function gapBefore(node: PMNode, i: number): string {
+  const gap: string = node.attrs.gap ?? '';
+  if (i === 0) return gap;
+  if (!gap.includes('\n')) return '\n\n';
+  // a list or quote right after text needs a blank line to start
+  return gap;
+}
+
+/** The whole note. Untouched blocks come from `sources` verbatim. */
+export function docToMarkdown(doc: PMNode, sources?: WeakMap<PMNode, string>): string {
+  let out = '';
+  doc.forEach((node, _o, i) => {
+    out += gapBefore(node, i) + (sources?.get(node) ?? blockMarkdown(node));
+  });
+  return out + (doc.attrs.tail ?? '');
+}

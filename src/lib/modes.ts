@@ -54,11 +54,8 @@ export function setMode(mode: AppMode): void {
   });
 }
 
-/**
- * Source position of the block the user last clicked in the rendered
- * document (Editor mode): the target of "apply paragraph style".
- */
-export const previewFocus = writable<number | null>(null);
+/** Bumped after every preview render. */
+export const previewRendered = writable(0);
 
 /** Ctrl+Alt+1/2/3 → mode (null for other keys). */
 export function modeForShortcut(e: KeyboardEvent): AppMode | null {

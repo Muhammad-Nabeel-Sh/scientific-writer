@@ -184,8 +184,23 @@ function directFormatting(style: string | undefined, body: string): string {
     if (prop === 'color' && /^#[0-9a-fA-F]{6}$/.test(raw)) out = `\\textcolor[HTML]{${raw.slice(1).toUpperCase()}}{${out}}`;
     else if (prop === 'font-weight' && /^(bold|[6-9]00)$/.test(raw)) out = `\\textbf{${out}}`;
     else if (prop === 'font-style' && raw === 'italic') out = `\\textit{${out}}`;
+    // relsize: sizes relative to the surrounding text, like the em values
+    else if (prop === 'font-size' && /^\d*\.?\d+em$/.test(raw)) out = `{\\relscale{${parseFloat(raw)}}${out}}`;
+    else if (prop === 'font-family') {
+      const font = raw.replace(/["']/g, '').split(',')[0].trim();
+      if (/^[A-Za-z0-9 ._-]+$/.test(font)) out = `{\\fontspec{${font}}${out}}`;
+    }
   }
   return out;
+}
+
+/** Paragraph alignment from direct formatting (Editor mode). In RTL text "start" is the right edge. */
+function blockAlignment(style: string | undefined, body: string): string {
+  const align = /(?:^|;)\s*text-align:\s*(center|end|start|left|right)/.exec(style ?? '')?.[1];
+  if (align === 'center') return `\\begin{center}\n${body}\n\\end{center}`;
+  if (align === 'left' || align === 'end') return `\\begin{flushleft}\n${body}\n\\end{flushleft}`;
+  if (align === 'right' || align === 'start') return `\\begin{flushright}\n${body}\n\\end{flushright}`;
+  return body;
 }
 
 /** Wrap a paragraph body in its named-style environments. */
@@ -308,7 +323,7 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         const env = ctx.wrapRuns ? blockLanguageEnv(text, ctx.rtl) : null;
         const inner = directFormatting(block.inlineStyle, renderInline(block.children, env ? { ...ctx, wrapRuns: false } : ctx));
         const body = env ? `\\begin{${env}}\n${inner}\n\\end{${env}}` : inner;
-        out += `${styledBlock(block.styles, body, ctx)}\n\n`;
+        out += `${styledBlock(block.styles, blockAlignment(block.inlineStyle, body), ctx)}\n\n`;
         break;
       }
       case 'thematicBreak':
@@ -497,7 +512,8 @@ export class LatexExporter implements Exporter {
       title: model.meta.title,
       author: model.meta.author,
       date: model.meta.date,
-      packages: [...symbols.packages, ...styleSetup.packages],
+      // relsize for direct font sizes ([text]{style="font-size: 1.2em"})
+      packages: [...symbols.packages, ...styleSetup.packages, ...(JSON.stringify(model.blocks).includes('font-size') ? ['relsize'] : [])],
       definitions: symbols.definitions,
       page,
       styleDefinitions: styleSetup.definitions,

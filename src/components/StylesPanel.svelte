@@ -1,16 +1,17 @@
 <script lang="ts">
   /**
-   * Editor mode's styles panel (Phase 8, F1 + F3): click a paragraph or
-   * heading in the rendered document, then pick a paragraph style. The edit
-   * goes through $editorApi, so it is one undoable change in the note.
+   * Editor mode — styles tab (Phase 8.2, ED1 + ED3). Named styles only: put
+   * the caret in a paragraph (or select text) and pick a style; edit or create
+   * styles with the style editor. The note keeps only a short `{.name}` marker
+   * — never CSS — and the look lives in the project's layout.json.
    */
   import { t } from "$lib/i18n";
-  import { editorApi, noteContent, previewRef } from "$lib/stores";
-  import { previewFocus } from "$lib/modes";
-  import { projectLayout } from "$lib/layout-workspace";
-  import { resolveLayout, styleToCssDeclarations, type TextStyle } from "$lib/layout";
+  import { noteContent } from "$lib/stores";
+  import { projectLayout, saveProjectLayout } from "$lib/layout-workspace";
+  import { resolveLayout, styleToCssDeclarations, mergeStyles, type TextStyle } from "$lib/layout";
   import { parseFrontMatter } from "$lib/frontmatter";
-  import { setParagraphStyle, paragraphStyleOf } from "$lib/md/styles";
+  import { wordProcessor, wpInfo } from "$lib/wysiwyg/store";
+  import StyleEditor from "./StyleEditor.svelte";
 
   $: layoutKey = (() => {
     const v = parseFrontMatter($noteContent).meta.layout;
@@ -20,80 +21,87 @@
   $: paragraphStyles = styles.filter((s) => s.kind === "paragraph");
   $: characterStyles = styles.filter((s) => s.kind === "character");
 
-  /** The clicked block, if it is a paragraph or heading (the only blocks styles apply to). */
-  function focusedBlock(pos: number | null, _text: string): { from: number; to: number; current: string | null } | null {
-    if (pos === null || !$previewRef) return null;
-    for (const el of $previewRef.querySelectorAll<HTMLElement>("[data-src-from]")) {
-      const from = Number(el.dataset.srcFrom);
-      const to = Number(el.dataset.srcTo);
-      if (pos < from || pos > to) continue;
-      const first = el.firstElementChild?.tagName ?? "";
-      if (!/^(P|H[1-6])$/.test(first)) return null;
-      return { from, to, current: paragraphStyleOf($noteContent.slice(from, to)) };
+  let problem = "";
+
+  /* ── style editor (ED3) ── */
+  let editingStyle: TextStyle | null = null;
+  let editingIsNew = false;
+
+  async function saveStyle(s: TextStyle) {
+    const next = mergeStyles($projectLayout.styles, [s]);
+    try {
+      await saveProjectLayout({ ...$projectLayout, styles: next });
+      problem = "";
+    } catch (e) {
+      problem = e instanceof Error ? e.message : String(e);
     }
-    return null;
+    editingStyle = null;
+    editingIsNew = false;
   }
 
-  $: block = focusedBlock($previewFocus, $noteContent);
-
-  function apply(name: string | null) {
-    if (!block || !$editorApi) return;
-    const source = $noteContent.slice(block.from, block.to);
-    const next = setParagraphStyle(source, name);
-    if (next !== source) $editorApi.replaceRange(block.from, block.to, next);
-  }
-
-  const swatch = (s: TextStyle) => styleToCssDeclarations({ ...s, spaceBefore: undefined, spaceAfter: undefined, frame: undefined, ruleAbove: undefined });
+  const swatch = (s: TextStyle) =>
+    styleToCssDeclarations({ ...s, spaceBefore: undefined, spaceAfter: undefined, frame: undefined, ruleAbove: undefined, indentStart: undefined, indentEnd: undefined, firstLineIndent: undefined });
 </script>
 
-<aside class="side-panel" aria-label={t("stylesPanel.title")}>
-  <h3>{t("stylesPanel.title")}</h3>
-  <p class="hint">{block ? "" : t("stylesPanel.applyHint")}</p>
+<p class="hint">{t("stylesPanel.applyHint")}</p>
 
-  <h4>{t("stylesPanel.paragraph")}</h4>
-  <div class="list">
-    {#each paragraphStyles as s (s.name)}
+<h4>{t("stylesPanel.paragraph")}</h4>
+<div class="list">
+  {#each paragraphStyles as s (s.name)}
+    <div class="style-row">
       <button
         class="style"
-        class:current={block?.current === s.name}
-        disabled={!block}
-        title={block ? s.name : t("stylesPanel.noBlock")}
-        on:click={() => apply(s.name)}
+        class:current={$wpInfo?.paragraphStyle === s.name}
+        title={s.name}
+        on:mousedown|preventDefault={() => $wordProcessor?.setParagraphStyle(s.name)}
       >
         <span class="sample" style={swatch(s)}>{s.labelAr ?? s.name}</span>
       </button>
-    {/each}
-    <button class="style remove" disabled={!block?.current} on:click={() => apply(null)}>
-      {t("stylesPanel.remove")}
-    </button>
-  </div>
+      <button class="edit" title={t("styleEditor.edit")} on:click={() => { editingStyle = s; editingIsNew = false; }}>✎</button>
+    </div>
+    {#if editingStyle?.name === s.name && !editingIsNew}
+      <StyleEditor style={s} on:save={(e) => saveStyle(e.detail)} on:cancel={() => (editingStyle = null)} />
+    {/if}
+  {/each}
+  <button class="style remove" disabled={!$wpInfo?.paragraphStyle} on:mousedown|preventDefault={() => $wordProcessor?.setParagraphStyle(null)}>{t("stylesPanel.remove")}</button>
+</div>
 
-  <h4>{t("stylesPanel.character")}</h4>
-  <div class="list">
-    {#each characterStyles as s (s.name)}
-      <div class="style static">
+<h4>{t("stylesPanel.character")}</h4>
+<div class="list">
+  {#each characterStyles as s (s.name)}
+    <div class="style-row">
+      <button
+        class="style"
+        class:current={$wpInfo?.charStyle === s.name}
+        disabled={!$wpInfo?.hasSelection}
+        title={$wpInfo?.hasSelection ? s.name : t("stylesPanel.noBlock")}
+        on:mousedown|preventDefault={() => $wordProcessor?.toggleCharStyle(s.name)}
+      >
         <span class="sample" style={swatch(s)}>{s.labelAr ?? s.name}</span>
-        <code dir="ltr">{t("stylesPanel.characterSyntax", { name: s.name })}</code>
-      </div>
-    {/each}
-  </div>
-</aside>
+      </button>
+      <button class="edit" title={t("styleEditor.edit")} on:click={() => { editingStyle = s; editingIsNew = false; }}>✎</button>
+    </div>
+    {#if editingStyle?.name === s.name && !editingIsNew}
+      <StyleEditor style={s} on:save={(e) => saveStyle(e.detail)} on:cancel={() => (editingStyle = null)} />
+    {/if}
+  {/each}
+</div>
+
+{#if editingIsNew && editingStyle}
+  <StyleEditor style={editingStyle} isNew on:save={(e) => saveStyle(e.detail)} on:cancel={() => { editingStyle = null; editingIsNew = false; }} />
+{:else}
+  <button class="link" on:click={() => { editingStyle = { name: "نمط-جديد", kind: "paragraph", labelAr: "نمط جديد" }; editingIsNew = true; }}>+ {t("styleEditor.newStyle")}</button>
+{/if}
+
+{#if problem}<p class="problem">{problem}</p>{/if}
 
 <style>
-  .side-panel {
-    width: 230px;
-    flex-shrink: 0;
-    overflow-y: auto;
-    padding: 0.8rem;
-    background: var(--bg-panel);
-    border-inline-start: 1px solid var(--border);
-    color: var(--fg);
-  }
-  h3 { font-size: 1rem; margin-bottom: 0.3rem; }
   h4 { font-size: 0.8rem; color: var(--fg-muted); margin: 0.9rem 0 0.4rem; font-weight: 600; }
-  .hint { font-size: 0.75rem; color: var(--fg-muted); min-height: 1em; }
+  .hint { font-size: 0.75rem; color: var(--fg-muted); }
   .list { display: flex; flex-direction: column; gap: 4px; }
+  .style-row { display: flex; gap: 4px; }
   .style {
+    flex: 1;
     text-align: start;
     padding: 6px 10px;
     border: 1px solid var(--border);
@@ -106,7 +114,26 @@
   .style:disabled { cursor: default; opacity: 0.55; }
   .style.current { outline: 2px solid var(--accent); }
   .style.remove { background: transparent; color: var(--fg-muted); text-align: center; }
-  .style.static { cursor: default; display: flex; flex-direction: column; gap: 2px; }
+  .edit {
+    width: 28px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg-muted);
+    cursor: pointer;
+  }
   .sample { display: block; font-size: 0.95rem; line-height: 1.4; margin: 0 !important; padding: 0 !important; border: 0 !important; text-indent: 0 !important; }
-  code { font-size: 0.7rem; color: #555; unicode-bidi: isolate; }
+  .link {
+    display: block;
+    margin-top: 6px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+    text-align: start;
+  }
+  .problem { font-size: 0.75rem; color: #e37400; margin-top: 6px; }
 </style>
