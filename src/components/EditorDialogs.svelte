@@ -2,13 +2,17 @@
   /**
    * Dialog host for the editor (X2): one `activeDialog` store instead of a
    * boolean per dialog. Dialogs keep their props (insertAtCursor, appendText);
-   * those now go through $editorApi.
+   * those go through $editorApi, or the word processor in Editor mode.
+   * Mounted in App.svelte so dialogs show in every mode.
    */
   import { tick } from "svelte";
   import { editorApi, activeDialog, hierarchy, noteContent, spellingErrors } from "$lib/stores";
   import { dialogA11y } from "$lib/dialog-a11y";
   import { insertEnvironmentBlock } from "$lib/editor/commands";
   import { tableToMarkdown } from "$lib/table-utils";
+  import { appMode } from "$lib/modes";
+  import { wordProcessor } from "$lib/wysiwyg/store";
+  import { wordProcessorApi } from "$lib/wysiwyg/editor-api";
   import QuranDialog from "./QuranDialog.svelte";
   import HadithDialog from "./HadithDialog.svelte";
   import CitationDialog from "./CitationDialog.svelte";
@@ -26,15 +30,18 @@
   $: dialog = $activeDialog;
   $: id = dialog?.id ?? null;
 
+  // In Editor mode, dialogs insert at the word processor's caret (UE2)
+  $: api = $appMode === "editor" && $wordProcessor ? wordProcessorApi($wordProcessor, $editorApi) : $editorApi;
+
   function close() {
     activeDialog.set(null);
-    $editorApi?.focus();
+    api?.focus();
   }
 
-  const insertAtCursor = (text: string) => $editorApi?.insertAtCursor(text);
-  const appendText = (text: string) => $editorApi?.appendText(text);
+  const insertAtCursor = (text: string) => api?.insertAtCursor(text);
+  const appendText = (text: string) => api?.appendText(text);
   const insertBlock = (type: string) => {
-    if ($editorApi) insertEnvironmentBlock($editorApi, type);
+    if (api) insertEnvironmentBlock(api, type);
   };
 
   // TypographySettings closes itself through bind:show.
@@ -69,7 +76,7 @@
   function insertWikiLink(name: string) {
     wikiLinkSearch = "";
     activeDialog.set(null);
-    $editorApi?.insertAtCursor(`[[${name}]]`);
+    api?.insertAtCursor(`[[${name}]]`);
   }
 
   /* ── new table dialog ── */
@@ -91,7 +98,7 @@
     ).join("\n");
     const captionLine = isArabic ? "جدول: " : "Table: ";
     activeDialog.set(null);
-    $editorApi?.insertAtCursor("\n" + captionLine + "\n" + header + "\n" + divider + "\n" + rows + "\n");
+    api?.insertAtCursor("\n" + captionLine + "\n" + header + "\n" + divider + "\n" + rows + "\n");
   }
 </script>
 
@@ -121,10 +128,10 @@
   <CodeDialog on:close={close} {insertAtCursor} />
 {:else if id === "spellcheck"}
   <SpellCheckDialog
-    text={$editorApi?.getValue() ?? $noteContent}
+    text={api?.getValue() ?? $noteContent}
     on:close={close}
     on:checked={(e) => spellingErrors.set(e.detail)}
-    on:replace={(e) => $editorApi?.replaceAll(e.detail.word, e.detail.replacement)}
+    on:replace={(e) => api?.replaceAll(e.detail.word, e.detail.replacement)}
   />
 {:else if dialog?.id === "table-editor"}
   <TableEditor
@@ -134,7 +141,7 @@
     on:save={(e) => {
       const { table, start, end } = e.detail;
       activeDialog.set(null);
-      $editorApi?.replaceRange(start, end, tableToMarkdown(table));
+      api?.replaceRange(start, end, tableToMarkdown(table));
     }}
     on:cancel={close}
   />

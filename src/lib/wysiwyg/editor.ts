@@ -38,6 +38,13 @@ import { findFootnote, replaceFootnote, footnoteLabel } from './footnotes';
 import { mathSource, MATH_TYPED } from './math-source';
 import { wpSchema as S } from './schema';
 import { markdownToDoc } from './from-markdown';
+import { Slice, Fragment } from 'prosemirror-model';
+import { moveBlock, duplicateBlock, deleteBlock, turnInto, blockKind, blockAt, type BlockKind } from './blocks';
+import { blockHandlePlugin } from './block-handle';
+import { slashMenuPlugin, openSlashMenu, type SlashItem } from './slash-menu';
+import { bubblePlugin } from './bubble';
+import { openMenu, type PopupItem } from './popup-list';
+import { t } from '$lib/i18n';
 import { renderDocument, type DigitStyle } from '$lib/markdown';
 import { usesArabicNumbers } from '$lib/md/parser';
 
@@ -77,6 +84,14 @@ export interface WpOptions {
   isSuggesting(): boolean;
   /** The document changed (comments re-anchor). */
   onDocChange?(): void;
+  /** Open one of the app's insert dialogs (Quran, hadith, citation …) from the slash menu. */
+  onOpenDialog?(id: 'quran' | 'hadith' | 'citation' | 'equation' | 'environment' | 'wikilink' | 'code' | 'date' | 'tafqit' | 'diacritic' | 'dictionary'): void;
+  /** Open the custom math symbol editor (slash menu). */
+  onNewSymbol?(): void;
+  /** The layout's character styles, for the selection toolbar. */
+  characterStyles?(): { name: string; label: string }[];
+  /** "Comment" in the selection toolbar. */
+  onComment?(): void;
 }
 
 /* ── node views for protected items ── */
@@ -289,6 +304,8 @@ export class WordProcessor {
             mathInputRule,
           ],
         }),
+        // before the keymaps: while open, the slash menu owns the arrows, Enter, Tab and Esc
+        slashMenuPlugin(() => this.slashItems()),
         suggestionPlugin(() => opts.isSuggesting()),
         // tables: Tab / Shift+Tab move between cells; Enter does nothing (a cell is one line in Markdown)
         tableEditing(),
@@ -308,6 +325,10 @@ export class WordProcessor {
           'Mod-b': toggleMark(S.marks.strong),
           'Mod-i': toggleMark(S.marks.em),
           'Mod-Space': (state, dispatch) => this.clearFormattingCmd(state, dispatch),
+          // blocks (UE1)
+          'Mod-Shift-ArrowUp': moveBlock(-1),
+          'Mod-Shift-ArrowDown': moveBlock(1),
+          'Mod-d': duplicateBlock(),
           'Mod-m': () => {
             this.insertMath();
             return true;
@@ -342,6 +363,19 @@ export class WordProcessor {
         gapCursor(),
         dropCursor(),
         commentPlugin,
+        blockHandlePlugin({
+          openMenu: (index, anchor) => this.openBlockMenu(index, anchor),
+          addBelow: (index) => this.addBelow(index),
+        }),
+        bubblePlugin({
+          toggleMark: (name) => this.toggleMark(name),
+          characterStyles: () => opts.characterStyles?.() ?? [],
+          toggleCharStyle: (name) => this.toggleCharStyle(name),
+          setLink: (href) => this.setLink(href),
+          toFormula: () => this.selectionToFormula(),
+          clearFormatting: () => this.clearFormatting(),
+          comment: opts.onComment ? () => opts.onComment!() : undefined,
+        }),
       ],
     });
   }
@@ -470,6 +504,17 @@ export class WordProcessor {
     return ok;
   }
 
+  /** Run a ProseMirror command on the document (editor-api.ts, side panels). */
+  command(cmd: Command): boolean {
+    return this.run(cmd);
+  }
+
+  /** Source position of the caret's block (dialogs that ask for the selection). */
+  selectionSource(): number {
+    this.computeMarkdown();
+    return this.sourceOfPos(this.view.state.selection.from);
+  }
+
   undo() {
     this.run(undo);
   }
@@ -538,6 +583,195 @@ export class WordProcessor {
 
   clearFormatting() {
     this.run((s, d) => this.clearFormattingCmd(s, d));
+  }
+
+  /* ── blocks (UE1) ── */
+
+  /** Put the caret at the start of block `index` (so block commands act on it). */
+  private selectBlock(index: number): boolean {
+    const b = blockAt(this.view.state.doc, index);
+    if (!b) return false;
+    const sel = b.node.isTextblock || !b.node.isAtom ? TextSelection.near(this.view.state.doc.resolve(b.pos + 1)) : NodeSelection.create(this.view.state.doc, b.pos);
+    this.view.dispatch(this.view.state.tr.setSelection(sel));
+    return true;
+  }
+
+  /** The block handle's menu: turn into…, duplicate, move, delete. */
+  openBlockMenu(index: number, anchor: DOMRect) {
+    if (!this.selectBlock(index)) return;
+    const state = this.view.state;
+    const textual = state.selection.$from.parent.isTextblock && !state.selection.$from.parent.type.spec.tableRole;
+    const kind = textual ? blockKind(state) : null;
+    const kinds: [BlockKind, string, string][] = [
+      ['paragraph', t('wp.body'), '¶'],
+      ['h1', t('wp.heading', { level: 1 }), 'H1'],
+      ['h2', t('wp.heading', { level: 2 }), 'H2'],
+      ['h3', t('wp.heading', { level: 3 }), 'H3'],
+      ['bullet', t('wp.bullets'), '•'],
+      ['ordered', t('wp.numbers'), '١.'],
+      ['quote', t('blockMenu.quote'), '❝'],
+    ];
+    const items: PopupItem[] = [
+      ...kinds.map(([k, label, icon]) => ({
+        id: k,
+        label,
+        icon,
+        group: t('blockMenu.turnInto'),
+        checked: textual ? kind === k : undefined,
+        disabled: !textual,
+        run: () => this.run(turnInto(k)),
+      })),
+      { id: 'duplicate', label: t('blockMenu.duplicate'), icon: '⧉', hint: 'Ctrl+D', group: t('blockMenu.block'), run: () => this.run(duplicateBlock(index)) },
+      { id: 'up', label: t('blockMenu.moveUp'), icon: '↑', hint: 'Ctrl+Shift+↑', group: t('blockMenu.block'), disabled: index === 0, run: () => this.run(moveBlock(-1, index)) },
+      {
+        id: 'down',
+        label: t('blockMenu.moveDown'),
+        icon: '↓',
+        hint: 'Ctrl+Shift+↓',
+        group: t('blockMenu.block'),
+        disabled: index >= state.doc.childCount - 1,
+        run: () => this.run(moveBlock(1, index)),
+      },
+      { id: 'delete', label: t('blockMenu.delete'), icon: '🗑', group: t('blockMenu.block'), run: () => this.run(deleteBlock(index)) },
+    ];
+    openMenu(items, anchor, () => this.view.focus());
+  }
+
+  /** “+” on a block: an empty paragraph below it, with the slash menu open. */
+  addBelow(index: number) {
+    const b = blockAt(this.view.state.doc, index);
+    if (!b) return;
+    const after = b.pos + b.node.nodeSize;
+    const tr = this.view.state.tr.insert(after, S.nodes.paragraph.create({ gap: '\n\n' }));
+    tr.setSelection(TextSelection.create(tr.doc, after + 1));
+    this.view.dispatch(tr.scrollIntoView());
+    this.view.focus();
+    openSlashMenu(this.view);
+  }
+
+  /* ── slash menu (UE2) ── */
+
+  /** Everything “/” can insert. Dialog items open the app's dialogs, which insert here (editor-api.ts). */
+  slashItems(): SlashItem[] {
+    const block = (k: BlockKind) => () => this.run(turnInto(k));
+    const dialog = (id: Parameters<NonNullable<WpOptions['onOpenDialog']>>[0]) => () => this.opts.onOpenDialog?.(id);
+    const basic = t('slash.basic');
+    const math = t('slash.math');
+    const sources = t('slash.sources');
+    const refs = t('slash.references');
+    const tools = t('slash.tools');
+    const items: SlashItem[] = [
+      { id: 'text', label: t('wp.body'), icon: '¶', group: basic, keywords: 'text paragraph نص فقرة', run: block('paragraph') },
+      { id: 'h1', label: t('wp.heading', { level: 1 }), icon: 'H1', group: basic, keywords: 'heading title h1 عنوان رئيسي', run: block('h1') },
+      { id: 'h2', label: t('wp.heading', { level: 2 }), icon: 'H2', group: basic, keywords: 'heading h2 عنوان فرعي', run: block('h2') },
+      { id: 'h3', label: t('wp.heading', { level: 3 }), icon: 'H3', group: basic, keywords: 'heading h3 عنوان', run: block('h3') },
+      { id: 'bullet', label: t('wp.bullets'), icon: '•', group: basic, keywords: 'bullet list ul قائمة نقاط', run: block('bullet') },
+      { id: 'ordered', label: t('wp.numbers'), icon: '١.', group: basic, keywords: 'numbered ordered list ol قائمة ترقيم', run: block('ordered') },
+      { id: 'quote', label: t('blockMenu.quote'), icon: '❝', group: basic, keywords: 'quote blockquote اقتباس نقل', run: block('quote') },
+      { id: 'table', label: t('slash.table'), icon: '▦', group: basic, keywords: 'table grid جدول', run: () => this.insertTable() },
+      { id: 'math', label: t('slash.inlineMath'), icon: '∑', hint: 'Ctrl+M', group: math, keywords: 'math formula equation inline latex tex معادلة صيغة رياضيات', run: () => this.insertMath() },
+      { id: 'equation', label: t('slash.equation'), icon: '∫', group: math, keywords: 'equation display numbered latex معادلة مرقمة مستقلة', run: dialog('equation') },
+      { id: 'environment', label: t('slash.environment'), icon: '▢', group: math, keywords: 'theorem definition lemma proof example نظرية تعريف مبرهنة برهان مثال', run: dialog('environment') },
+      { id: 'quran', label: t('slash.quran'), icon: '﴿﴾', group: sources, keywords: 'quran ayah verse surah قرآن آية سورة', run: dialog('quran') },
+      { id: 'hadith', label: t('slash.hadith'), icon: '❞', group: sources, keywords: 'hadith sunnah bukhari muslim حديث سنة', run: dialog('hadith') },
+      { id: 'citation', label: t('slash.citation'), icon: '@', group: refs, keywords: 'cite citation reference bibliography مرجع استشهاد توثيق', run: dialog('citation') },
+      { id: 'wikilink', label: t('slash.wikilink'), icon: '🔗', group: refs, keywords: 'link note page wiki رابط ملاحظة صفحة', run: dialog('wikilink') },
+      { id: 'code', label: t('slash.code'), icon: '</>', group: tools, keywords: 'code program شيفرة برمجة', run: dialog('code') },
+      { id: 'date', label: t('slash.date'), icon: '📅', group: tools, keywords: 'date hijri gregorian تاريخ هجري ميلادي', run: dialog('date') },
+      { id: 'tafqit', label: t('slash.tafqit'), icon: '١٢٣', group: tools, keywords: 'number words tafqit تفقيط رقم كتابة', run: dialog('tafqit') },
+      { id: 'diacritic', label: t('slash.diacritic'), icon: 'ـَ', group: tools, keywords: 'diacritics tashkeel harakat تشكيل حركات', run: dialog('diacritic') },
+      { id: 'dictionary', label: t('slash.dictionary'), icon: '📖', group: tools, keywords: 'dictionary lexicon meaning قاموس معجم لسان معنى', run: dialog('dictionary') },
+      {
+        id: 'poetry',
+        label: t('slash.poetry'),
+        icon: '❦',
+        group: sources,
+        keywords: 'poetry verse poem shi3r شعر بيت قصيدة',
+        run: () => this.insertMarkdown('\n```poetry\n|| \n|| \n```\n'),
+      },
+    ];
+    if (this.opts.onNewSymbol) {
+      const open = this.opts.onNewSymbol;
+      items.push({ id: 'symbol', label: t('slash.symbol'), icon: 'ℵ', group: math, keywords: 'symbol custom macro command رمز مخصص أمر', run: () => open() });
+    }
+    // dialogs need the app; without it (tests) those items are left out
+    const needsApp = ['equation', 'environment', 'quran', 'hadith', 'citation', 'wikilink', 'code', 'date', 'tafqit', 'diacritic', 'dictionary'];
+    const all = this.opts.onOpenDialog ? items : items.filter((i) => !needsApp.includes(i.id));
+    // keep the groups together (the order of first appearance)
+    const order = [...new Set(all.map((i) => i.group))];
+    return all.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
+  }
+
+  /**
+   * Insert Markdown from a dialog at the caret: a one-line snippet goes into
+   * the text (a citation, a formula, a date); anything else becomes blocks
+   * after the caret's block (an empty paragraph is replaced).
+   */
+  insertMarkdown(md: string) {
+    const trimmed = md.replace(/^\s*\n|\n\s*$/g, '');
+    if (!trimmed.trim()) return;
+    const { doc, sources } = markdownToDoc(trimmed + '\n', { bibEntries: this.opts.bibEntries, renderBlocks: false });
+    const state = this.view.state;
+    const oneLine = !trimmed.includes('\n') && !md.startsWith('\n') && doc.childCount === 1 && doc.child(0).type === S.nodes.paragraph;
+    let tr: Transaction;
+    if (oneLine && state.selection.$from.parent.isTextblock) {
+      // Markdown drops a paragraph's edge spaces; a snippet keeps them (" [@key]")
+      const lead = /^[ \t]*/.exec(trimmed)![0];
+      const trail = /[ \t]*$/.exec(trimmed)![0];
+      let content = doc.child(0).content;
+      if (lead) content = Fragment.from(S.text(lead)).append(content);
+      if (trail && trail !== trimmed) content = content.append(Fragment.from(S.text(trail)));
+      tr = state.tr.replaceSelection(new Slice(content, 0, 0));
+    } else {
+      const $from = state.selection.$from;
+      const here = $from.depth > 0 ? $from.node(1) : null;
+      const replaceEmpty = !!here && here.type === S.nodes.paragraph && here.content.size === 0;
+      // the blocks are written back exactly as the dialog wrote them (their parsed source is kept)
+      const blocks: PMNode[] = [];
+      doc.forEach((n, _o, i) => {
+        const gap = i > 0 ? n.attrs.gap : replaceEmpty ? here!.attrs.gap : '\n\n';
+        const node = i === 0 ? n.type.create({ ...n.attrs, gap }, n.content, n.marks) : n;
+        const src = sources.get(n);
+        if (src !== undefined) this.sources.set(node, src);
+        blocks.push(node);
+      });
+      if (replaceEmpty) {
+        const pos = $from.before(1);
+        tr = state.tr.replaceWith(pos, pos + here!.nodeSize, blocks);
+      } else {
+        const after = $from.depth > 0 ? $from.after(1) : state.selection.to;
+        tr = state.tr.insert(after, blocks);
+      }
+    }
+    this.view.dispatch(tr.scrollIntoView());
+    this.view.focus();
+    // protected blocks (equations, theorem boxes …) get their rendering
+    this.renderBlocksLater(this.computeMarkdown());
+  }
+
+  /* ── selection toolbar (UE3) ── */
+
+  setLink(href: string) {
+    this.run((state, dispatch) => {
+      const { from, to, empty } = state.selection;
+      if (empty) return false;
+      const tr = state.tr.removeMark(from, to, S.marks.link);
+      if (href) tr.addMark(from, to, S.marks.link.create({ href }));
+      dispatch?.(tr);
+      return true;
+    });
+  }
+
+  /** The selected text becomes an inline formula (its TeX is the text). */
+  selectionToFormula() {
+    const { from, to, empty } = this.view.state.selection;
+    if (empty) return;
+    const tex = this.view.state.doc.textBetween(from, to, ' ', ' ').replace(/^\$+|\$+$/g, '').trim();
+    if (!tex) return;
+    const tr = this.view.state.tr.replaceWith(from, to, mathAtom(tex, false));
+    tr.setSelection(NodeSelection.create(tr.doc, from));
+    this.view.dispatch(tr);
+    this.view.focus();
   }
 
   /* ── tables (SP1 / UE5) ── */

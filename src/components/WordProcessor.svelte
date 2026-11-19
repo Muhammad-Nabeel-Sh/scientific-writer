@@ -8,7 +8,7 @@
   import { onMount, onDestroy, tick } from "svelte";
   import { get } from "svelte/store";
   import { t } from "$lib/i18n";
-  import { editorApi, noteContent, activeNoteId, bibEntries, fontSettings, ligatureSettings, digitStyle } from "$lib/stores";
+  import { editorApi, noteContent, activeNoteId, bibEntries, fontSettings, ligatureSettings, digitStyle, activeDialog, symbolEditorRequest } from "$lib/stores";
   import { documentFontStyle } from "$lib/preview-style";
   import { setMode } from "$lib/modes";
   import { projectLayout } from "$lib/layout-workspace";
@@ -56,6 +56,10 @@
     wp = new WordProcessor(host, text, {
       bibEntries: get(bibEntries),
       digitStyle: () => get(digitStyle),
+      onOpenDialog: (id) => activeDialog.set({ id }),
+      onNewSymbol: () => symbolEditorRequest.set({}),
+      characterStyles: () => characterStyles.map((s) => ({ name: s.name, label: s.labelAr ?? s.name })),
+      onComment: () => startComment(),
       onMarkdown: write,
       onInfo: (i) => {
         info = i;
@@ -157,24 +161,10 @@
     <span class="sep"></span>
     <button class:on={info?.strong} title={t("wp.bold")} on:mousedown|preventDefault={() => wp?.toggleMark("strong")}><b>ع</b></button>
     <button class:on={info?.em} title={t("wp.italic")} on:mousedown|preventDefault={() => wp?.toggleMark("em")}><i>م</i></button>
-    <button class:on={info?.strike} title={t("wp.strike")} on:mousedown|preventDefault={() => wp?.toggleMark("strike")}><s>ش</s></button>
-    <select
-      title={t("wp.charStyle")}
-      value={info?.charStyle ?? ""}
-      disabled={!info?.hasSelection}
-      on:change={(e) => {
-        const v = e.currentTarget.value;
-        if (v) wp?.toggleCharStyle(v);
-        else if (info?.charStyle) wp?.toggleCharStyle(info.charStyle);
-      }}
-    >
-      <option value="">{t("wp.charStyle")}</option>
-      {#each characterStyles as s}<option value={s.name}>{s.labelAr ?? s.name}</option>{/each}
-    </select>
+    <!-- strike, character styles, link, clear and comment are in the toolbar over a selection (UE3) -->
     <span class="sep"></span>
     <button class:on={info?.list === "bullet"} title={t("wp.bullets")} on:mousedown|preventDefault={() => wp?.toggleList("bullet")}>•</button>
     <button class:on={info?.list === "ordered"} title={t("wp.numbers")} on:mousedown|preventDefault={() => wp?.toggleList("ordered")}>١.</button>
-    <button title={t("wp.clear")} disabled={!info?.hasSelection} on:mousedown|preventDefault={() => wp?.clearFormatting()}>⌫</button>
     <span class="sep"></span>
     <button title={t("wp.insertMath")} on:mousedown|preventDefault={() => wp?.insertMath()}>∑</button>
     <button title={t("wp.insertTable")} on:mousedown|preventDefault={() => wp?.insertTable()}>▦</button>
@@ -189,10 +179,8 @@
         <button title={t("wp.deleteTable")} on:mousedown|preventDefault={() => wp?.tableCommand("deleteTable")}>✕▦</button>
       </span>
     {/if}
-    <span class="sep"></span>
-    {#if commentDraft === null}
-      <button title={t("wp.comment")} disabled={!info?.hasSelection} on:mousedown|preventDefault={startComment}>💬</button>
-    {:else}
+    {#if commentDraft !== null}
+      <span class="sep"></span>
       <!-- svelte-ignore a11y_autofocus -->
       <input
         class="comment-input"
@@ -266,6 +254,7 @@
   }
   .wp-scroller { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 16px 80px; }
   .wp-page {
+    position: relative; /* the block handle is placed inside it */
     max-width: 820px;
     margin: 0 auto;
     background: #fff;

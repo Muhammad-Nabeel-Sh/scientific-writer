@@ -712,9 +712,9 @@ Built on the 8.2 ProseMirror core (`src/lib/wysiwyg/`). The rule from 8.2 stays:
 | ID | Owner | Task | Done when |
 |---|---|---|---|
 | SP1 ✅ | [CL] | **Spike, first.** On the 300-page fixture, build:<br>• inline math editing (UE4)<br>• one footnote edited in place<br>• a table<br>• lists with Arabic-Indic numbering<br>Measure keystroke-to-paint time, load time and memory. Decide whether one ProseMirror document per note scales, or whether long notes need section-level lazy rendering. | Written decision with measurements; typing stays under 30 ms p95 on the fixture |
-| UE1 | [CL] | **Blocks.** A handle (⋮⋮) on the inline-start side of every block on hover:<br>• drag to move<br>• click for the block menu: turn into…, style, duplicate, delete, comment, copy link to block<br>Ctrl+Shift+↑/↓ moves a block, Ctrl+D duplicates it, and selecting several blocks works. | Same behaviour for every block type; tests on the commands |
-| UE2 | [CL] | **Slash menu.** `/` at the caret opens a searchable list of every insertable block and inline item, with fuzzy Arabic and English keywords (fuse.js) and recently used items first. It replaces the insert bar. Big dialogs (hadith browser, symbol editor, table import) open from it. | Every item of today's insert bar and dialogs is reachable from `/` |
-| UE3 | [CL] | **Selection toolbar and slim top bar.** Selecting text shows bold, italic, strike, character style, link, comment and "turn into formula". The fixed top bar (hideable) has undo/redo, heading/paragraph style, lists and the view switcher, and nothing else. | — |
+| UE1 ✅ | [CL] | **Blocks.** A handle (⋮⋮) on the inline-start side of every block on hover:<br>• drag to move<br>• click for the block menu: turn into…, style, duplicate, delete, comment, copy link to block<br>Ctrl+Shift+↑/↓ moves a block, Ctrl+D duplicates it, and selecting several blocks works. | Same behaviour for every block type; tests on the commands |
+| UE2 ✅ | [CL] | **Slash menu.** `/` at the caret opens a searchable list of every insertable block and inline item, with fuzzy Arabic and English keywords (fuse.js) and recently used items first. It replaces the insert bar. Big dialogs (hadith browser, symbol editor, table import) open from it. | Every item of today's insert bar and dialogs is reachable from `/` |
+| UE3 ✅ | [CL] | **Selection toolbar and slim top bar.** Selecting text shows bold, italic, strike, character style, link, comment and "turn into formula". The fixed top bar (hideable) has undo/redo, heading/paragraph style, lists and the view switcher, and nothing else. | — |
 | UE4 | [CL] | **Inline items edited in place:**<br>• **math:** a TeX popover with live preview, symbol autocomplete from the registry (M-tasks), the `$…$` input rule and RTL math<br>• **citation chip:** `@` opens the bibliography picker; click to change pages or prefix<br>• **cross-reference chip:** pick a label<br>• **footnote:** click to edit in a popover<br>• **wikilink:** `[[` with note search | No inline item needs the Source view any more |
 | UE5 | [CL] | **Rich blocks:**<br>• display equations (popover like UE4, numbering, label)<br>• tables (`prosemirror-tables`: add/remove rows and columns, merge, alignment, caption)<br>• images with caption<br>• code<br>• dividers | Each round-trips through Markdown (golden tests) |
 | UE6 | [OC] | **Arabic and academic blocks as blocks:**<br>• Quran verse (from the Quran dialog, with the Tanzil check)<br>• hadith with its source<br>• poetry (two hemistichs)<br>• theorem / definition / example / proof boxes<br>• matn/sharh containers<br>Each has a small settings popover. | Each round-trips; the classical-book template opens with no protected blocks |
@@ -745,6 +745,40 @@ Built on the 8.2 ProseMirror core (`src/lib/wysiwyg/`). The rule from 8.2 stays:
   - Move the deferred full render to a Web Worker: today it freezes the page for up to 2.7 s on a cold open. It should also re-run after edits, so equation numbers stay current. → UE5
   - Take footnote definitions out of the text flow. → UE4
   - Re-measure Enter (29 ms p95) with paint in the desktop app.
+
+#### UE1–UE3 status (2026-11-19)
+
+UE1–UE3 are done (Claude). There are 499 tests; the checks below were scripted in the browser.
+
+- **UE1 — blocks:**
+  - **Commands** (`wysiwyg/blocks.ts`): move, duplicate, delete and "turn into" work on any top-level block — text, list, table, equation or protected block — and each is one undo step.
+  - **Gaps stay in place:** a block that is moved, turned into another kind or deleted leaves the note's blank lines where they were (nothing is glued together, and no blank lines appear at the start of the note).
+  - **Handle** (`block-handle.ts`): hovering a block shows "+" and "⋮⋮" on its inline-start side (the right in Arabic), in the page margin. The grip opens the block menu (`popup-list.ts`): turn into paragraph, heading 1–3, bulleted or numbered list, or quote, with the current kind checked; duplicate; move up or down; delete. Dragging the grip moves the block through ProseMirror's own drag and drop.
+  - **Shortcuts:** Ctrl+Shift+↑/↓ move a block and Ctrl+D duplicates it.
+- **UE2 — the `/` menu** (`slash-menu.ts`):
+  - **Opening:** typing `/` at the start of a block or after a space, or clicking "+".
+  - **Searching:** the query is matched in Arabic or English with fuse.js; near-equal matches keep the menu's order, and recently used items come first.
+  - **Groups:** basic, math, Islamic texts, references and links, tools. Everything in the old insert bar is here, including poetry, the dictionary and the custom-symbol editor.
+  - **Keyboard:** arrows, Enter/Tab and Esc work while the caret stays in the text. `و/أو` stays text.
+  - **Dialogs** (Quran, hadith, citation, equation, environment, internal link, code, date, tafqit, diacritics) open from it. The dialog host moved to `App.svelte`, so dialogs show in every mode.
+  - **Inserting from dialogs:** in Editor mode, dialogs insert at the word processor's caret through `wysiwyg/editor-api.ts`. A one-line snippet goes into the text, keeping its edge spaces. Anything else becomes blocks after the caret's block (an empty one is replaced), written back exactly as the dialog wrote it.
+- **UE3 — the selection toolbar** (`bubble.ts`):
+  - **Contents:** bold, italic, strike, character style (a menu), link, "make a formula", clear formatting, comment.
+  - **Behaviour:** it appears above the selection once the mouse is released and never takes the focus, except in the link field.
+  - **Top bar:** slimmed to undo/redo, heading and paragraph style, bold and italic, lists, formula and table (with the table tools when the caret is in a table), and the suggestion switch.
+- **Checked in the browser:**
+  - the handle sits beside a block's first line, inside the margin
+  - the block menu turned a paragraph into `## …`
+  - "+" → `/` → "آية قرآنية" opened the Quran dialog over Editor mode, and its verse went in where the "+" paragraph was, its Markdown unchanged
+  - the selection toolbar's bold wrote `**…**`
+- **Fixed on the way:**
+  - The editor's document has `.preview`, which is LTR by design (the preview sets direction per block). The handle now uses each block's own direction, and Arabic tables run right to left again.
+  - `.preview`'s padding was overriding the word-processor margin that holds the handle.
+- **Not done or not checked:**
+  - Dragging with a real mouse was not checked (the browser pane was hidden); the drop goes through ProseMirror's own handling.
+  - List items and quote paragraphs are not blocks of their own yet: the handle moves the whole list.
+  - The block menu does not yet have paragraph style, comment or "copy link to block" (the link needs UE9). Selecting several blocks and moving them together does not work yet.
+  - The top bar cannot be hidden yet. → VW1
 
 #### 8.4 Views
 

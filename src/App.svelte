@@ -31,6 +31,7 @@
   import ModeSwitcher from "./components/ModeSwitcher.svelte";
   import EditorSidePanel from "./components/EditorSidePanel.svelte";
   import WordProcessor from "./components/WordProcessor.svelte";
+  import EditorDialogs from "./components/EditorDialogs.svelte";
   import LayoutPanel from "./components/LayoutPanel.svelte";
   import { appMode } from "$lib/modes";
   import { focusWriting, isFocusShortcut } from "$lib/writer";
@@ -404,6 +405,8 @@
     </div>
   </div>
 </div>
+
+<EditorDialogs />
 
 {#if showSplash}
   <SplashScreen on:close={() => (showSplash = false)} />

@@ -103,6 +103,12 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   UI. Suggestions are `ins`/`del` marks written as CriticMarkup (`md/critic.ts`);
   exports keep the pre-suggestion text. Comments live in `{note}.review.json`,
   anchored in the word processor's plain text; the glossary in `glossary.json`.
+  Blocks (UE1–UE3): block commands live in `wysiwyg/blocks.ts`, and each
+  is one undo step that keeps the note's gaps in place. Anything that can be
+  inserted goes into the `/` menu (`slashItems()` in `editor.ts`). In
+  Editor mode, dialogs insert through `wysiwyg/editor-api.ts`, so new
+  dialogs need no Editor-mode code of their own. The dialog host is mounted
+  in `App.svelte`, not in a mode's panel.
 - **Writer mode** folds `{.name}` / `[text]{.name}` markers into labels
   (`styleMarkersInLine` + the `styleMarkers` plugin in `cm.ts`); raw on the caret's line.
 - **Source map:** preview wrappers carry `data-src-from/to`; use

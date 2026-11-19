@@ -83,10 +83,101 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 .app-layout.focus-writing .workspace .panel.right,
 .app-layout.focus-writing .workspace .handle.writer-only { display: none; }
 
+/* UE1: block handle — “+” and the grip, in the page margin beside the hovered block */
+.wp-handle { position: absolute; z-index: 5; display: flex; gap: 1px; user-select: none; }
+.wp-handle[hidden] { display: none; }
+.wp-handle button {
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #9a9a9a;
+  font: 600 15px/24px system-ui, sans-serif;
+  cursor: pointer;
+}
+.wp-handle button:hover { background: #ececea; color: #444; }
+.wp-handle .wp-handle-grip { cursor: grab; letter-spacing: -3px; font-size: 13px; }
+.wp-handle .wp-handle-grip:active { cursor: grabbing; }
+.wp-doc .ProseMirror-selectednode { outline: 2px solid rgba(21, 101, 192, 0.5); outline-offset: 2px; border-radius: 2px; }
+
+/* UE1/UE2: menus (block menu, slash menu) */
+.wp-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 230px;
+  max-width: 320px;
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  color: var(--fg);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  font-size: 0.85rem;
+}
+.wp-menu[hidden] { display: none; }
+.wp-menu-group { padding: 6px 8px 3px; font-size: 0.7rem; color: var(--fg-muted); }
+.wp-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.wp-menu-item.active { background: var(--accent); color: #fff; }
+.wp-menu-item:disabled { opacity: 0.4; cursor: default; }
+.wp-menu-icon { min-width: 24px; text-align: center; font-size: 0.8rem; opacity: 0.85; }
+.wp-menu-label { flex: 1; }
+.wp-menu-hint { font-size: 0.7rem; opacity: 0.65; direction: ltr; }
+.wp-menu-empty { padding: 8px; color: var(--fg-muted); font-size: 0.8rem; }
+
+/* UE3: the toolbar over a selection */
+.wp-bubble {
+  position: fixed;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px;
+  border-radius: 7px;
+  background: #2b2b2b;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.wp-bubble[hidden] { display: none; }
+.wp-bubble-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #eee;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.wp-bubble-btn:hover { background: #444; }
+.wp-bubble-btn.on { background: var(--accent); color: #fff; }
+.wp-bubble-btn[hidden] { display: none; }
+.wp-bubble-link { width: 220px; height: 26px; margin-inline-start: 4px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 5px; background: #1e1e1e; color: #eee; font: inherit; }
+.wp-bubble-link[hidden] { display: none; }
+
 /* SP1: lists numbered like the preview (Arabic-Indic when the note is Arabic) */
 .wp-doc.wp-num-ai ol { list-style-type: arabic-indic; }
 /* SP1: tables */
 .wp-doc table.wp-table { border-collapse: collapse; margin: 0 0 0.9em; min-width: 40%; }
+/* an Arabic table runs right to left (`.preview table` forces LTR for the preview's own tables) */
+.wp-doc table.wp-table:dir(rtl) { direction: rtl; }
 .wp-doc table.wp-table caption { caption-side: top; padding-bottom: 4px; font-size: 0.9em; color: #555; text-align: start; }
 .wp-doc table.wp-table td, .wp-doc table.wp-table th { border: 1px solid #c8c8c8; padding: 4px 10px; min-width: 3em; vertical-align: top; }
 .wp-doc table.wp-table th { background: #f3f3f1; font-weight: 600; }
@@ -132,10 +223,11 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 
 /* Editor (8.2): the word processor (WordProcessor.svelte) replaces the preview */
 .workspace.mode-editor .panel.right { display: none; }
-.wp-doc {
+/* `.preview.wp-doc`: wins over `.preview`'s own padding (later in this file); the side margin holds the block handle */
+.preview.wp-doc {
   position: relative;
   outline: none;
-  padding: 56px 64px 72px;
+  padding: 56px 72px 72px;
   min-height: 60vh;
   line-height: 1.9;
   white-space: pre-wrap;

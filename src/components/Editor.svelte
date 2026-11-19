@@ -1,14 +1,13 @@
 <script lang="ts">
   /**
-   * The note editor (X2): toolbar, CodeMirror core, insert bar and the dialog
-   * host. Each part talks to the editor through $editorApi and opens dialogs
+   * The note editor (X2): toolbar, CodeMirror core and insert bar (the dialog
+   * host is in App.svelte, so dialogs work in every mode). Each part talks to the editor through $editorApi and opens dialogs
    * through the activeDialog store. Focus writing (WR1) hides the toolbars;
    * the status bar (WR2) stays.
    */
   import EditorToolbar from "./EditorToolbar.svelte";
   import CodeEditor from "./CodeEditor.svelte";
   import EditorInsertBar from "./EditorInsertBar.svelte";
-  import EditorDialogs from "./EditorDialogs.svelte";
   import WriterStatusBar from "./WriterStatusBar.svelte";
   import { focusWriting } from "$lib/writer";
   import { appMode } from "$lib/modes";
@@ -18,7 +17,6 @@
 
 <div class="editor-wrapper" class:focus={focusOn}>
   {#if !focusOn}<EditorToolbar />{/if}
-  <EditorDialogs />
   <CodeEditor />
   <WriterStatusBar />
   {#if !focusOn}<EditorInsertBar />{/if}
