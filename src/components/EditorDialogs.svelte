@@ -10,7 +10,7 @@
   import { dialogA11y } from "$lib/dialog-a11y";
   import { insertEnvironmentBlock } from "$lib/editor/commands";
   import { tableToMarkdown } from "$lib/table-utils";
-  import { appMode } from "$lib/modes";
+  import { appMode, usesWordProcessor } from "$lib/modes";
   import { wordProcessor } from "$lib/wysiwyg/store";
   import { wordProcessorApi } from "$lib/wysiwyg/editor-api";
   import QuranDialog from "./QuranDialog.svelte";
@@ -31,7 +31,7 @@
   $: id = dialog?.id ?? null;
 
   // In Editor mode, dialogs insert at the word processor's caret (UE2)
-  $: api = $appMode === "editor" && $wordProcessor ? wordProcessorApi($wordProcessor, $editorApi) : $editorApi;
+  $: api = usesWordProcessor($appMode) && $wordProcessor ? wordProcessorApi($wordProcessor, $editorApi) : $editorApi;
 
   function close() {
     activeDialog.set(null);

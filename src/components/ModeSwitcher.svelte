@@ -1,21 +1,24 @@
 <script lang="ts">
   /**
-   * Writer / Editor / Publisher switch (Phase 8, F1). Switching keeps the
-   * place in the document: the caret's position becomes the preview's
-   * scroll position and back, through the source map (F2). Editor mode is
-   * the word processor: its pending changes are written first, and it maps
-   * its own positions to the Markdown.
+   * The view switcher (VW1): Write / Review / Publish, and Source for the
+   * Markdown. The note, its selection and its undo history are kept; the
+   * place in the document is carried across through source positions.
+   * Review turns suggestion mode on and opens the review panel; leaving it
+   * turns suggestion mode off again.
    */
   import { tick } from "svelte";
   import { get } from "svelte/store";
   import { t } from "$lib/i18n";
-  import { appMode, setMode, modeForShortcut, MODES, type AppMode } from "$lib/modes";
-  import { editorApi, noteContent, previewRef } from "$lib/stores";
-  import { scrollPreviewTo, topVisibleSource } from "$lib/source-map";
-  import { wordProcessor } from "$lib/wysiwyg/store";
+  import { appMode, setMode, modeForShortcut, usesWordProcessor, type AppMode } from "$lib/modes";
+  import { editorApi, previewRef } from "$lib/stores";
+  import { topVisibleSource } from "$lib/source-map";
+  import { wordProcessor, inspectorTab } from "$lib/wysiwyg/store";
+  import { pagedReveal } from "$lib/publish/store";
+  import { suggestMode } from "$lib/review/review-workspace";
 
-  const LABELS = { writer: "modes.writer", editor: "modes.editor", publisher: "modes.publisher" } as const;
-  const HINTS = { writer: "modes.writerHint", editor: "modes.editorHint", publisher: "modes.publisherHint" } as const;
+  const VIEWS: AppMode[] = ["write", "review", "publish"];
+  const LABELS = { write: "modes.write", review: "modes.review", publish: "modes.publish", source: "modes.source" } as const;
+  const HINTS = { write: "modes.writeHint", review: "modes.reviewHint", publish: "modes.publishHint", source: "modes.sourceHint" } as const;
 
   async function switchTo(mode: AppMode) {
     const from = get(appMode);
@@ -23,23 +26,35 @@
     const preview = get(previewRef);
     const api = get(editorApi);
     const wp = get(wordProcessor);
-    // Where the user is now, as a source position.
+    // where the user is now, as a source position
     let pos: number | null = null;
-    if (from === "writer") pos = api?.getSelection().from ?? null;
-    else if (from === "editor" && wp) {
+    if (from === "source") pos = api?.getSelection().from ?? null;
+    else if (usesWordProcessor(from) && wp) {
       wp.flush(); // the note must hold what is on screen before anything else reads it
-      const scroller = document.querySelector<HTMLElement>(".wp-scroller");
-      pos = scroller ? wp.topSource(scroller) : null;
+      pos = wp.selectionSource();
     } else if (preview?.parentElement) pos = topVisibleSource(preview, preview.parentElement);
+
+    if (mode === "review") {
+      suggestMode.set(true);
+      inspectorTab.set("review");
+    } else if (from === "review") {
+      suggestMode.set(false);
+      if (get(inspectorTab) === "review") inspectorTab.set(null);
+    }
 
     setMode(mode);
     await tick();
-    // The panels have been re-laid out; wait one frame for sizes to settle.
+    // the panels have been laid out again; wait one frame for sizes to settle
     await new Promise((r) => requestAnimationFrame(() => r(null)));
     if (pos === null) return;
-    if (mode === "writer") api?.scrollToPos(pos);
-    else if (mode === "editor") get(wordProcessor)?.revealSource(pos);
-    else if (preview) scrollPreviewTo(preview, pos, get(noteContent));
+    if (mode === "source") api?.scrollToPos(pos);
+    else if (usesWordProcessor(mode)) {
+      if (!usesWordProcessor(from)) get(wordProcessor)?.revealSource(pos);
+    } else {
+      // Publish: the paged view goes to the page holding this place once it has paginated.
+      // Never scrollIntoView the galley it measures: it is hidden, and that scrolled the window.
+      pagedReveal.set(pos);
+    }
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -53,20 +68,13 @@
 <svelte:window on:keydown={onKeydown} />
 
 <div class="mode-switcher" role="radiogroup" aria-label={t("modes.label")}>
-  {#each MODES as mode}
-    <button
-      class="mode"
-      class:active={$appMode === mode}
-      role="radio"
-      aria-checked={$appMode === mode}
-      title={t(HINTS[mode])}
-      on:click={() => switchTo(mode)}
-    >
+  {#each VIEWS as mode}
+    <button class="mode" class:active={$appMode === mode} role="radio" aria-checked={$appMode === mode} title={t(HINTS[mode])} on:click={() => switchTo(mode)}>
       <span class="icon" aria-hidden="true">
-        {#if mode === "writer"}
+        {#if mode === "write"}
           <svg viewBox="0 0 24 24"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" /></svg>
-        {:else if mode === "editor"}
-          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7" /><path d="M17 15l2 2 4-4" /></svg>
+        {:else if mode === "review"}
+          <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" /></svg>
         {:else}
           <svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1" /><path d="M8 7h8M8 11h8M8 15h5" /></svg>
         {/if}
@@ -74,6 +82,9 @@
       {t(LABELS[mode])}
     </button>
   {/each}
+  <button class="mode source" class:active={$appMode === "source"} role="radio" aria-checked={$appMode === "source"} title={t(HINTS.source)} on:click={() => switchTo("source")}>
+    <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6" /></svg></span>
+  </button>
 </div>
 
 <style>
@@ -100,6 +111,7 @@
     cursor: pointer;
     transition: background 0.15s, color 0.15s;
   }
+  .mode.source { padding: 3px 7px; margin-inline-start: 4px; border-inline-start: 1px solid var(--border); border-radius: 0 6px 6px 0; }
   .mode:hover { color: var(--fg); background: var(--bg-hover); }
   .mode.active { background: var(--accent); color: #fff; }
   .icon svg {

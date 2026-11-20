@@ -26,7 +26,8 @@ const nodes: Record<string, NodeSpec> = {
     group: 'block',
     content: 'inline*',
     attrs: { ...gap, style: { default: null }, extra: { default: null } },
-    parseDOM: [{ tag: 'p' }],
+    // a pasted paragraph keeps a named style it matched by name (paste.ts, UE11)
+    parseDOM: [{ tag: 'p', getAttrs: (d) => ({ style: (d as HTMLElement).getAttribute('data-wp-style') || null }) }],
     toDOM: (n) => ['p', { dir: 'auto', ...(n.attrs.style ? { class: n.attrs.style } : {}) }, 0],
   },
 
@@ -67,8 +68,10 @@ const nodes: Record<string, NodeSpec> = {
   list_item: {
     content: 'paragraph block*',
     defining: true,
+    /** Checklists (UE7): null for an ordinary item, true/false for a task. */
+    attrs: { checked: { default: null } },
     parseDOM: [{ tag: 'li' }],
-    toDOM: () => ['li', { dir: 'auto' }, 0],
+    toDOM: (n) => ['li', { dir: 'auto', ...(n.attrs.checked !== null ? { class: 'wp-task', 'data-checked': String(n.attrs.checked) } : {}) }, 0],
   },
 
   /** A protected block: its Markdown source verbatim, shown rendered. */
@@ -99,6 +102,39 @@ const nodes: Record<string, NodeSpec> = {
     attrs: { source: { default: '' }, kind: { default: 'raw' }, display: { default: '' }, dir: { default: null } },
     toDOM: (n) => ['span', { class: `wp-atom wp-atom-${n.attrs.kind}` }],
   },
+};
+
+/*
+ * UE6: a ::: container (theorem, definition, example, matn, sharh, page …).
+ * The opening line is kept verbatim (`::: نظرية {#pyth} عنوان`, `:::matn .chapter`);
+ * the content is ordinary editable blocks; `label` is the heading shown above it.
+ */
+nodes.container = {
+  group: 'block',
+  content: 'block+',
+  defining: true,
+  attrs: { ...gap, open: { default: ':::' }, kind: { default: '' }, label: { default: '' } },
+  toDOM: (n) => ['div', { class: `wp-container wp-container-${n.attrs.kind}`, 'data-label': n.attrs.label, dir: 'auto' }, 0],
+};
+
+/* UE5: code (``` fences; the `poetry` fence stays a protected block) and dividers (---) */
+nodes.code_block = {
+  group: 'block',
+  content: 'text*',
+  marks: '',
+  code: true,
+  defining: true,
+  attrs: { ...gap, lang: { default: '' }, fence: { default: '```' } },
+  parseDOM: [{ tag: 'pre', preserveWhitespace: 'full' }],
+  toDOM: (n) => ['pre', { class: 'wp-code', dir: 'ltr', ...(n.attrs.lang ? { 'data-lang': n.attrs.lang } : {}) }, ['code', 0]],
+};
+nodes.horizontal_rule = {
+  group: 'block',
+  atom: true,
+  selectable: true,
+  attrs: { ...gap, markup: { default: '---' } },
+  parseDOM: [{ tag: 'hr' }],
+  toDOM: () => ['hr', { class: 'wp-hr' }],
 };
 
 /*
@@ -134,8 +170,20 @@ nodes.table_cell = { ...tableSpecs.table_cell, toDOM: (n) => ['td', { dir: 'auto
 nodes.table_header = { ...tableSpecs.table_header, toDOM: (n) => ['th', { dir: 'auto', ...(n.attrs.align ? { style: `text-align: ${n.attrs.align}` } : {}) }, 0] };
 
 const marks: Record<string, MarkSpec> = {
-  strong: { parseDOM: [{ tag: 'strong' }, { tag: 'b' }], toDOM: () => ['strong', 0] },
-  em: { parseDOM: [{ tag: 'em' }, { tag: 'i' }], toDOM: () => ['em', 0] },
+  // pasted HTML (UE11): Google Docs wraps everything in <b style="font-weight:normal">;
+  // bold and italic also come as font-weight / font-style on spans
+  strong: {
+    parseDOM: [
+      { tag: 'strong' },
+      { tag: 'b', getAttrs: (n) => (n as HTMLElement).style.fontWeight !== 'normal' && null },
+      { style: 'font-weight', getAttrs: (v) => /^(bold(er)?|[6-9]\d\d)$/.test(v as string) && null },
+    ],
+    toDOM: () => ['strong', 0],
+  },
+  em: {
+    parseDOM: [{ tag: 'em' }, { tag: 'i' }, { style: 'font-style=italic' }],
+    toDOM: () => ['em', 0],
+  },
   strike: { parseDOM: [{ tag: 's' }, { tag: 'del:not(.sw-del)' }], toDOM: () => ['s', 0] },
   code: { excludes: '_', parseDOM: [{ tag: 'code' }], toDOM: () => ['code', { dir: 'ltr' }, 0] },
   link: {

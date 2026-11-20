@@ -19,6 +19,8 @@ export interface BubbleHooks {
   /** Turn the selected text into an inline formula. */
   toFormula(): void;
   clearFormatting(): void;
+  /** Western ↔ Arabic-Indic digits in the selection (UE12). */
+  convertDigits(): void;
   comment?(): void;
 }
 
@@ -48,12 +50,13 @@ export function bubblePlugin(hooks: BubbleHooks): Plugin {
       const formula = button('∑', t('wp.toFormula'));
       const comment = button('💬', t('wp.comment'));
       const clear = button('⌫', t('wp.clear'));
+      const digits = button('١٢٣', t('wp.convertDigits'));
       const linkInput = document.createElement('input');
       linkInput.className = 'wp-bubble-link';
       linkInput.dir = 'ltr';
       linkInput.placeholder = 'https://';
       linkInput.hidden = true;
-      bar.append(bold, italic, strike, style, link, formula, clear, ...(hooks.comment ? [comment] : []), linkInput);
+       bar.append(bold, italic, strike, style, link, formula, digits, clear, ...(hooks.comment ? [comment] : []), linkInput);
       document.body.appendChild(bar);
 
       let mouseDown = false;
@@ -69,6 +72,7 @@ export function bubblePlugin(hooks: BubbleHooks): Plugin {
       strike.addEventListener('click', () => hooks.toggleMark('strike'));
       formula.addEventListener('click', () => hooks.toFormula());
       clear.addEventListener('click', () => hooks.clearFormatting());
+      digits.addEventListener('click', () => hooks.convertDigits());
       comment.addEventListener('click', () => hooks.comment?.());
       style.addEventListener('click', () => {
         const items: PopupItem[] = hooks.characterStyles().map((s) => ({

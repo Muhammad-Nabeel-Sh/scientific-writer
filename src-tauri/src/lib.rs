@@ -347,6 +347,72 @@ fn export_pandoc_blocking(
     Ok(bytes)
 }
 
+/// Typst for PDF output (PB6): next to the app, in the bundle's resources, then PATH.
+fn find_typst(app: &tauri::AppHandle) -> String {
+    let names: &[&str] = if cfg!(windows) { &["typst.exe", "typst"] } else { &["typst", "typst.exe"] };
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            dirs.push(dir.to_path_buf());
+        }
+    }
+    if let Ok(res_dir) = app.path().resource_dir() {
+        dirs.push(res_dir);
+    }
+    for dir in dirs {
+        for name in names {
+            let candidate = dir.join(name);
+            if candidate.exists() {
+                return candidate.to_string_lossy().to_string();
+            }
+        }
+    }
+    "typst".to_string()
+}
+
+fn typst_pdf_blocking(typst_bin: String, workspace_path: PathBuf, font_dirs: Vec<PathBuf>, source: String) -> Result<Vec<u8>, String> {
+    use std::process::Command;
+    let in_path = workspace_path.join(".temp_export.typ");
+    let out_path = workspace_path.join(".temp_export.pdf");
+    fs::write(&in_path, &source).map_err(|e| format!("write typ error: {}", e))?;
+    let mut cmd = Command::new(&typst_bin);
+    cmd.current_dir(&workspace_path).arg("compile").arg("--root").arg(&workspace_path);
+    for dir in font_dirs.iter().filter(|d| d.exists()) {
+        cmd.arg("--font-path").arg(dir);
+    }
+    cmd.arg(&in_path).arg(&out_path);
+    let output = match cmd.output() {
+        Ok(o) => o,
+        Err(e) => {
+            let _ = fs::remove_file(&in_path);
+            return Err(format!(
+                "تعذّر العثور على Typst. ثبّت Typst من https://typst.app أو ضع typst.exe بجوار التطبيق، أو اطبع من عرض الصفحات. (خطأ: {})",
+                e
+            ));
+        }
+    };
+    let _ = fs::remove_file(&in_path);
+    if !output.status.success() {
+        let _ = fs::remove_file(&out_path);
+        return Err(format!("فشل Typst: {}", String::from_utf8_lossy(&output.stderr)));
+    }
+    let bytes = fs::read(&out_path).map_err(|e| format!("read pdf error: {}", e));
+    let _ = fs::remove_file(&out_path);
+    bytes
+}
+
+/// The note as PDF through Typst (PB6). `source` is the Typst exporter's output;
+/// fonts come from the workspace's `fonts/` folder and the app's bundled fonts.
+#[tauri::command]
+async fn export_typst_pdf(app: tauri::AppHandle, workspace: String, source: String) -> Result<Vec<u8>, String> {
+    let typst_bin = find_typst(&app);
+    let ws_path = app.state::<WorkspaceRegistry>().resolve(&workspace)?;
+    let font_dirs = vec![ws_path.join("fonts"), resource_path(&app, "fonts", "static/fonts")];
+    tauri::async_runtime::spawn_blocking(move || typst_pdf_blocking(typst_bin, ws_path, font_dirs, source))
+        .await
+        .map_err(|e| format!("typst task error: {}", e))?
+}
+
 #[tauri::command]
 async fn export_pandoc(
     app: tauri::AppHandle,
@@ -978,6 +1044,7 @@ pub fn run() {
             rename_file,
             file_exists,
             export_pandoc,
+            export_typst_pdf,
             copy_file,
             copy_file_to_assets,
             list_assets,

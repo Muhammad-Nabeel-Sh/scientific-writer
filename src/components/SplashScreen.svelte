@@ -13,7 +13,7 @@
    */
   const tech: { label: MessageKey; text: string; href?: string; note?: MessageKey; noteHref?: string }[] = [
     { label: "splash.labels.ui", text: "SvelteKit 2 · TypeScript · Vite 6" },
-    { label: "splash.labels.editor", text: "CodeMirror 6" },
+    { label: "splash.labels.editor", text: "ProseMirror · CodeMirror 6" },
     { label: "splash.labels.desktop", text: "Tauri v2 (Rust) · rusqlite · SQLite FTS5" },
     { label: "splash.labels.rendering", text: "markdown-it · KaTeX · highlight.js · DOMPurify" },
     { label: "splash.labels.mathFont", text: "Katib Math", note: "splash.notes.mathFont" },

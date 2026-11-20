@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { frontMatterLanguage, parseFrontMatter } from '$lib/frontmatter';
+import { frontMatterLanguage, parseFrontMatter, setFrontMatterField } from '$lib/frontmatter';
 
 describe('parseFrontMatter', () => {
   it('returns the body unchanged when there is no front-matter', () => {
@@ -47,5 +47,17 @@ describe('parseFrontMatter', () => {
     expect(frontMatterLanguage({ lang: 'en' })).toBe('en');
     expect(frontMatterLanguage({ lang: 'fr' })).toBeUndefined();
     expect(frontMatterLanguage({})).toBeUndefined();
+  });
+});
+
+describe('setFrontMatterField (VW4 page info)', () => {
+  it('changes a line in place, adds and removes keys, creates the block when needed', () => {
+    const md = '---\ntitle: قديم\n# تعليق\nlang: ar\n---\nنص\n';
+    expect(setFrontMatterField(md, 'title', 'جديد')).toBe('---\ntitle: جديد\n# تعليق\nlang: ar\n---\nنص\n');
+    expect(setFrontMatterField(md, 'author', 'فلان')).toBe('---\ntitle: قديم\n# تعليق\nlang: ar\nauthor: فلان\n---\nنص\n');
+    expect(setFrontMatterField(md, 'lang', '')).toBe('---\ntitle: قديم\n# تعليق\n---\nنص\n');
+    expect(setFrontMatterField('نص\n', 'lang', 'ar')).toBe('---\nlang: ar\n---\nنص\n');
+    expect(setFrontMatterField('نص\n', 'lang', '')).toBe('نص\n');
+    expect(parseFrontMatter(setFrontMatterField(md, 'title', 'عنوان: فرعي')).meta.title).toBe('عنوان: فرعي');
   });
 });

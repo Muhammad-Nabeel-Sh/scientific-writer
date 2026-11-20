@@ -10,13 +10,19 @@ import { sanitizeHtml } from '$lib/sanitize';
 import { t } from '$lib/i18n';
 
 export interface AtomEditorSpec {
-  kind: 'math' | 'footnote';
+  kind: 'math' | 'footnote' | 'citation' | 'block';
   value: string;
+  /** Formulas: a display equation (rendered as a block, with a label field). */
+  display?: boolean;
+  /** Display equations: the label (`{#eq:label}`) for cross-references. */
+  label?: string;
+  /** Non-math kinds: HTML preview of the value (sanitised here), e.g. a formatted citation. */
+  preview?(value: string): string;
   /** Formulas only: right-to-left math. */
   rtl?: boolean;
   /** Where to show the popover (the item's rectangle on screen). */
   anchor: DOMRect;
-  commit(value: string, rtl: boolean): void;
+  commit(value: string, rtl: boolean, label?: string): void;
   cancel(): void;
 }
 
@@ -37,18 +43,27 @@ export function openAtomEditor(spec: AtomEditorSpec): void {
   const input = document.createElement('textarea');
   input.className = 'wp-popover-input';
   input.value = spec.value;
-  input.rows = math ? 1 : 3;
+  const citation = spec.kind === 'citation';
+  // a block's Markdown source (UE5): several lines; Enter is a new line, Ctrl+Enter keeps it
+  const block = spec.kind === 'block';
+  input.rows = block ? Math.min(14, Math.max(4, spec.value.split('\n').length + 1)) : spec.display ? 3 : math || citation ? 1 : 3;
   input.dir = math ? 'ltr' : 'auto';
-  input.spellcheck = !math;
-  input.placeholder = t(math ? 'wp.mathPlaceholder' : 'wp.footnotePlaceholder');
+  input.spellcheck = !math && !citation && !block;
+  input.placeholder = t(math ? 'wp.mathPlaceholder' : citation ? 'wp.citationPlaceholder' : block ? 'wp.blockPlaceholder' : 'wp.footnotePlaceholder');
+  if (block) box.classList.add('wp-popover-wide');
   box.appendChild(input);
 
   let rtl = !!spec.rtl;
+  const labelInput = document.createElement('input');
   const preview = document.createElement('div');
   const list = document.createElement('ul');
   let items: MathCompletion[] = [];
   let active = 0;
 
+  if (spec.preview) {
+    preview.className = 'wp-popover-preview wp-popover-preview-text';
+    box.appendChild(preview);
+  }
   if (math) {
     preview.className = 'wp-popover-preview';
     box.appendChild(preview);
@@ -64,19 +79,43 @@ export function openAtomEditor(spec: AtomEditorSpec): void {
     });
     row.append(cb, document.createTextNode(' ' + t('wp.mathRtl')));
     box.appendChild(row);
+    if (spec.label !== undefined) {
+      const lr = document.createElement('label');
+      lr.className = 'wp-popover-row';
+      labelInput.className = 'wp-popover-label';
+      labelInput.dir = 'ltr';
+      labelInput.value = spec.label;
+      labelInput.placeholder = 'eq:…';
+      labelInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          close(true);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          close(false);
+        }
+        e.stopPropagation();
+      });
+      lr.append(document.createTextNode(t('wp.equationLabel') + ' '), labelInput);
+      box.appendChild(lr);
+    }
     list.className = 'wp-popover-completions';
     list.hidden = true;
     box.appendChild(list);
   }
   const hint = document.createElement('div');
   hint.className = 'wp-popover-hint';
-  hint.textContent = t(math ? 'wp.mathHint' : 'wp.footnoteHint');
+  hint.textContent = t(math ? 'wp.mathHint' : citation ? 'wp.citationHint' : block ? 'wp.blockHint' : 'wp.footnoteHint');
   box.appendChild(hint);
 
   function draw() {
+    if (spec.preview && !math) {
+      preview.innerHTML = sanitizeHtml(spec.preview(input.value.trim()));
+      return;
+    }
     if (!math) return;
     const tex = input.value.trim();
-    preview.innerHTML = tex ? sanitizeHtml(renderMath(tex, { display: false, dir: rtl ? 'rtl' : undefined })) : '';
+    preview.innerHTML = tex ? sanitizeHtml(renderMath(tex, { display: !!spec.display, dir: rtl ? 'rtl' : undefined })) : '';
     // `\prefix` right before the caret → symbol completions
     const before = input.value.slice(0, input.selectionStart ?? input.value.length);
     const m = /\\([\p{L}\p{N}]*)$/u.exec(before);
@@ -127,7 +166,7 @@ export function openAtomEditor(spec: AtomEditorSpec): void {
     current = null;
     document.removeEventListener('mousedown', outside, true);
     box.remove();
-    if (keep) spec.commit(input.value.trim(), rtl);
+    if (keep) spec.commit(block ? input.value.replace(/\s+$/, '') : input.value.trim(), rtl, labelInput.value.trim());
     else spec.cancel();
   }
   const outside = (e: MouseEvent) => {
@@ -150,7 +189,11 @@ export function openAtomEditor(spec: AtomEditorSpec): void {
       accept(items[active]);
       return;
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && (block || spec.display) && !(e.ctrlKey || e.metaKey)) {
+      e.stopPropagation(); // a new line in the source
+      return;
+    }
+    if (e.key === 'Enter' && (!e.shiftKey || citation)) {
       e.preventDefault();
       close(true);
     } else if (e.key === 'Escape') {

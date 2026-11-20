@@ -1,5 +1,8 @@
 /**
- * Intent-driven modes (Phase 8, F1): Writer, Editor, Publisher.
+ * Views over one note (Phase 8, VW1): Write, Review, Publish, and Source.
+ * Write and Review are the word processor (Review adds suggestion mode and
+ * the review panel); Publish is the page view; Source is the Markdown in
+ * CodeMirror with the preview (the old Writer mode).
  *
  * A mode is a surface over the same note, not a different document: the
  * text, undo history and open dialogs are untouched by a switch. The mode is
@@ -9,9 +12,17 @@
 import { derived, get, writable } from 'svelte/store';
 import { activeNoteId } from './stores';
 
-export type AppMode = 'writer' | 'editor' | 'publisher';
+export type AppMode = 'write' | 'review' | 'publish' | 'source';
 
-export const MODES: readonly AppMode[] = ['writer', 'editor', 'publisher'];
+export const MODES: readonly AppMode[] = ['write', 'review', 'publish', 'source'];
+
+/** Views that show the word processor. */
+export function usesWordProcessor(mode: AppMode): boolean {
+  return mode === 'write' || mode === 'review';
+}
+
+/** Modes saved before the views (F1): writer → source, editor → write, publisher → publish. */
+const OLD: Record<string, AppMode> = { writer: 'source', editor: 'write', publisher: 'publish' };
 
 const STORAGE_KEY = 'sw_note_modes';
 
@@ -19,7 +30,10 @@ function load(): Record<string, AppMode> {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
     const out: Record<string, AppMode> = {};
-    for (const [k, v] of Object.entries(raw)) if (MODES.includes(v as AppMode)) out[k] = v as AppMode;
+    for (const [k, v] of Object.entries(raw)) {
+      const m = (OLD[v as string] ?? v) as AppMode;
+      if (MODES.includes(m)) out[k] = m;
+    }
     return out;
   } catch {
     return {};
@@ -29,10 +43,10 @@ function load(): Record<string, AppMode> {
 const modeByNote = writable<Record<string, AppMode>>(typeof localStorage === 'undefined' ? {} : load());
 
 /** Mode used when no note is open, and for notes never switched. */
-const fallback = writable<AppMode>('writer');
+const fallback = writable<AppMode>('write');
 
 export const appMode = derived([modeByNote, activeNoteId, fallback], ([$by, $id, $fallback]) =>
-  $id ? $by[$id] ?? 'writer' : $fallback,
+  $id ? $by[$id] ?? 'write' : $fallback,
 );
 
 /** Switch the active note (or the empty workspace) to `mode`. */
@@ -44,7 +58,7 @@ export function setMode(mode: AppMode): void {
   }
   modeByNote.update((m) => {
     const next = { ...m, [id]: mode };
-    if (mode === 'writer') delete next[id];
+    if (mode === 'write') delete next[id];
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {
@@ -57,9 +71,10 @@ export function setMode(mode: AppMode): void {
 /** Bumped after every preview render. */
 export const previewRendered = writable(0);
 
-/** Ctrl+Alt+1/2/3 → mode (null for other keys). */
+/** Ctrl+Alt+1/2/3 → Write / Review / Publish, Ctrl+Alt+0 → Source (null for other keys). */
 export function modeForShortcut(e: KeyboardEvent): AppMode | null {
   if (!(e.ctrlKey || e.metaKey) || !e.altKey || e.shiftKey) return null;
   const n = e.code.startsWith('Digit') ? Number(e.code.slice(5)) : NaN;
-  return MODES[n - 1] ?? null;
+  if (n === 0) return 'source';
+  return (['write', 'review', 'publish'] as const)[n - 1] ?? null;
 }

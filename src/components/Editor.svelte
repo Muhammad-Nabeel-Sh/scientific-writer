@@ -12,7 +12,7 @@
   import { focusWriting } from "$lib/writer";
   import { appMode } from "$lib/modes";
 
-  $: focusOn = $focusWriting && $appMode === "writer";
+  $: focusOn = $focusWriting && $appMode === "source";
 </script>
 
 <div class="editor-wrapper" class:focus={focusOn}>

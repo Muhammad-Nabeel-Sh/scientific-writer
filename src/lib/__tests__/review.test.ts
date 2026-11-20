@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import { findCriticMarks, acceptMark, rejectMark, acceptAll, rejectAll } from '$lib/review/critic';
-import { createComment, anchorComment, parseReviewFile, serializeReviewFile } from '$lib/review/comments';
+import { createComment, anchorComment, parseReviewFile, serializeReviewFile, addReply } from '$lib/review/comments';
 import { renderDocument } from '$lib/markdown';
 import { parseDocument } from '$lib/publishing/document';
 import { LatexExporter } from '$lib/publishing/latex-exporter';
@@ -68,5 +68,16 @@ describe('review comments (ED4)', () => {
     expect(back[0].detached).toBeUndefined();
     expect(parseReviewFile('{"comments":[{"id":1}]}')).toEqual([]);
     expect(parseReviewFile('oops')).toEqual([]);
+  });
+});
+
+describe('comment threads (VW2)', () => {
+  it('replies are added, saved and read back; bad replies are dropped', () => {
+    const c = addReply(createComment('نص للتعليق', 0, 3, 'ملاحظة', new Date(0)), 'رد', new Date(1000));
+    expect(c.replies).toEqual([{ text: 'رد', created: new Date(1000).toISOString() }]);
+    const back = parseReviewFile(serializeReviewFile([c]));
+    expect(back[0].replies).toEqual(c.replies);
+    const bad = JSON.stringify({ comments: [{ ...c, replies: [{ text: 1 }, { text: 'ok', created: 'x' }] }] });
+    expect(parseReviewFile(bad)[0].replies).toEqual([{ text: 'ok', created: 'x' }]);
   });
 });

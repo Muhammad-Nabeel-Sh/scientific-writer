@@ -38,6 +38,9 @@ class Unsupported extends Error {}
 
 interface InlineCtx {
   env: RenderEnv;
+  /** The note and its line starts (containers keep their opening line verbatim). */
+  text?: string;
+  starts?: number[];
 }
 
 function reconstructMath(t: Token): string {
@@ -155,6 +158,7 @@ function inlines(children: Token[], ctx: InlineCtx): PMNode[] {
         break;
       }
       case 'html_inline':
+        if (t.meta?.swTask) break; // a checklist box: the list item's `checked`
         out.push(atom('html', t.content, t.content, {}, marks));
         break;
       default:
@@ -171,6 +175,57 @@ function paragraphAttrs(open: Token): { style: string | null; extra: ReturnType<
 }
 
 /** Convert tokens[i…] (one block); returns the node and the index after it. */
+/** Index after the token group starting at `j` (a block and everything nested in it). */
+function groupEnd(tokens: Token[], j: number): number {
+  if (tokens[j].nesting !== 1) return j + 1;
+  let depth = 0;
+  for (let k = j; k < tokens.length; k++) {
+    depth += tokens[k].nesting;
+    if (depth === 0) return k + 1;
+  }
+  return tokens.length;
+}
+
+/** A ::: container (UE6): its opening line verbatim, its content as blocks. */
+function container(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
+  const t = tokens[i];
+  const close = t.type.replace(/_open$/, '_close');
+  const kind = t.type.slice('container_'.length, -'_open'.length);
+  let open = `:::${t.info}`;
+  if (ctx.text !== undefined && ctx.starts && t.map) {
+    const a = ctx.starts[t.map[0]];
+    const b = ctx.starts[t.map[0] + 1] ?? ctx.text.length;
+    open = ctx.text.slice(a, b).replace(/\r?\n$/, '');
+  }
+  const children: PMNode[] = [];
+  let j = i + 1;
+  while (tokens[j] && tokens[j].type !== close) {
+    const end = groupEnd(tokens, j);
+    try {
+      const [n, next] = block(tokens, j, ctx);
+      if (next !== end) throw new Unsupported('partial');
+      children.push(n);
+    } catch (e) {
+      if (!(e instanceof Unsupported)) throw e;
+      // a block the editor does not model stays protected, inside the container
+      const range = ctx.text !== undefined && ctx.starts ? groupRange(tokens.slice(j, end), ctx.starts, ctx.text) : null;
+      if (!range) throw e;
+      children.push(S.node('raw_block', { source: ctx.text!.slice(range[0], range[1]), html: '', kind: tokens[j].type.replace(/_open$/, '') }));
+    }
+    j = end;
+  }
+  if (!tokens[j]) throw new Unsupported('unclosed container');
+  if (!children.length) children.push(S.node('paragraph'));
+  const a = t.meta?.academic as { labelText?: string; number?: number; numbered?: boolean; title?: string } | undefined;
+  const label = a
+    ? [a.labelText, a.numbered ? a.number : '', a.title].filter((x) => x !== undefined && x !== '').join(' ')
+    : (t.info.trim().split(/\s+/)[0] ?? kind);
+  return [S.node('container', { open, kind, label }, children), j + 1];
+}
+
+/** Fences the app renders as something other than code (md/parser.ts highlight). */
+const SPECIAL_FENCES = new Set(['poetry', 'math', 'mermaid']);
+
 function block(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
   const t = tokens[i];
   switch (t.type) {
@@ -206,6 +261,15 @@ function block(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
           : { order: Number(t.attrGet('start') ?? 1), delim: t.markup || '.', tight };
       return [S.node(t.type === 'bullet_list_open' ? 'bullet_list' : 'ordered_list', attrs, items), j + 1];
     }
+    case 'fence': {
+      // program code; special fences (poetry …) render as something else and stay protected
+      const lang = t.info.trim();
+      if (!/^[A-Za-z0-9_+#.-]*$/.test(lang) || SPECIAL_FENCES.has(lang.toLowerCase())) throw new Unsupported('special fence');
+      const text = t.content.replace(/\n$/, '');
+      return [S.node('code_block', { lang, fence: t.markup }, text ? [S.text(text)] : []), i + 1];
+    }
+    case 'hr':
+      return [S.node('horizontal_rule', { markup: t.markup }), i + 1];
     case 'table_open': {
       // pipe tables only: plain rows of cells with inline content
       const rows: PMNode[] = [];
@@ -227,6 +291,9 @@ function block(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
       if (!rows.length) throw new Unsupported('empty table');
       return [S.node('table', { caption: null }, rows), j + 1];
     }
+    default:
+      if (/^container_.+_open$/.test(t.type)) return container(tokens, i, ctx);
+      throw new Unsupported(t.type);
     case 'blockquote_open': {
       const children: PMNode[] = [];
       let j = i + 1;
@@ -238,8 +305,6 @@ function block(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
       if (!children.length) throw new Unsupported('empty quote');
       return [S.node('blockquote', null, children), j + 1];
     }
-    default:
-      throw new Unsupported(t.type);
   }
 }
 
@@ -252,7 +317,18 @@ function listItem(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] 
     j = next;
   }
   if (children[0]?.type.name !== 'paragraph') children.unshift(S.node('paragraph'));
-  return [S.node('list_item', null, children), j + 1];
+  // a checklist item (UE7): the parser marks it (md/structure.ts) and has taken "[ ] " off the text
+  let checked: boolean | null = typeof tokens[i].meta?.task === 'boolean' ? tokens[i].meta.task : null;
+  const p = children[0];
+  const first = p.firstChild;
+  const m = first?.isText ? /^\[([ xX])\]\s+/.exec(first.text!) : null;
+  if (first && m) {
+    checked = m[1] !== ' ';
+    const rest = first.text!.slice(m[0].length);
+    const content = rest ? p.content.replaceChild(0, S.text(rest, first.marks)) : p.content.cut(first.nodeSize);
+    children[0] = p.type.create(p.attrs, content, p.marks);
+  }
+  return [S.node('list_item', { checked }, children), j + 1];
 }
 
 /* ── document ── */
@@ -272,6 +348,11 @@ function groupRange(group: Token[], starts: number[], text: string): [number, nu
     last = Math.max(last, t.map[1]);
   }
   if (first === -1) return null;
+  // markdown-it-container's range stops before its closing ::: line (UE6): include it
+  if (/^container_.*_open$/.test(group[0].type) && last < starts.length) {
+    const lineEnd = last + 1 < starts.length ? starts[last + 1] : text.length;
+    if (/^[ \t]*:{3,}[ \t]*\r?\n?$/.test(text.slice(starts[last], lineEnd))) last++;
+  }
   const from = starts[first] ?? text.length;
   let to = last < starts.length ? starts[last] : text.length;
   while (to > from && (text[to - 1] === '\n' || text[to - 1] === '\r')) to--;
@@ -281,7 +362,7 @@ function groupRange(group: Token[], starts: number[], text: string): [number, nu
 export function markdownToDoc(text: string, opts: FromMarkdownOptions = {}): WpDocument {
   const { tokens, env } = parseForEditing(text, { bibEntries: opts.bibEntries });
   const starts = lineStarts(text);
-  const ctx: InlineCtx = { env };
+  const ctx: InlineCtx = { env, text, starts };
 
   // rendered HTML of each top-level block of the full document, for protected blocks
   const rendered = new Map<number, string>();
@@ -327,10 +408,11 @@ export function markdownToDoc(text: string, opts: FromMarkdownOptions = {}): WpD
     // a table's caption line (`جدول: …`) sits just above its rows: it belongs to the table
     let caption: string | null = null;
     const captionText = group[0].type === 'table_open' ? (group[0].meta?.caption as string | undefined) : undefined;
-    if (captionText && group[0].map && group[0].map[0] > 0) {
+    if (captionText !== undefined && group[0].map && group[0].map[0] > 0) {
       const lineFrom = starts[group[0].map[0] - 1];
       const line = text.slice(lineFrom, from).replace(/\r?\n$/, '');
-      if (lineFrom >= cursor && line.includes(captionText)) {
+      // an empty caption (`جدول:` alone) is still the table's caption line
+      if (lineFrom >= cursor && (captionText ? line.includes(captionText) : /^\s*(جدول|Table)\s*[:：]/i.test(line))) {
         caption = line;
         from = lineFrom;
       }

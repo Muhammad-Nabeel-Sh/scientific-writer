@@ -10,6 +10,8 @@ export interface TreeNode {
   type: 'folder' | 'note';
   children?: TreeNode[];
   expanded?: boolean;
+  /** A page's icon (an emoji), shown in the tree and above the page (UE9). */
+  icon?: string;
 }
 
 export const hierarchy = writable<TreeNode[]>([]);

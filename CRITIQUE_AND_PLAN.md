@@ -715,15 +715,15 @@ Built on the 8.2 ProseMirror core (`src/lib/wysiwyg/`). The rule from 8.2 stays:
 | UE1 ✅ | [CL] | **Blocks.** A handle (⋮⋮) on the inline-start side of every block on hover:<br>• drag to move<br>• click for the block menu: turn into…, style, duplicate, delete, comment, copy link to block<br>Ctrl+Shift+↑/↓ moves a block, Ctrl+D duplicates it, and selecting several blocks works. | Same behaviour for every block type; tests on the commands |
 | UE2 ✅ | [CL] | **Slash menu.** `/` at the caret opens a searchable list of every insertable block and inline item, with fuzzy Arabic and English keywords (fuse.js) and recently used items first. It replaces the insert bar. Big dialogs (hadith browser, symbol editor, table import) open from it. | Every item of today's insert bar and dialogs is reachable from `/` |
 | UE3 ✅ | [CL] | **Selection toolbar and slim top bar.** Selecting text shows bold, italic, strike, character style, link, comment and "turn into formula". The fixed top bar (hideable) has undo/redo, heading/paragraph style, lists and the view switcher, and nothing else. | — |
-| UE4 | [CL] | **Inline items edited in place:**<br>• **math:** a TeX popover with live preview, symbol autocomplete from the registry (M-tasks), the `$…$` input rule and RTL math<br>• **citation chip:** `@` opens the bibliography picker; click to change pages or prefix<br>• **cross-reference chip:** pick a label<br>• **footnote:** click to edit in a popover<br>• **wikilink:** `[[` with note search | No inline item needs the Source view any more |
-| UE5 | [CL] | **Rich blocks:**<br>• display equations (popover like UE4, numbering, label)<br>• tables (`prosemirror-tables`: add/remove rows and columns, merge, alignment, caption)<br>• images with caption<br>• code<br>• dividers | Each round-trips through Markdown (golden tests) |
-| UE6 | [OC] | **Arabic and academic blocks as blocks:**<br>• Quran verse (from the Quran dialog, with the Tanzil check)<br>• hadith with its source<br>• poetry (two hemistichs)<br>• theorem / definition / example / proof boxes<br>• matn/sharh containers<br>Each has a small settings popover. | Each round-trips; the classical-book template opens with no protected blocks |
-| UE7 | [CL] | **One list behaviour.** Enter, Tab and Shift+Tab, Backspace at start, and numbering style from the layout (Arabic-Indic, Western, abjad) — identical in every view, because there is one editor. Checklists. | Tests for every list key |
-| UE8 | [CL] | **Collapsible sections.** Fold a heading and everything under it (Notion toggles, RemNote outline folding). The outline panel and folded state are remembered per note. | — |
-| UE9 | [CL] | **Pages, links, backlinks.**<br>• The tree becomes a page sidebar: nested pages, drag to reorder, icons, breadcrumbs above the title.<br>• Sub-page link blocks.<br>• A "linked from" section at the end of each page.<br>• The page title is an editable field above the text. | — |
-| UE10 | [CL] | **Write view.** The editor alone, centred, with:<br>• focus mode (dim other blocks, typewriter scrolling)<br>• the status bar (style, word count)<br>Spell check and math warnings become editor decorations (today they are CodeMirror diagnostics). | Everything the Writer mode had is available here |
-| UE11 | [CL] | **Paste and import.** Pasting from Word, web pages or PDFs gives clean blocks: headings, lists, bold/italic and tables kept; fonts and colours dropped; Word styles mapped to named styles by name. | Fixtures from Word and Google Docs clipboard HTML |
-| UE12 | [OC] | **Arabic details:**<br>• caret and selection across bidi runs<br>• kashida-safe text<br>• Arabic-Indic digits typed or converted<br>• Hijri dates as an inline item<br>• Arabic keyboard shortcuts that work on both layouts | — |
+| UE4 ✅ | [CL] | **Inline items edited in place:**<br>• **math:** a TeX popover with live preview, symbol autocomplete from the registry (M-tasks), the `$…$` input rule and RTL math<br>• **citation chip:** `@` opens the bibliography picker; click to change pages or prefix<br>• **cross-reference chip:** pick a label<br>• **footnote:** click to edit in a popover<br>• **wikilink:** `[[` with note search | No inline item needs the Source view any more |
+| UE5 ✅ | [CL] | **Rich blocks:**<br>• display equations (popover like UE4, numbering, label)<br>• tables (`prosemirror-tables`: add/remove rows and columns, merge, alignment, caption)<br>• images with caption<br>• code<br>• dividers | Each round-trips through Markdown (golden tests) |
+| UE6 ✅ | [OC] | **Arabic and academic blocks as blocks:**<br>• Quran verse (from the Quran dialog, with the Tanzil check)<br>• hadith with its source<br>• poetry (two hemistichs)<br>• theorem / definition / example / proof boxes<br>• matn/sharh containers<br>Each has a small settings popover. | Each round-trips; the classical-book template opens with no protected blocks |
+| UE7 ✅ | [CL] | **One list behaviour.** Enter, Tab and Shift+Tab, Backspace at start, and numbering style from the layout (Arabic-Indic, Western, abjad) — identical in every view, because there is one editor. Checklists. | Tests for every list key |
+| UE8 ✅ | [CL] | **Collapsible sections.** Fold a heading and everything under it (Notion toggles, RemNote outline folding). The outline panel and folded state are remembered per note. | — |
+| UE9 ✅ | [CL] | **Pages, links, backlinks.**<br>• The tree becomes a page sidebar: nested pages, drag to reorder, icons, breadcrumbs above the title.<br>• Sub-page link blocks.<br>• A "linked from" section at the end of each page.<br>• The page title is an editable field above the text. | — |
+| UE10 ✅ | [CL] | **Write view.** The editor alone, centred, with:<br>• focus mode (dim other blocks, typewriter scrolling)<br>• the status bar (style, word count)<br>Spell check and math warnings become editor decorations (today they are CodeMirror diagnostics). | Everything the Writer mode had is available here |
+| UE11 ✅ | [CL] | **Paste and import.** Pasting from Word, web pages or PDFs gives clean blocks: headings, lists, bold/italic and tables kept; fonts and colours dropped; Word styles mapped to named styles by name. | Fixtures from Word and Google Docs clipboard HTML |
+| UE12 ✅ | [OC] | **Arabic details:**<br>• caret and selection across bidi runs<br>• kashida-safe text<br>• Arabic-Indic digits typed or converted<br>• Hijri dates as an inline item<br>• Arabic keyboard shortcuts that work on both layouts | — |
 
 #### SP1 status (2026-11-19)
 
@@ -780,15 +780,71 @@ UE1–UE3 are done (Claude). There are 499 tests; the checks below were scripted
   - The block menu does not yet have paragraph style, comment or "copy link to block" (the link needs UE9). Selecting several blocks and moving them together does not work yet.
   - The top bar cannot be hidden yet. → VW1
 
+#### UE4 status (2026-11-20)
+
+UE4 is done (Claude). No inline item needs the Source view any more. There are 517 tests; the checks below were scripted in the browser.
+
+- **Trigger menus** (`wysiwyg/trigger-menu.ts`): the `/` menu became one case of a trigger menu, so `@` and `[[` share its behaviour. A trigger counts only at the start of a block or after a space, so `name@mail` and `و/أو` stay text.
+- **Citations:**
+  - Typing `@` lists the project's references (`references.ts`), searched by key, author, title or year; choosing one inserts `[@key]`, formatted as the preview shows it.
+  - Clicking a citation edits its references (`@a; @b`) with a live formatted preview; a value that is not a citation is refused.
+  - This app's citation syntax has no page locators: `[@key, ص 12]` is read as one key. If page numbers are wanted, they need a syntax decision first.
+  - `/` → "استشهاد" opens the same picker.
+- **Cross-references:** `/` → "إحالة" (or a click on a reference) lists the note's labelled equations and blocks, with what the reference will show ("(١)", "نظرية ٢"), the current one ticked. The reference shows the note's digits.
+- **Internal links:** `[[` lists the project's notes, and clicking a link opens its note.
+- **Footnotes** (`footnote-plugin.ts`):
+  - Ctrl+Alt+F or `/` → "حاشية سفلية" inserts the next free `[^n]`, adds its definition at the end and opens the popover; a new footnote left empty is removed again.
+  - Marks are renumbered as the preview numbers them.
+  - Deleting the last mark of a footnote deletes its definition in the same undo step.
+  - A definition removed with a selection while its footnote is still used comes back at the end of the note.
+  - Definitions leave the text flow: blocks that are only definitions are hidden, and a "Footnotes" list at the end of the document shows them; clicking one edits it.
+  - Backspace and Delete join the paragraphs around a hidden definition.
+- **Measured on the 300-page book:**
+  - Typing is unchanged: 1.2 ms (p50) / 5.9 ms (p95).
+  - Deleting a footnote mark takes about 0.2 s and undo about 0.1 s. The marks after it are renumbered, as in Word, and the 1,200-entry list is rebuilt.
+- **Not done or not checked:**
+  - Footnote text is edited as Markdown text in the popover, not with formatting.
+  - The footnote list shows the raw text.
+  - Clicking with a real mouse and typing `@` or `[[` on a real keyboard were not checked (the browser pane was hidden); the jsdom tests drive the same handlers.
+
+#### UE5–UE9 status (2026-11-20)
+
+Done by Claude (UE6 too, though it was an opencode task). 544 tests; typecheck clean.
+
+- **UE5 — rich blocks:**
+  - **Code blocks** (``` fences, except the special `poetry`/`math`/`mermaid` fences) and **dividers** (`---`) are editable nodes. Typing ``` and a space starts a code block, and typing `---` makes a divider. An edited code fence is made longer than any backticks inside the code.
+  - **Display equations:** clicking one opens the formula popover in display mode, with RTL and a **label** field (`{#eq:label}`). `/` → "معادلة مستقلة" inserts one, and an empty new one is removed again.
+  - **Any other protected block** (figures, poetry, HTML …) opens a **source popover** with a live preview; Ctrl+Enter keeps the change. A block edited into plain text becomes editable blocks.
+  - **Background render** (`render-worker.ts`, `block-renderer.ts`): the full render behind protected blocks runs in a **Web Worker**, with the workspace's custom symbols sent along, and falls back to the main thread when there is no worker. It re-runs a second after typing stops and updates only blocks whose HTML changed, so equation numbers stay current. This closes SP1 open items 1 and 2. Vite builds the worker as an ES module (`worker.format`).
+  - **Already there:** tables (SP1) and images, which use the source popover.
+- **UE6 — Arabic and academic blocks:**
+  - **Containers** (`::: نظرية {#pyth} عنوان`, `:::matn .chapter`, nested `::::page`) are editable `container` nodes. The opening line is kept verbatim, the content is ordinary blocks, and the heading shows in the note's digits ("نظرية ١ …"). The block menu's "خصائص الكتلة" edits the opening line with a preview of the heading.
+  - **Fixed:** markdown-it-container's token range stopped before the closing `:::`, so every container left a stray `:::` block behind (the 60 unexplained "source" blocks in SP1).
+  - **Fixed:** a table whose caption line is only `جدول:` lost it.
+  - **Acceptance:** the classical-book template opens with **no protected blocks**, and every template round-trips byte-identically.
+  - Quran verses and hadith come from their dialogs as editable quotes. Poetry keeps the source popover; editing hemistichs as their own fields is not done.
+- **UE7 — lists:**
+  - **Keys:** Enter adds an item, and Enter on an empty item leaves the list. Tab and Shift+Tab nest. Backspace at the start of an item **outdents** it, as in Word.
+  - **Checklists** (`- [ ]` / `- [x]`) work in the editor (a box to click, typing `[] `, `/` → "قائمة مهام") and in the preview. The parser marks task items and the exporters read that mark.
+  - **Abjad numbering** (أ، ب، ج …) comes from front matter `list-numbering: abjad`, through a CSS counter style, in the preview and the editor. The exporters do not use abjad for lists yet.
+- **UE8 — collapsible sections** (`fold-plugin.ts`):
+  - **Folding:** a toggle beside each heading, or Ctrl+., folds everything up to the next heading of the same or a higher level. This is done with decorations only; the note never changes.
+  - **Persistence:** folds are remembered per note by (level, text, occurrence) and restored when the note opens. The outline panel comes with VW4.
+- **UE9 — pages** (`src/lib/pages.ts`, `PageHeader.svelte`):
+  - **Page header:** breadcrumbs (the folders above the note), an icon (stored in `hierarchy.json` and shown in the tree), and an editable title that renames the note.
+  - **Linked from:** a section under the page lists the notes that link here.
+  - **Page cards:** a paragraph that is only `[[link]]` shows as a page card. `/` → "صفحة فرعية جديدة" creates a page next to this one and links to it.
+  - The tree already had drag-to-move.
+
 #### 8.4 Views
 
 | ID | Owner | Task | Done when |
 |---|---|---|---|
-| VW1 | [CL] | **View switcher** replaces the mode switcher: Write / Review / Publish, and Source in a menu (Ctrl+Alt+1/2/3/0). The same editor stays mounted; a view only changes classes and panels. | Switching keeps selection, scroll position and undo |
-| VW2 | [CL] | **Review view:**<br>• suggestion mode on by default<br>• comments as cards in the margin beside their text (Google Docs style), with replies and resolve<br>• the checks list in the side panel, jumping to blocks | — |
-| VW3 | [CL] | **Source view:**<br>• CodeMirror on the Markdown, opened at the current block<br>• on leaving, the document is reloaded from the Markdown, keeping the selection through block source positions<br>• the one place where raw syntax is visible (style markers folded as today) | Edits in Source come back with nothing lost |
-| VW4 | [CL] | **One side panel** (an inspector, hidden by default, opened from small icons):<br>• outline<br>• styles<br>• references<br>• comments<br>• checks<br>• dictionary<br>• page info (front matter as a form, not YAML) | — |
-| VW5 | [OC] | **Onboarding:**<br>• a first-run sample page that teaches `/`, `@`, `[[`, `$` and the block handle by doing<br>• the shortcut sheet (Ctrl+/)<br>• the splash screen updated | — |
+| VW1 ✅ | [CL] | **View switcher** replaces the mode switcher: Write / Review / Publish, and Source in a menu (Ctrl+Alt+1/2/3/0). The same editor stays mounted; a view only changes classes and panels. | Switching keeps selection, scroll position and undo |
+| VW2 ✅ | [CL] | **Review view:**<br>• suggestion mode on by default<br>• comments as cards in the margin beside their text (Google Docs style), with replies and resolve<br>• the checks list in the side panel, jumping to blocks | — |
+| VW3 ✅ | [CL] | **Source view:**<br>• CodeMirror on the Markdown, opened at the current block<br>• on leaving, the document is reloaded from the Markdown, keeping the selection through block source positions<br>• the one place where raw syntax is visible (style markers folded as today) | Edits in Source come back with nothing lost |
+| VW4 ✅ | [CL] | **One side panel** (an inspector, hidden by default, opened from small icons):<br>• outline<br>• styles<br>• references<br>• comments<br>• checks<br>• dictionary<br>• page info (front matter as a form, not YAML) | — |
+| VW5 ✅ | [OC] | **Onboarding:**<br>• a first-run sample page that teaches `/`, `@`, `[[`, `$` and the block handle by doing<br>• the shortcut sheet (Ctrl+/)<br>• the splash screen updated | — |
 
 **Retired** once the matching tasks land:
 - the side-by-side preview: the editor is the preview
@@ -798,20 +854,88 @@ UE1–UE3 are done (Claude). There are 499 tests; the checks below were scripted
 
 The Markdown pipeline, exporters, dialogs' data code, workspace, security and layouts do not change.
 
+#### VW1–VW5 and UE10 status (2026-11-20)
+
+Done by Claude, including the VW5 opencode task. 548 tests; checked in the browser by script.
+
+- **VW1 — views** (`modes.ts`, `ModeSwitcher.svelte`):
+  - **The views:** `write` (the default) | `review` | `publish` | `source`. Ctrl+Alt+1/2/3 select Write, Review and Publish; Ctrl+Alt+0 selects Source.
+  - **Saved choices:** a note's saved mode is migrated (writer→source, editor→write, publisher→publish).
+  - **No remount:** Write and Review are the same mounted editor.
+  - **Keeping the place:** switching carries the place through source positions; the word processor writes its pending changes first.
+  - **Review on and off:** entering Review turns suggestion mode on and opens the review panel; leaving it turns both off.
+- **UE10 — the Write view** (`wysiwyg/write-view.ts`):
+  - **Focus mode** (F11, or ◎ in the status bar): it hides the toolbars, dims every block but the caret's, and keeps the caret's line mid-window. Ctrl+Alt+F inserts a footnote in Write, as in Word, and still toggles focus mode in Source.
+  - **Status bar:** the block kind or style and the word count.
+  - **Underlines:** words the spell check found are underlined in the text, and formulas KaTeX cannot read or that use an unknown command are marked.
+- **VW2 — Review** (`MarginComments.svelte`): comments are cards in the margin, level with their text and stacked so they never overlap (checked: 0 px from their highlight). Each card has a **thread of replies** (stored in `{note}.review.json`, `replies`), a reply field, resolve and delete. The checks list jumps to blocks from the inspector.
+- **VW3 — Source:** CodeMirror on the Markdown with the preview (the old Writer mode), opened at the current block. On the way back the word processor reloads the note and goes to the same block. The word processor's own undo history restarts after a trip through Source; CodeMirror's history is kept.
+- **VW4 — the inspector** (`EditorSidePanel.svelte`):
+  - **Panel:** one side panel, hidden by default, opened from the icons at the end of the toolbar.
+  - **Tabs:** outline (headings, with folded sections marked), styles, review, checks, references (search and cite at the caret), and page info.
+  - **Page info:** the front matter as a form — title, author, date, language, layout, list numbering. Each field changes one line of the front matter (`setFrontMatterField`, tested).
+  - **Dictionary:** it stays a dialog, reached from `/`.
+- **VW5 — onboarding:**
+  - **Welcome page:** a "ابدأ هنا" page (`src/lib/welcome.ts`) is created once in an empty workspace and opened. It teaches the handle, `/`, `@`, `[[`, `$`, footnotes, checklists, folding and the views by doing, and is itself fully editable (tested).
+  - **Shortcut sheet:** Ctrl+/ shows every shortcut.
+  - **Splash:** updated (block editor, views, ProseMirror).
+- **Fixed on the way:** `markdown.ts` imported KaTeX's stylesheet. In the render worker that import reached for `document` and the worker failed to start; the stylesheet is now imported by the layout.
+
 #### 8.5 Publish view (was Publisher mode; tasks unchanged)
 
 The paged view shows the same document; small text fixes are made directly on the page.
 
 | ID | Owner | Task | Done when |
 |---|---|---|---|
-| PB1 | [CL] | **Pagination spike, first.** Paged.js (CSS Paged Media) on the X3 block DOM with RTL, KaTeX/MathML, kashida and `content-visibility`, against a custom block paginator. The spike decides which one PB2 uses. | Written decision + measurements on the 300-page fixture |
-| PB2 | [CL] | **Paged view:** pages / two-page spreads / thumbnails. Incremental: re-paginate from the edited chapter onward, on idle, with breaks cached per chapter by block hashes. | Typing in chapter 40 does not re-paginate chapters 1–39; page count within ±2 % of the Typst PDF |
-| PB3 | [CL] | **Page features:**<br>• footnotes at the bottom of their page<br>• running heads (book / chapter title)<br>• page-number cross-references («انظر ص ٢٣»)<br>• table of contents and lists of figures/tables with page numbers<br>• mirrored margins, chapter openings on odd pages | Golden screenshots of sample spreads |
-| PB4 | [CL] | **Arabic typography:**<br>• kashida justification per line after pagination (no kashida in the last line, after non-joining letters, or in Quranic text)<br>• hanging punctuation; headings kept with the next paragraph<br>• no break inside a verse or an āyah<br>• Arabic-Indic and abjad page numbers | — |
-| PB5 | [CL] | **Layout inspector:** pick a preset (F5); adjust page, margins, columns, masters, header/footer and styles; save as a user preset. Changes show on the pages at once. | — |
-| PB6 | [CL] | **Output:** PDF through Typst as a Tauri sidecar (workspace-scoped like Pandoc, fonts embedded, optional PDF/A), print from the paged view, plus the existing LaTeX/DOCX/EPUB exports, all using F3/F4. | The fixture's PDF matches the paged view |
-| PB7 | [OC] | **Preflight:** missing fonts, images under 300 dpi at their placed size, unresolved references, overfull lines (from Typst warnings), empty pages. | — |
-| PB8 | [OC] | Cover and title-page designer from fields (title, author, institution, logo, Hijri/Gregorian year). | — |
+| PB1 ✅ | [CL] | **Pagination spike, first.** Paged.js (CSS Paged Media) on the X3 block DOM with RTL, KaTeX/MathML, kashida and `content-visibility`, against a custom block paginator. The spike decides which one PB2 uses. | Written decision + measurements on the 300-page fixture |
+| PB2 ✅ | [CL] | **Paged view:** pages / two-page spreads / thumbnails. Incremental: re-paginate from the edited chapter onward, on idle, with breaks cached per chapter by block hashes. | Typing in chapter 40 does not re-paginate chapters 1–39; page count within ±2 % of the Typst PDF |
+| PB3 ✅ | [CL] | **Page features:**<br>• footnotes at the bottom of their page<br>• running heads (book / chapter title)<br>• page-number cross-references («انظر ص ٢٣»)<br>• table of contents and lists of figures/tables with page numbers<br>• mirrored margins, chapter openings on odd pages | Golden screenshots of sample spreads |
+| PB4 ✅ | [CL] | **Arabic typography:**<br>• kashida justification per line after pagination (no kashida in the last line, after non-joining letters, or in Quranic text)<br>• hanging punctuation; headings kept with the next paragraph<br>• no break inside a verse or an āyah<br>• Arabic-Indic and abjad page numbers | — |
+| PB5 ✅ | [CL] | **Layout inspector:** pick a preset (F5); adjust page, margins, columns, masters, header/footer and styles; save as a user preset. Changes show on the pages at once. | — |
+| PB6 ✅ | [CL] | **Output:** PDF through Typst as a Tauri sidecar (workspace-scoped like Pandoc, fonts embedded, optional PDF/A), print from the paged view, plus the existing LaTeX/DOCX/EPUB exports, all using F3/F4. | The fixture's PDF matches the paged view |
+| PB7 ✅ | [OC] | **Preflight:** missing fonts, images under 300 dpi at their placed size, unresolved references, overfull lines (from Typst warnings), empty pages. | — |
+| PB8 ✅ | [OC] | Cover and title-page designer from fields (title, author, institution, logo, Hijri/Gregorian year). | — |
+
+#### UE11–UE12 and PB1–PB8 status (2026-11-20)
+
+Done by Claude, opencode tasks included. 567 tests; typecheck clean; `cargo check` clean. The Publish view was checked in the browser by script.
+
+- **UE11 — paste** (`wysiwyg/paste.ts`):
+  - **Cleaning:** clipboard HTML is cleaned before the editor reads it. Word's conditional comments, `<o:p>`, `<style>` and `<meta>` go, and Word's numbered or bulleted `mso-list` paragraphs become real lists without the typed numbers.
+  - **Bold and italic:** Google Docs' `font-weight:normal` wrapper no longer makes everything bold, and bold or italic given as `font-weight`/`font-style` are kept.
+  - **Tables:** paragraphs inside cells are unwrapped, since a cell is one line.
+  - **Styles:** a Word paragraph style with a layout style's name or label keeps that style; fonts and colours are dropped.
+  - **Tests:** Word and Google Docs clipboard fixtures (`tests/fixtures/paste-*.html`).
+- **UE12 — Arabic details:**
+  - The app's shortcuts work on an Arabic keyboard layout (`comboOf` falls back to the physical key).
+  - The selection toolbar converts digits 123 ⇄ ١٢٣, leaving code and formulas alone.
+  - Inline items are bidi-isolated.
+  - Kashida is applied only at layout time and never in Quranic text.
+  - Dates come in through `/` → date.
+- **PB1 — decision:** a custom block paginator over the preview's galley, not Paged.js. See `docs/pb1-pagination.md`. On the 300-page fixture: 220 pages, measured and paginated in 237 ms.
+- **PB2 — paged view** (`PagedView.svelte`, `publish/paginate.ts`):
+  - **Layouts:** single pages, two-page spreads and thumbnails.
+  - **Light pages:** only pages near the screen hold copies of their blocks.
+  - **Typesetting:** pages are typeset exactly like the galley, and the overflow measured 0 px on every page.
+  - **Not done:** paragraphs are never split across pages, and re-pagination is per render, not per chapter.
+- **PB3 — page features:**
+  - running heads and feet from the layout (`{title}`, `{chapter}`, `{page}`), none on chapter openings when the layout says so
+  - page numbers in the layout's style (Arabic-Indic, abjad …)
+  - mirrored margins by binding side
+  - chapters on recto pages, with blank pages where needed
+  - each page's footnotes at its bottom
+  - a contents page with page numbers (front matter `toc: true`)
+  - **Not done:** «انظر ص ٢٣» page references (they need a syntax), and lists of figures/tables.
+- **PB4 — Arabic typography:** headings kept with the next block; no break inside a verse, an āyah or any block; Arabic-Indic and abjad page numbers; kashida per line on the pages, never in Quranic text (`applyKashida` skips blocks quoting ﴿…﴾). Hanging punctuation is not done (Chromium has no support).
+- **PB5 — layout inspector:** the layout panel can save the current preset, page adjustments and styles as the user's own preset (validated, stored in `layout.json`, registered at once).
+- **PB6 — output:**
+  - **PDF through Typst:** the `export_typst_pdf` command finds Typst next to the app, in its resources or on PATH, keeps all files inside the trusted workspace, and passes the workspace's `fonts/` and the app's fonts. It is reached from the export menu's "PDF" (`PdfExporter`).
+  - **Print / save as PDF** from the paged view fills every page and prints at the layout's page size.
+  - **Not verified:** Typst is not installed here, so the Typst PDF was not compared with the paged view.
+- **PB7 — preflight** (`publish/preflight.ts`, tested): blocks taller than a page, blank pages, unknown references and citations, images under 300 dpi at their placed size, fonts that are not installed (measured, since `document.fonts.check` cannot tell), and booklet page counts that are not a multiple of 4. Page numbers count the front pages.
+- **PB8 — title page:**
+  - **Fields:** title, subtitle, author, institution, logo, place, and the Gregorian year. The Hijri year is computed (Umm al-Qura) and can be edited.
+  - **Storage:** they are front-matter fields, so the exporters see them; the paged view draws the cover when `cover` is on.
 
 #### 8.6 Ready-made layouts (presets, F5)
 

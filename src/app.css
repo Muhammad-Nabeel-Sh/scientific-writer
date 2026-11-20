@@ -72,9 +72,9 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
   display: flex;
 }
 .workspace-body > .panel { height: 100%; }
-.workspace:not(.mode-writer) .panel.center,
-.workspace:not(.mode-writer) .handle.writer-only { display: none; }
-.workspace:not(.mode-writer) .panel.right { flex: 1; min-width: 0; }
+.workspace:not(.mode-source) .panel.center,
+.workspace:not(.mode-source) .handle.writer-only { display: none; }
+.workspace:not(.mode-source) .panel.right { flex: 1; min-width: 0; }
 
 /* Focus writing (WR1): only the text — no tree, no preview, no toolbars.
    The editor stays where it is (state, undo); only the panels around it go. */
@@ -172,6 +172,41 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 .wp-bubble-link { width: 220px; height: 26px; margin-inline-start: 4px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 5px; background: #1e1e1e; color: #eee; font: inherit; }
 .wp-bubble-link[hidden] { display: none; }
 
+/* UE12: inline items (formulas, citations, references) are bidi-isolated, so they never scramble the Arabic line around them */
+.wp-doc .wp-atom { unicode-bidi: isolate; }
+
+/* UE10: focus mode, spelling and formula warnings in the Write view */
+.wp-doc.wp-focus > * { opacity: 0.28; transition: opacity 0.2s; }
+.wp-doc.wp-focus > .wp-current { opacity: 1; }
+.wp-doc.wp-focus { padding-top: 40vh; padding-bottom: 40vh; }
+.wp-doc .wp-misspelled { text-decoration: underline wavy #e53935; text-underline-offset: 3px; }
+.wp-doc .wp-math-issue { text-decoration: underline wavy #e37400; text-underline-offset: 3px; }
+
+/* UE9: a paragraph that is only a link to a note is a page card */
+.wp-doc p.wp-page-link { padding: 6px 10px; border: 1px solid #e3e3e0; border-radius: 6px; background: #fafaf8; }
+.wp-doc p.wp-page-link::before { content: "📄 "; }
+.page-icon { margin-inline-end: 4px; }
+
+/* UE8: collapsible sections */
+.wp-doc .wp-folded { display: none !important; }
+.wp-doc .wp-fold { display: inline-block; width: 1.1em; margin-inline-start: -1.3em; margin-inline-end: 0.2em; font-size: 0.6em; vertical-align: middle; color: #b0b0b0; cursor: pointer; user-select: none; opacity: 0; transition: opacity 0.15s; }
+.wp-doc :is(h1, h2, h3, h4, h5, h6):hover .wp-fold, .wp-doc .wp-fold.wp-fold-closed { opacity: 1; }
+.wp-doc .wp-folded-head::after { content: " …"; color: #aaa; }
+
+/* UE7: abjad numbering (أ، ب، ج … يا، يب) and checklists, in the preview and the editor */
+@counter-style sw-abjad {
+  system: additive;
+  additive-symbols: 1000 غ, 900 ظ, 800 ض, 700 ذ, 600 خ, 500 ث, 400 ت, 300 ش, 200 ر, 100 ق, 90 ص, 80 ف, 70 ع, 60 س, 50 ن, 40 م, 30 ل, 20 ك, 10 ي, 9 ط, 8 ح, 7 ز, 6 و, 5 هـ, 4 د, 3 ج, 2 ب, 1 أ;
+  suffix: ". ";
+}
+.preview ol.sw-num-abjad, .wp-doc.wp-num-abjad ol { list-style-type: sw-abjad; }
+.preview li.sw-task-item { list-style: none; }
+.preview input.sw-task { margin-inline-end: 0.4em; vertical-align: middle; }
+.wp-doc li.wp-task { list-style: none; display: flex; gap: 0.4em; align-items: baseline; }
+.wp-doc li.wp-task .wp-task-text { flex: 1; min-width: 0; }
+.wp-doc .wp-task-box { cursor: pointer; user-select: none; color: #1565c0; }
+.wp-doc li.wp-task-done > .wp-task-text > p { text-decoration: line-through; color: #888; }
+
 /* SP1: lists numbered like the preview (Arabic-Indic when the note is Arabic) */
 .wp-doc.wp-num-ai ol { list-style-type: arabic-indic; }
 /* SP1: tables */
@@ -186,6 +221,35 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 .wp-doc .wp-atom-math, .wp-doc .wp-atom-footnote { cursor: pointer; }
 .wp-doc .wp-atom-math:empty::before { content: "∎"; color: #1565c0; }
 .wp-doc .wp-atom-footnote { color: #1565c0; font-size: 0.75em; padding: 0 1px; }
+/* UE6: ::: containers — theorem boxes, matn/sharh, pages */
+.wp-doc .wp-container { position: relative; margin: 0.8em 0; padding: 1.6em 0.9em 0.4em; border: 1px solid #d9d9d6; border-inline-start: 3px solid #7c4dff; border-radius: 4px; background: #fbfaff; }
+.wp-doc .wp-container::before { content: attr(data-label); position: absolute; top: 0.25em; inset-inline-start: 0.9em; font-size: 0.78em; font-weight: 600; color: #7c4dff; }
+.wp-doc .wp-container-matn { border-inline-start-color: #b71c1c; background: #fffafa; }
+.wp-doc .wp-container-matn::before { color: #b71c1c; }
+.wp-doc .wp-container-sharh { border-inline-start-color: #1565c0; background: #fafcff; }
+.wp-doc .wp-container-sharh::before { color: #1565c0; }
+.wp-doc .wp-container-page { border-style: dashed; border-inline-start-width: 1px; background: transparent; }
+.wp-doc .wp-container > :last-child { margin-bottom: 0.4em; }
+
+/* UE5: code, dividers, block source editor */
+.wp-doc pre.wp-code { direction: ltr; text-align: left; background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 5px; padding: 10px 12px; font: 0.85em/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
+.wp-doc pre.wp-code[data-lang]::before { content: attr(data-lang); float: right; font-size: 0.75em; color: #888; }
+.wp-doc hr.wp-hr { border: none; border-top: 1px solid #ccc; margin: 1.2em 0; }
+.wp-doc .wp-raw:not(.wp-raw-hidden) { cursor: pointer; }
+.wp-popover.wp-popover-wide { width: min(620px, calc(100vw - 16px)); }
+.wp-popover-block .wp-popover-input { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.8rem; }
+.wp-popover-block .wp-popover-preview { text-align: start; font-size: 0.9rem; max-height: 260px; overflow: auto; }
+.wp-popover-label { width: 160px; height: 24px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--fg); font: inherit; }
+/* UE4: footnote definitions leave the text; the list at the end shows them */
+.wp-doc .wp-raw-hidden { display: none; }
+.wp-doc .wp-footnotes { margin-top: 2.5em; padding-top: 0.6em; border-top: 1px solid #d0d0d0; font-size: 0.85em; color: #333; content-visibility: visible; }
+.wp-doc .wp-footnotes-title { font-weight: 600; color: #666; margin-bottom: 0.4em; }
+.wp-doc .wp-footnotes ol { list-style: none; margin: 0; padding: 0; }
+.wp-doc .wp-footnotes li { display: flex; gap: 0.5em; padding: 2px 4px; border-radius: 3px; cursor: pointer; }
+.wp-doc .wp-footnotes li:hover { background: rgba(21, 101, 192, 0.08); }
+.wp-doc .wp-footnotes-num { color: #1565c0; min-width: 1.5em; }
+.wp-popover-preview-text { font-size: 0.95rem; text-align: start; }
+.wp-popover-invalid { color: #c62828; font-size: 0.8rem; }
 /* footnote definitions: quiet, like notes at the foot of a page */
 .wp-doc .wp-raw-footnotes .wp-raw-source { font-family: inherit; font-size: 0.85em; direction: rtl; text-align: start; background: transparent; }
 .wp-popover {
@@ -222,12 +286,12 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 .wp-popover-completions .detail { margin-inline-start: auto; font-size: 0.75rem; opacity: 0.75; direction: rtl; }
 
 /* Editor (8.2): the word processor (WordProcessor.svelte) replaces the preview */
-.workspace.mode-editor .panel.right { display: none; }
+.workspace:is(.mode-write, .mode-review) .panel.right { display: none; }
 /* `.preview.wp-doc`: wins over `.preview`'s own padding (later in this file); the side margin holds the block handle */
 .preview.wp-doc {
   position: relative;
   outline: none;
-  padding: 56px 72px 72px;
+  padding: 20px 72px 72px;
   min-height: 60vh;
   line-height: 1.9;
   white-space: pre-wrap;
@@ -266,7 +330,7 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 
 /* Publisher: the document on a page of the chosen size (a continuous galley;
    pagination is PB2). Variables come from pageLayoutToCss (layout.json). */
-.workspace.mode-publisher .panel.right { background: #8a8d93; padding: 24px; }
+.workspace.mode-publish .panel.right { background: #8a8d93; padding: 24px; }
 .preview.page-sheet {
   width: var(--page-width, 210mm);
   min-height: var(--page-height, 297mm);
@@ -281,6 +345,13 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
   box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
 }
 .preview.page-sheet.pv-long > .pv-block { padding-inline: 0; margin-inline: 0; }
+/* PB2: in Publish the page sheet is the galley the paged view measures — hidden, at the page's width.
+   Its block wrappers become boxes (flow-root keeps each block's margins inside it), and are never skipped. */
+/* In place, clipped to nothing: never moved off to the side. Code that scrolls to a block
+   (scrollIntoView) then scrolls only this box, not the window (that slid the app off-screen).
+   Not multi-column: with its height capped, columns would overflow sideways and skew the measures. */
+.workspace.mode-publish .preview.page-sheet { position: absolute; top: 0; inset-inline-start: 0; min-height: 0; max-height: 0; padding-block: 0; overflow: hidden; visibility: hidden; pointer-events: none; columns: auto; column-count: auto; box-shadow: none; }
+.preview.page-sheet > .pv-block, .pp-body > .pv-block { display: flow-root; content-visibility: visible; }
 
 .handle {
   width: 6px;

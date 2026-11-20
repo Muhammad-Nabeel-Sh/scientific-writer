@@ -78,17 +78,19 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 
 ## Modes, layout and styles (Phase 8)
 
-**Direction:** the app is moving from three modes to **one block editor with views** (Write / Review / Publish / Source). See CRITIQUE_AND_PLAN.md 8.3–8.4. Build new editing features in the ProseMirror editor (`src/lib/wysiwyg/`), not in CodeMirror; CodeMirror is becoming the Source view. The notes below describe the code as it is today.
-- **Three modes over one note** (`src/lib/modes.ts`): Writer (editor + preview),
-  Editor (rendered document + `StylesPanel`), Publisher (page sheet + `LayoutPanel`).
-  The editor stays mounted in every mode; never move note state into a mode's
-  panel. Switch with `setMode()`; position sync goes through `$lib/source-map`.
-- **Writer mode** (`src/lib/writer.ts`): `focusWriting` (Ctrl+Alt+F, Esc),
+- **One editor, four views** (`src/lib/modes.ts`, `ModeSwitcher.svelte`): `write` (the
+  default: the word processor), `review` (the same editor + suggestion mode and
+  margin comments), `publish` (paged view + `LayoutPanel`), `source` (Markdown in
+  CodeMirror + preview). `usesWordProcessor(mode)` is true for write/review; they
+  share one mounted editor. Build new editing features in the ProseMirror editor
+  (`src/lib/wysiwyg/`), not in CodeMirror. The inspector (`EditorSidePanel.svelte`)
+  opens from `inspectorTab` (`wysiwyg/store.ts`).
+- **Source view** (`src/lib/writer.ts`): `focusWriting` (F11 / Ctrl+Alt+F there, Esc),
   `caretPos` and `editorTopPos` are published by `CodeEditor`; the preview
   follows `editorTopPos` with `followSource`. Find the caret's paragraph with
   the windowed helpers (`paragraphAround`, `caretParagraph`), never by
   splitting the whole note on every caret move.
-- **Editor mode** is a ProseMirror word processor (`src/lib/wysiwyg/`,
+- **The editor (Write/Review)** is a ProseMirror word processor (`src/lib/wysiwyg/`,
   `WordProcessor.svelte`; side panels read `$wordProcessor` / `$wpInfo`).
   Markdown → document in `from-markdown.ts`, back in `to-markdown.ts`; every
   block keeps its source, so untouched blocks round-trip byte-identically
@@ -109,7 +111,18 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   Editor mode, dialogs insert through `wysiwyg/editor-api.ts`, so new
   dialogs need no Editor-mode code of their own. The dialog host is mounted
   in `App.svelte`, not in a mode's panel.
-- **Writer mode** folds `{.name}` / `[text]{.name}` markers into labels
+  Inline items (UE4): `@` / `[[` are trigger menus (`trigger-menu.ts`);
+  clicking a formula, footnote, citation or cross-reference edits it in place.
+  Footnote numbering, definition clean-up and the footnote list live in
+  `footnote-plugin.ts`; don't renumber or delete definitions anywhere else.
+- **Publish** (`PagedView.svelte`, `src/lib/publish/`): the preview renders a
+  hidden galley at the page width; `paginate()` cuts its measured blocks into
+  pages (docs/pb1-pagination.md). Keep page copies typeset like the galley, and
+  keep `.pv-block` wrappers `flow-root` there, or measured and shown heights drift.
+  Protected-block HTML for the editor is rendered in a Web Worker
+  (`wysiwyg/render-worker.ts`): modules it imports must not touch `document` at load
+  (no CSS imports in `markdown.ts`).
+- **Source view** folds `{.name}` / `[text]{.name}` markers into labels
   (`styleMarkersInLine` + the `styleMarkers` plugin in `cm.ts`); raw on the caret's line.
 - **Source map:** preview wrappers carry `data-src-from/to`; use
   `viewToSource` / `sourceToView`, never search the source for rendered text.
@@ -174,7 +187,7 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 ## Tauri details
 - `tauri.conf.json` configures the window (1400×900), a strict CSP, and an
   asset-protocol scope widened at runtime to trusted workspaces
-- Rust backend has 22 commands: workspace (3), file I/O (9), assets (2), hadith (4), dictionary (2), spellcheck (1), pandoc export (1)
+- Rust backend has 23 commands: workspace (3), file I/O (9), assets (2), hadith (4), dictionary (2), spellcheck (1), pandoc export (1), Typst PDF (1, `export_typst_pdf`)
 - `src-tauri/db/dicts.sqlite` bundled with 10 Arabic dictionaries (Lisan al-Arab, Al-Waseet, etc.)
 - Run `python scripts/build-dict-fts.py --bench` once to build the normalized
   FTS5 dictionary index (the app falls back to `LIKE` without it).

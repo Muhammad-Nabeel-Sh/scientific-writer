@@ -22,6 +22,8 @@ export function applyKashida(root: HTMLElement, config: KashidaConfig): void {
 
   const blocks = root.querySelectorAll<HTMLElement>('p, li, h1, h2, h3, h4, blockquote');
   for (const block of blocks) {
+    // Quranic text is never stretched (PB4): a block quoting an āyah ﴿…﴾ is left as written
+    if (block.textContent?.includes('﴿')) continue;
     kashidaJustifyBlock(block, config.targetFill);
   }
 }

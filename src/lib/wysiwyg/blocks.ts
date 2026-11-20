@@ -113,7 +113,7 @@ export function deleteBlock(index?: number): Command {
   };
 }
 
-export type BlockKind = 'paragraph' | 'h1' | 'h2' | 'h3' | 'bullet' | 'ordered' | 'quote';
+export type BlockKind = 'paragraph' | 'h1' | 'h2' | 'h3' | 'bullet' | 'ordered' | 'quote' | 'code';
 
 /**
  * Run commands one after another, each on the state the previous one left,
@@ -160,7 +160,9 @@ export function turnInto(kind: BlockKind): Command {
     const textType =
       kind === 'h1' || kind === 'h2' || kind === 'h3'
         ? setBlockType(S.nodes.heading, { level: Number(kind[1]) })
-        : setBlockType(S.nodes.paragraph);
+        : kind === 'code'
+          ? setBlockType(S.nodes.code_block)
+          : setBlockType(S.nodes.paragraph);
     const cmds: Command[] = [unwrapAll(), textType];
     if (kind === 'bullet') cmds.push(wrapInList(S.nodes.bullet_list));
     if (kind === 'ordered') cmds.push(wrapInList(S.nodes.ordered_list));
@@ -195,5 +197,38 @@ export function blockKind(state: EditorState): BlockKind | null {
   const p = $f.parent;
   if (p.type === S.nodes.heading) return p.attrs.level <= 3 ? (`h${p.attrs.level}` as BlockKind) : null;
   if (p.type === S.nodes.paragraph) return 'paragraph';
+  if (p.type === S.nodes.code_block) return 'code';
   return null;
 }
+
+/* ── Arabic details (UE12) ── */
+
+const ARABIC_INDIC = '٠١٢٣٤٥٦٧٨٩';
+
+/** Western digits → Arabic-Indic, or back when the text already has Arabic-Indic ones (and no Western). */
+export function convertDigits(text: string): string {
+  const hasWestern = /[0-9]/.test(text);
+  if (hasWestern) return text.replace(/[0-9]/g, (d) => ARABIC_INDIC[+d]);
+  return text.replace(/[٠-٩]/g, (d) => String(ARABIC_INDIC.indexOf(d)));
+}
+
+/** Convert the digits of the selected text (formulas, code and other inline items are left alone). */
+export const convertSelectionDigits: Command = (state, dispatch) => {
+  const { from, to, empty } = state.selection;
+  if (empty) return false;
+  const selected = state.doc.textBetween(from, to, ' ', ' ');
+  const toArabic = /[0-9]/.test(selected);
+  const tr = state.tr;
+  state.doc.nodesBetween(from, to, (n, pos) => {
+    if (!n.isText || n.marks.some((m) => m.type === S.marks.code)) return true;
+    const a = Math.max(from, pos);
+    const b = Math.min(to, pos + n.nodeSize);
+    const part = n.text!.slice(a - pos, b - pos);
+    const next = toArabic ? part.replace(/[0-9]/g, (d) => ARABIC_INDIC[+d]) : part.replace(/[٠-٩]/g, (d) => String(ARABIC_INDIC.indexOf(d)));
+    if (next !== part) tr.replaceWith(tr.mapping.map(a), tr.mapping.map(b), S.text(next, n.marks));
+    return true;
+  });
+  if (!tr.docChanged) return false;
+  dispatch?.(tr);
+  return true;
+};

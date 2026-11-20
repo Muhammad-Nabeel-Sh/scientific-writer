@@ -13,7 +13,9 @@
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { isTauri } from "@tauri-apps/api/core";
-  import { initWorkspace, readNote, ensureBibliography, backupNote, clearWorkspaceCache } from "$lib/fs";
+  import { initWorkspace, readNote, ensureBibliography, backupNote, clearWorkspaceCache, writeNote, saveHierarchy } from "$lib/fs";
+  import { createId } from "$lib/utils";
+  import { WELCOME_NOTE, WELCOME_SEEN_KEY, welcomeNode } from "$lib/welcome";
   import { parseBibTeX } from "$lib/bibliography";
   import { buildBacklinksIndex, updateBacklinksForNote } from "$lib/backlinks";
   import { registerExporter } from "$lib/publishing";
@@ -21,6 +23,7 @@
   import { MarkdownExporter } from "$lib/publishing/markdown-exporter";
   import { LatexExporter } from "$lib/publishing/latex-exporter";
   import { TypstExporter } from "$lib/publishing/typst-exporter";
+  import { PdfExporter } from "$lib/publishing/pdf-exporter";
   import HierarchyTree from "./components/HierarchyTree.svelte";
   import Outline from "./components/Outline.svelte";
   import BacklinksPanel from "./components/BacklinksPanel.svelte";
@@ -32,8 +35,10 @@
   import EditorSidePanel from "./components/EditorSidePanel.svelte";
   import WordProcessor from "./components/WordProcessor.svelte";
   import EditorDialogs from "./components/EditorDialogs.svelte";
+  import ShortcutSheet from "./components/ShortcutSheet.svelte";
+  import PagedView from "./components/PagedView.svelte";
   import LayoutPanel from "./components/LayoutPanel.svelte";
-  import { appMode } from "$lib/modes";
+  import { appMode, usesWordProcessor } from "$lib/modes";
   import { focusWriting, isFocusShortcut } from "$lib/writer";
   import QuickOpen from "./components/QuickOpen.svelte";
   import Tabs from "./components/Tabs.svelte";
@@ -76,7 +81,8 @@
       return;
     }
 
-    const data = await initWorkspace(fromWorkspace);
+    let data = await initWorkspace(fromWorkspace);
+    data = await addWelcomePage(data);
     $hierarchy = data;
     pushHierarchySnapshot(data);
     const symbolProblems = await reloadWorkspaceSymbols();
@@ -94,7 +100,34 @@
     registerExporter(new MarkdownExporter());
     registerExporter(new LatexExporter());
     registerExporter(new TypstExporter());
+    registerExporter(new PdfExporter());
     startAutoRecovery();
+  }
+
+  /**
+   * First run (VW5): an empty workspace gets the "ابدأ هنا" page, once, and
+   * opens on it. Never added again after the user deletes it.
+   */
+  async function addWelcomePage(data: typeof $hierarchy): Promise<typeof $hierarchy> {
+    let created = false;
+    try {
+      created = localStorage.getItem(WELCOME_SEEN_KEY) === '1';
+    } catch {
+      created = true; // no storage: do not risk adding it on every start
+    }
+    if (created || data.length > 0) return data;
+    const id = createId();
+    try {
+      await writeNote(id, WELCOME_NOTE);
+      const next = [welcomeNode(id), ...data];
+      await saveHierarchy(next);
+      localStorage.setItem(WELCOME_SEEN_KEY, '1');
+      queueMicrotask(() => ($activeNoteId = id));
+      return next;
+    } catch (e) {
+      console.warn('[welcome] could not create the welcome page:', e);
+      return data;
+    }
   }
 
   /* ── Handle workspace reinit without page reload ── */
@@ -183,13 +216,14 @@
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
 
-    // Focus writing (WR1): Ctrl+Alt+F toggles; Esc leaves it when no dialog is open.
-    if (isFocusShortcut(e)) {
+    // Focus writing (WR1, UE10): F11 in Write and Source; Ctrl+Alt+F in Source only
+    // (in Write it inserts a footnote, as in Word). Esc leaves it when no dialog is open.
+    if ((isFocusShortcut(e) && $appMode === 'source') || (e.key === 'F11' && ($appMode === 'source' || $appMode === 'write'))) {
       e.preventDefault();
-      if ($appMode === 'writer') $focusWriting = !$focusWriting;
+      $focusWriting = !$focusWriting;
       return;
     }
-    if (key === 'escape' && $focusWriting && $appMode === 'writer' && !$activeDialog && !e.defaultPrevented) {
+    if (key === 'escape' && $focusWriting && ($appMode === 'source' || $appMode === 'write') && !$activeDialog && !e.defaultPrevented) {
       $focusWriting = false;
       return;
     }
@@ -338,7 +372,7 @@
 
 <svelte:window on:keydown={handleGlobalKeydown} />
 
-<div class="app-layout" class:focus-writing={$focusWriting && $appMode === "writer"}>
+<div class="app-layout" class:focus-writing={$focusWriting && ($appMode === "source" || $appMode === "write")}>
   <aside class="panel left" style="width: {leftWidth}px;">
     <HierarchyTree on:about={() => (showSplash = true)} on:undo={undoHierarchy} />
     <div class="refs-row">
@@ -393,13 +427,15 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="handle writer-only" on:mousedown={(e) => startDrag(e, "right")}></div>
 
-      <aside class="panel right" style={$appMode === "writer" ? `width: ${rightWidth}px;` : ""}>
+      <aside class="panel right" style={$appMode === "source" ? `width: ${rightWidth}px;` : ""}>
         <Preview />
+        {#if $appMode === "publish"}<PagedView />{/if}
       </aside>
-      {#if $appMode === "editor"}
+      {#if usesWordProcessor($appMode)}
+        <!-- Write and Review share one editor (it is not remounted between them) -->
         <WordProcessor />
         <EditorSidePanel />
-      {:else if $appMode === "publisher"}
+      {:else if $appMode === "publish"}
         <LayoutPanel />
       {/if}
     </div>
@@ -407,6 +443,7 @@
 </div>
 
 <EditorDialogs />
+<ShortcutSheet />
 
 {#if showSplash}
   <SplashScreen on:close={() => (showSplash = false)} />

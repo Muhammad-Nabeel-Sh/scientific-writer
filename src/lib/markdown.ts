@@ -6,7 +6,6 @@
  * the render discovered (equations, figures, tables, citations, warnings).
  * There is no module-level render state.
  */
-import 'katex/dist/katex.min.css';
 import type { BibEntry } from './bibliography';
 import { generateBibliographyHtml } from './bibliography';
 import type Token from 'markdown-it/lib/token.mjs';

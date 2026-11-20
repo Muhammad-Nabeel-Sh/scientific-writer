@@ -381,6 +381,7 @@ html, body { overflow: visible !important; height: auto !important; background: 
           <button class="export-item" on:click={() => { closeExportMenu(); exportAs('markdown'); }}>MD</button>
           <button class="export-item" on:click={() => { closeExportMenu(); exportAs('latex'); }}>LaTeX</button>
           <button class="export-item" on:click={() => { closeExportMenu(); exportAs('typst'); }}>Typst</button>
+          <button class="export-item" on:click={() => { closeExportMenu(); exportAs('pdf'); }}>PDF</button>
           <button class="export-item" on:click={() => { closeExportMenu(); exportPdf(); }}>PDF</button>
         </div>
       {/if}

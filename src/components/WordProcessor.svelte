@@ -8,7 +8,33 @@
   import { onMount, onDestroy, tick } from "svelte";
   import { get } from "svelte/store";
   import { t } from "$lib/i18n";
-  import { editorApi, noteContent, activeNoteId, bibEntries, fontSettings, ligatureSettings, digitStyle, activeDialog, symbolEditorRequest } from "$lib/stores";
+  import { editorApi, noteContent, activeNoteId, bibEntries, fontSettings, ligatureSettings, digitStyle, activeDialog, symbolEditorRequest, hierarchy, currentBacklinks, pushHierarchySnapshot } from "$lib/stores";
+  import PageHeader from "./PageHeader.svelte";
+  import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
+  import { getWorkspaceDir } from "$lib/fs";
+
+  let workspaceDir = "";
+  if (isTauri()) void getWorkspaceDir().then((d) => (workspaceDir = d)).catch(() => {});
+  import MarginComments from "./MarginComments.svelte";
+  import { inspectorTab, INSPECTOR_TABS } from "$lib/wysiwyg/store";
+  import { focusWriting } from "$lib/writer";
+  import { appMode } from "$lib/modes";
+  import { spellingErrors } from "$lib/stores";
+  import { addPageAfter } from "$lib/pages";
+  import { saveHierarchy } from "$lib/fs";
+  import { createId } from "$lib/utils";
+  import { resolveWikiLink } from "$lib/backlinks";
+  import type { TreeNode } from "$lib/stores";
+
+  /** Every note in the project, by its name without ".md" (the “[[” picker). */
+  function notesOf(nodes: TreeNode[]): { id: string; name: string }[] {
+    const out: { id: string; name: string }[] = [];
+    for (const n of nodes) {
+      if (n.type === "note") out.push({ id: n.id, name: n.name.replace(/\.md$/i, "") });
+      if (n.children) out.push(...notesOf(n.children));
+    }
+    return out;
+  }
   import { documentFontStyle } from "$lib/preview-style";
   import { setMode } from "$lib/modes";
   import { projectLayout } from "$lib/layout-workspace";
@@ -58,7 +84,43 @@
       digitStyle: () => get(digitStyle),
       onOpenDialog: (id) => activeDialog.set({ id }),
       onNewSymbol: () => symbolEditorRequest.set({}),
+      notes: () => notesOf(get(hierarchy)),
+      // a new page next to this one, linked from here (UE9)
+      onNewPage: () => {
+        const id = get(activeNoteId);
+        if (!id) return null;
+        const r = addPageAfter(get(hierarchy), id, createId(), t("page.newPage"));
+        hierarchy.set(r.tree);
+        pushHierarchySnapshot(r.tree);
+        void saveHierarchy(r.tree).catch(() => {});
+        return r.title;
+      },
+      folds: {
+        load: () => {
+          try {
+            const v = JSON.parse(localStorage.getItem(`sw_folds:${get(activeNoteId)}`) ?? "[]");
+            return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+          } catch {
+            return [];
+          }
+        },
+        save: (ids) => {
+          try {
+            localStorage.setItem(`sw_folds:${get(activeNoteId)}`, JSON.stringify(ids));
+          } catch {
+            /* storage unavailable: folds last for this session */
+          }
+        },
+      },
+      onOpenNote: (name) => {
+        const id = resolveWikiLink(name, get(hierarchy));
+        if (id) activeNoteId.set(id);
+      },
       characterStyles: () => characterStyles.map((s) => ({ name: s.name, label: s.labelAr ?? s.name })),
+      // images in rendered blocks load from the workspace (assets/…), as in the preview
+      resolveAssets: (html) =>
+        workspaceDir ? html.replace(/src="(assets\/[^"]+)"/g, (_m, path: string) => `src="${convertFileSrc(workspaceDir + "/" + path)}"`) : html,
+      paragraphStyles: () => paragraphStyles.map((s) => ({ name: s.name, label: s.labelAr ?? s.name })),
       onComment: () => startComment(),
       onMarkdown: write,
       onInfo: (i) => {
@@ -66,7 +128,7 @@
         wpInfo.set(i);
       },
       onOpenSource: (pos) => {
-        setMode("writer");
+        setMode("source");
         void tick().then(() => get(editorApi)?.revealPos(pos));
       },
       onKeydown: (e) => {
@@ -94,6 +156,17 @@
     wpInfo.set(null);
     wp = null;
   });
+
+  /* ── Write view (UE10): focus mode, word count, spelling ── */
+  $: focusOn = $focusWriting && $appMode === "write";
+  $: wp?.setFocusMode(focusOn);
+  $: wp?.setMisspelled($spellingErrors.map((e) => e.word));
+  let words = 0;
+  let wordTimer: ReturnType<typeof setTimeout> | undefined;
+  $: $wpDocVersion, wp, (clearTimeout(wordTimer), (wordTimer = setTimeout(() => (words = wp?.wordCount() ?? 0), 400)));
+
+  // citations are formatted and offered (“@”) from the project's current bibliography
+  $: wp?.setBibEntries($bibEntries);
 
   // the note changed outside the word processor (another note, Writer, a fix from the checks)
   let shownNote: string | null = get(activeNoteId);
@@ -141,7 +214,7 @@
   const headingValue = (i: WpInfo | null) => String(i?.headingLevel ?? 0);
 </script>
 
-<div class="wp">
+<div class="wp" class:focus={focusOn} class:review={$appMode === "review"}>
   <div class="wp-toolbar" role="toolbar" dir="rtl">
     <button title={t("wp.undo")} disabled={!info?.canUndo} on:mousedown|preventDefault={() => wp?.undo()}>↶</button>
     <button title={t("wp.redo")} disabled={!info?.canRedo} on:mousedown|preventDefault={() => wp?.redo()}>↷</button>
@@ -198,10 +271,34 @@
       <input type="checkbox" bind:checked={$suggestMode} />
       {t("wp.suggest")}
     </label>
+    <!-- the inspector's tabs (VW4): a click opens or closes the side panel -->
+    <span class="inspector-icons" role="group" aria-label={t("inspector.title")}>
+      {#each INSPECTOR_TABS as [id, icon, label]}
+        <button class:on={$inspectorTab === id} title={t(label)} on:click={() => ($inspectorTab = $inspectorTab === id ? null : id)}>{icon}</button>
+      {/each}
+    </span>
   </div>
   <div class="wp-scroller">
-    <div class="wp-page" style={documentFontStyle($fontSettings, $ligatureSettings)} bind:this={host}></div>
+    <div class="wp-page" style={documentFontStyle($fontSettings, $ligatureSettings)} bind:this={host}>
+      <!-- the page's path, icon and title (UE9); the editor's document follows -->
+      <PageHeader onEnter={() => wp?.focus()} />
+      {#if $appMode === "review" && host}<MarginComments page={host} />{/if}
+    </div>
+    {#if $currentBacklinks.length}
+      <section class="linked-from" dir="rtl">
+        <h4>{t("page.linkedFrom")}</h4>
+        {#each $currentBacklinks as b (b.id)}
+          <button on:click={() => activeNoteId.set(b.id)}>🔗 {b.name}</button>
+        {/each}
+      </section>
+    {/if}
   </div>
+  <!-- the Write view's status bar (UE10) -->
+  <footer class="wp-status" dir="rtl">
+    <span>{info?.headingLevel ? t("wp.heading", { level: info.headingLevel }) : t("wp.body")}{info?.paragraphStyle ? ` · ${info.paragraphStyle}` : ""}</span>
+    <span>{t("wp.words", { count: words })}</span>
+    <button class:on={$focusWriting} title={t("wp.focusMode")} on:click={() => ($focusWriting = !$focusWriting)}>◎</button>
+  </footer>
 </div>
 
 <style>
@@ -252,7 +349,18 @@
     color: var(--fg);
     font: inherit;
   }
+  .wp.focus .wp-toolbar { display: none; }
+  /* Review (VW2): room for the comment cards beside the page */
+  .wp.review .wp-scroller { padding-inline-end: 300px; }
+  .inspector-icons { display: inline-flex; gap: 1px; margin-inline-start: 6px; padding-inline-start: 6px; border-inline-start: 1px solid var(--border); }
+  .inspector-icons button { min-width: 26px; font-size: 0.8rem; }
+  .wp-status { display: flex; align-items: center; gap: 14px; padding: 3px 12px; border-top: 1px solid var(--border); background: var(--bg-panel); color: var(--fg-muted); font-size: 0.75rem; flex-shrink: 0; }
+  .wp-status button { margin-inline-start: auto; border: none; background: none; color: var(--fg-muted); cursor: pointer; font-size: 0.9rem; }
+  .wp-status button.on { color: var(--accent); }
   .wp-scroller { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 16px 80px; }
+  .linked-from { max-width: 820px; margin: 14px auto 0; padding: 0 8px; color: var(--fg-muted); font-size: 0.85rem; }
+  .linked-from h4 { margin: 0 0 6px; font-size: 0.8rem; }
+  .linked-from button { display: block; padding: 3px 6px; border: none; background: none; color: var(--accent); font: inherit; cursor: pointer; text-align: start; }
   .wp-page {
     position: relative; /* the block handle is placed inside it */
     max-width: 820px;

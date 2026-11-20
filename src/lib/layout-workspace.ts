@@ -85,6 +85,8 @@ export async function reloadProjectLayout(): Promise<string[]> {
 
 /** Save the project's layout (store first, so the UI follows at once). */
 export async function saveProjectLayout(next: ProjectLayout): Promise<void> {
+  // presets saved by the user (PB5) are registered before the page uses them
+  applyUserPresets(next);
   projectLayout.set(next);
   await writeLayoutFile(JSON.stringify(next, null, 2) + '\n');
 }

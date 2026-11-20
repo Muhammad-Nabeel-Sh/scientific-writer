@@ -42,6 +42,36 @@ export function replaceFootnote(source: string, label: string, text: string): st
   return source.slice(0, f.from) + body + source.slice(f.to);
 }
 
+/** `source` without the definition of `label` (its lines removed), or null if it is not there. */
+export function removeFootnote(source: string, label: string): string | null {
+  const f = findFootnote(source, label);
+  if (!f) return null;
+  const lineStart = source.lastIndexOf('\n', f.from - 1) + 1;
+  let end = f.to;
+  if (source[end] === '\n') end++;
+  else if (lineStart > 0) return source.slice(0, lineStart - 1) + source.slice(end); // last line: drop the newline before it
+  return source.slice(0, lineStart) + source.slice(end);
+}
+
+/** The labels defined in `source`, in order. */
+export function definedLabels(source: string): string[] {
+  return [...source.matchAll(/^\[\^([^\]\n]+)\]:/gm)].map((m) => m[1]);
+}
+
+/** Is `source` nothing but footnote definitions (so it can leave the text flow)? */
+export function onlyFootnotes(source: string): boolean {
+  const lines = source.split('\n');
+  return lines.every((l) => l.trim() === '' || /^\[\^[^\]\n]+\]:/.test(l) || /^( {4}|\t)/.test(l)) && /^\[\^/.test(source.trimStart());
+}
+
+/** The next free numeric label (`[^1]`, `[^2]` … skipping those in use). */
+export function nextFootnoteLabel(used: Iterable<string>): string {
+  const taken = new Set(used);
+  let n = 1;
+  while (taken.has(String(n))) n++;
+  return String(n);
+}
+
 /** The label of a footnote mark's source (`[^label]`), or null for an inline note `^[…]`. */
 export function footnoteLabel(markSource: string): string | null {
   const m = /^\[\^([^\]]+)\]$/.exec(markSource);

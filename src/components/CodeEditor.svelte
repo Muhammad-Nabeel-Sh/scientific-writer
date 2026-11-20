@@ -99,7 +99,7 @@
 
   /* ── focus writing (WR1): only in Writer mode ── */
   let focusOn = false;
-  $: focusOn = $focusWriting && $appMode === "writer";
+  $: focusOn = $focusWriting && $appMode === "source";
   function setFocus(on: boolean) {
     view?.dispatch({ effects: focusCompartment.reconfigure(focusExtensions(on)) });
   }

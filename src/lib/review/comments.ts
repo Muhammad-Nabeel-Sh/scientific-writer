@@ -21,6 +21,18 @@ export interface ReviewComment {
   resolved?: boolean;
   /** Set when the quote can no longer be found. */
   detached?: boolean;
+  /** Answers in the comment's thread (VW2). */
+  replies?: CommentReply[];
+}
+
+export interface CommentReply {
+  text: string;
+  created: string;
+}
+
+/** `c` with a reply added at the end of its thread. */
+export function addReply(c: ReviewComment, text: string, now = new Date()): ReviewComment {
+  return { ...c, replies: [...(c.replies ?? []), { text, created: now.toISOString() }] };
 }
 
 const CONTEXT = 24;
@@ -94,7 +106,12 @@ export function parseReviewFile(json: string | null): ReviewComment[] {
         typeof c.text === 'string' &&
         Number.isInteger(c.from) &&
         Number.isInteger(c.to),
-    );
+    ).map((c: ReviewComment) => {
+      // replies: keep the well-formed ones
+      const replies = Array.isArray(c.replies) ? c.replies.filter((r) => typeof r?.text === 'string' && typeof r.created === 'string') : [];
+      const { replies: _r, ...rest } = c;
+      return replies.length ? { ...rest, replies } : rest;
+    });
   } catch {
     return [];
   }

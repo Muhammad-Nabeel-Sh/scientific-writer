@@ -14,6 +14,10 @@ export default defineConfig(async () => ({
   build: {
     target: "esnext",
   },
+  // the word processor's render worker (src/lib/wysiwyg/render-worker.ts) is an ES module
+  worker: {
+    format: /** @type {const} */ ("es"),
+  },
   // 3. Svelte 5 runtime uses destructuring; must set esnext for dependency pre-bundling too
   optimizeDeps: {
     esbuildOptions: {

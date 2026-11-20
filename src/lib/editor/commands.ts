@@ -58,7 +58,10 @@ export function comboOf(e: KeyboardEvent): string | null {
   if (e.ctrlKey || e.metaKey) parts.push('ctrl');
   if (e.shiftKey) parts.push('shift');
   if (e.altKey) parts.push('alt');
-  parts.push(e.key.toLowerCase());
+  // an Arabic (or any non-Latin) layout gives e.key = "ل" for the B key: use the physical key (UE12)
+  const physical = /^Key([A-Z])$/.exec(e.code ?? '')?.[1] ?? /^Digit([0-9])$/.exec(e.code ?? '')?.[1];
+  const key = e.key.length === 1 && e.key.charCodeAt(0) > 127 && physical ? physical : e.key;
+  parts.push(key.toLowerCase());
   return parts.join('+');
 }
 

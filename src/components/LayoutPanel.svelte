@@ -18,7 +18,11 @@
     type LayoutCategory,
     type PageLayout,
     type PageNumberStyle,
+    type LayoutPreset,
+    validatePreset,
   } from "$lib/layout";
+  import PreflightPanel from "./PreflightPanel.svelte";
+  import TitlePageForm from "./TitlePageForm.svelte";
   import { parseFrontMatter } from "$lib/frontmatter";
 
   const CATEGORIES: LayoutCategory[] = ["academic", "book", "classical", "other"];
@@ -72,6 +76,27 @@
   }
 
   const catKey = (c: LayoutCategory) => `layoutPanel.categories.${c}` as MessageKey;
+
+  /* ── PB5: save the current layout as the user's own preset ── */
+  let presetName = "";
+  async function saveAsPreset() {
+    const name = presetName.trim();
+    if (!name) return;
+    const id = `user-${Date.now().toString(36)}`;
+    const preset: LayoutPreset = {
+      id,
+      nameAr: name,
+      descriptionAr: t("layoutPanel.userPresetDescription", { base: resolved.preset.nameAr }),
+      category: resolved.preset.category,
+      page: { ...(resolved.preset.page ?? {}), ...($projectLayout.page ?? {}) },
+      styles: [...(resolved.preset.styles ?? []), ...($projectLayout.styles ?? [])],
+      user: true,
+    };
+    problems = validatePreset(preset);
+    if (problems.length) return;
+    presetName = "";
+    await save({ ...$projectLayout, userPresets: [...($projectLayout.userPresets ?? []), preset], preset: id, page: undefined });
+  }
 </script>
 
 <aside class="side-panel" aria-label={t("layoutPanel.title")}>
@@ -164,6 +189,17 @@
 
   {#each problems as p}<p class="problem">{p}</p>{/each}
   <p class="note">{t("layoutPanel.galleyNote")}</p>
+  <h4>{t("layoutPanel.saveAsPreset")}</h4>
+  <div class="save-preset">
+    <input placeholder={t("layoutPanel.presetName")} bind:value={presetName} on:keydown={(e) => e.key === "Enter" && saveAsPreset()} />
+    <button disabled={!presetName.trim()} on:click={saveAsPreset}>{t("layoutPanel.save")}</button>
+  </div>
+
+  <h4>{t("titlePage.title")}</h4>
+  <TitlePageForm />
+
+  <h4>{t("preflight.title")}</h4>
+  <PreflightPanel />
 </aside>
 
 <style>
@@ -194,6 +230,10 @@
     font: inherit;
     cursor: pointer;
   }
+  .save-preset { display: flex; gap: 4px; }
+  .save-preset input { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); font: inherit; font-size: 0.8rem; }
+  .save-preset button { padding: 4px 10px; border: none; border-radius: 5px; background: var(--accent); color: #fff; font: inherit; font-size: 0.8rem; cursor: pointer; }
+  .save-preset button:disabled { opacity: 0.5; cursor: default; }
   .preset:hover { border-color: var(--accent); }
   .preset.active { border-color: var(--accent); background: rgba(88, 166, 255, 0.12); }
   .preset .name { font-weight: 600; }

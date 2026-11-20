@@ -218,7 +218,11 @@ function number(state: StateCore): void {
       case 'bullet_list_open':
       case 'ordered_list_open': {
         tok.attrSet('dir', detectDir(firstInline(t, i)?.content ?? ''));
-        if (tok.type === 'ordered_list_open' && env.arabicNumbers) tok.attrJoin('class', 'sw-num-ai');
+        // numbered lists: abjad (أ، ب، ج) when the note asks for it, else the note's digits (UE7)
+        if (tok.type === 'ordered_list_open') {
+          if (listNumbering(env) === 'abjad') tok.attrJoin('class', 'sw-num-abjad');
+          else if (env.arabicNumbers) tok.attrJoin('class', 'sw-num-ai');
+        }
         break;
       }
       case 'math_block': {
@@ -241,7 +245,20 @@ function number(state: StateCore): void {
         env.tables.push({ id: `tbl-${tblNum}`, number: tblNum, caption });
         break;
       }
-      case 'inline':
+      case 'inline': {
+        // checklists (UE7): "[ ] " / "[x] " at the start of a list item's text
+        const li = i >= 2 && t[i - 1].type === 'paragraph_open' && t[i - 2].type === 'list_item_open' ? t[i - 2] : null;
+        const first = tok.children?.[0];
+        const m = li && first?.type === 'text' ? /^\[([ xX])\]\s+/.exec(first.content) : null;
+        if (li && first && m) {
+          first.content = first.content.slice(m[0].length);
+          const box = new state.Token('html_inline', '', 0);
+          box.content = `<input type="checkbox" class="sw-task" disabled${m[1] === ' ' ? '' : ' checked'}> `;
+          box.meta = { swTask: true }; // the word processor reads the item's `task` instead
+          tok.children!.unshift(box);
+          li.attrJoin('class', 'sw-task-item');
+          li.meta = { ...(li.meta || {}), task: m[1] !== ' ' };
+        }
         for (const c of tok.children ?? []) {
           if (c.type === 'image') {
             figNum++;
@@ -257,6 +274,7 @@ function number(state: StateCore): void {
           }
         }
         break;
+      }
     }
   }
 
@@ -268,6 +286,12 @@ function number(state: StateCore): void {
 
 /** Text for a resolved block reference ("Theorem 2"); set by the academic-blocks plugin. */
 export type BlockRefText = (type: string, number: number | string, lang?: 'ar' | 'en') => string | null;
+
+/** `list-numbering:` in the front matter: 'abjad', or the default (the note's digits). */
+export function listNumbering(env: RenderEnv): 'abjad' | 'default' {
+  const v = String(env.frontMatter?.['list-numbering'] ?? '').trim().toLowerCase();
+  return v === 'abjad' || v === 'أبجد' || v === 'ابجد' ? 'abjad' : 'default';
+}
 
 function resolver(blockRefText: () => BlockRefText | null) {
   return function resolve(state: StateCore): void {

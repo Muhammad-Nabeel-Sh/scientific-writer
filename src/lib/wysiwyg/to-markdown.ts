@@ -152,12 +152,13 @@ function list(node: PMNode): string {
   node.forEach((item, _o, i) => {
     const marker = node.type.name === 'ordered_list' ? `${node.attrs.order + i}${node.attrs.delim} ` : `${node.attrs.marker} `;
     const pad = ' '.repeat(marker.length);
+    const box = item.attrs.checked === null || item.attrs.checked === undefined ? '' : item.attrs.checked ? '[x] ' : '[ ] ';
     const parts: string[] = [];
     item.forEach((child, _o2, k) => {
       const md = child.type.name === 'paragraph' ? textblock(child, `\n${pad}`) : blockMarkdown(child);
       parts.push(k === 0 ? md : `${node.attrs.tight ? '' : '\n'}${md}`);
     });
-    items.push(indentLines(parts.join('\n'), pad, marker));
+    items.push(indentLines(box + parts.join('\n'), pad, marker));
   });
   return items.join(node.attrs.tight ? '\n' : '\n\n');
 }
@@ -206,6 +207,24 @@ export function blockMarkdown(node: PMNode): string {
       return node.attrs.source;
     case 'table':
       return table(node);
+    case 'code_block': {
+      // a fence longer than any run of backticks inside the code
+      const text = node.textContent;
+      const ch = (node.attrs.fence as string)[0] === '~' ? '~' : '`';
+      const longest = Math.max(2, ...(text.match(ch === '`' ? /`+/g : /~+/g) ?? []).map((r) => r.length));
+      const fence = ch.repeat(Math.max(3, (node.attrs.fence as string).length, longest + 1));
+      return `${fence}${node.attrs.lang ?? ''}\n${text}${text ? '\n' : ''}${fence}`;
+    }
+    case 'horizontal_rule':
+      return node.attrs.markup || '---';
+    case 'container': {
+      // the opening line as written; the closing fence has as many colons
+      const open: string = node.attrs.open || ':::';
+      const colons = /^\s*(:{3,})/.exec(open)?.[1] ?? ':::';
+      const inner: string[] = [];
+      node.forEach((child) => inner.push(blockMarkdown(child)));
+      return `${open}\n${inner.join('\n\n')}\n${colons}`;
+    }
   }
   return '';
 }

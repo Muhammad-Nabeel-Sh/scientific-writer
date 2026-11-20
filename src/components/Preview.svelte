@@ -16,7 +16,7 @@
   import { onDestroy } from "svelte";
   import { PreviewBlocks } from "$lib/preview-blocks";
   import { onMount } from "svelte";
-  import { appMode, previewRendered } from "$lib/modes";
+  import { appMode, previewRendered, usesWordProcessor } from "$lib/modes";
   import { documentFontStyle } from "$lib/preview-style";
   import { projectLayout } from "$lib/layout-workspace";
   import { resolveLayout, stylesToCss, pageLayoutToCss } from "$lib/layout";
@@ -128,14 +128,14 @@
     prevKashidaEnabled = kashida.enabled;
     previewRendered.update((n) => n + 1);
     // blocks above may have changed height: keep following the editor (WR3)
-    if ($appMode === "writer" && $editorTopPos !== null && previewEl.parentElement) {
+    if ($appMode === "source" && $editorTopPos !== null && previewEl.parentElement) {
       followSource(previewEl, previewEl.parentElement, $editorTopPos);
     }
   }
 
   // $mathRegistryVersion: re-render when custom math symbols change.
   // Editor mode shows the word processor instead: no rendering there.
-  $: if ($appMode !== "editor") scheduleRender(content, entries, $digitStyle, $kashidaConfig, linkResolver, workspaceDir, $mathRegistryVersion);
+  $: if (!usesWordProcessor($appMode)) scheduleRender(content, entries, $digitStyle, $kashidaConfig, linkResolver, workspaceDir, $mathRegistryVersion);
 
   onDestroy(() => {
     if (renderTimer) clearTimeout(renderTimer);
@@ -159,11 +159,11 @@
   // Style text comes from validated definitions (validateStyle / validatePageLayout), set as text, never as HTML.
   $: if (layoutStyleEl) {
     layoutStyleEl.textContent =
-      stylesToCss(resolved.styles) + "\n" + ($appMode === "publisher" ? pageLayoutToCss(resolved.page) : "");
+      stylesToCss(resolved.styles) + "\n" + ($appMode === "publish" ? pageLayoutToCss(resolved.page) : "");
   }
 
   /* ── Writer mode: the preview follows the editor; a click moves the caret (WR3) ── */
-  $: if ($appMode === "writer" && $editorTopPos !== null && previewEl?.parentElement) {
+  $: if ($appMode === "source" && $editorTopPos !== null && previewEl?.parentElement) {
     followSource(previewEl, previewEl.parentElement, $editorTopPos);
   }
 
@@ -198,7 +198,7 @@
       return;
     }
     // links, footnote marks and cross-references keep their own behaviour
-    if ($appMode === "writer" && !target.closest("a")) caretFromClick(e);
+    if ($appMode === "source" && !target.closest("a")) caretFromClick(e);
   }
 
   function handlePreviewKeydown(e: KeyboardEvent) {
@@ -209,5 +209,5 @@
 
 </script>
 
-<div bind:this={previewEl} class="preview" class:page-sheet={$appMode === "publisher"} dir="auto" style={previewStyle} on:click={handlePreviewClick} on:keydown={handlePreviewKeydown} role="none"></div>
+<div bind:this={previewEl} class="preview" class:page-sheet={$appMode === "publish"} dir="auto" style={previewStyle} on:click={handlePreviewClick} on:keydown={handlePreviewKeydown} role="none"></div>
 

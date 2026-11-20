@@ -117,7 +117,7 @@
     on:dblclick={() => renameNode(node)}
     on:keydown={(e) => e.key === 'Enter' && node.type === 'note' && selectNote(node.id)}
   >
-    {node.name}
+    {#if node.icon}<span class="page-icon">{node.icon}</span>{/if}{node.name}
   </span>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class="actions" on:click|stopPropagation>

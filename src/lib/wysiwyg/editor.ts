@@ -34,19 +34,27 @@ import {
 import { renderMath } from '$lib/math';
 import { cachedHtml, isCached, whenNear, forget } from './lazy-render';
 import { openAtomEditor, closeAtomEditor } from './atom-editor';
-import { findFootnote, replaceFootnote, footnoteLabel } from './footnotes';
-import { mathSource, MATH_TYPED } from './math-source';
+import { findFootnote, replaceFootnote, footnoteLabel, definedLabels, nextFootnoteLabel } from './footnotes';
+import { footnotePlugin, joinOverHiddenDefs, isHidden } from './footnote-plugin';
+import { foldPlugin, toggleFoldAtCaret } from './fold-plugin';
+import { focusModePlugin, focusKey, spellingPlugin, spellKey } from './write-view';
+import { cleanPastedHtml } from './paste';
+import { mathSource, MATH_TYPED, parseDisplayMath, displayMathSource } from './math-source';
 import { wpSchema as S } from './schema';
 import { markdownToDoc } from './from-markdown';
 import { Slice, Fragment } from 'prosemirror-model';
-import { moveBlock, duplicateBlock, deleteBlock, turnInto, blockKind, blockAt, type BlockKind } from './blocks';
+import { moveBlock, duplicateBlock, deleteBlock, turnInto, blockKind, blockAt, convertSelectionDigits, type BlockKind } from './blocks';
 import { blockHandlePlugin } from './block-handle';
 import { slashMenuPlugin, openSlashMenu, type SlashItem } from './slash-menu';
+import { triggerMenuPlugin, openTriggerMenu, type TriggerState } from './trigger-menu';
+import { citationChoices, noteChoices, refTargets } from './references';
 import { bubblePlugin } from './bubble';
 import { openMenu, type PopupItem } from './popup-list';
 import { t } from '$lib/i18n';
 import { renderDocument, type DigitStyle } from '$lib/markdown';
+import { renderBlocks } from './block-renderer';
 import { usesArabicNumbers } from '$lib/md/parser';
+import { parseFrontMatter } from '$lib/frontmatter';
 
 const ARABIC_INDIC = '٠١٢٣٤٥٦٧٨٩';
 import { blockMarkdown } from './to-markdown';
@@ -88,6 +96,18 @@ export interface WpOptions {
   onOpenDialog?(id: 'quran' | 'hadith' | 'citation' | 'equation' | 'environment' | 'wikilink' | 'code' | 'date' | 'tafqit' | 'diacritic' | 'dictionary'): void;
   /** Open the custom math symbol editor (slash menu). */
   onNewSymbol?(): void;
+  /** The project's notes, for “[[”. */
+  notes?(): { id: string; name: string }[];
+  /** Folded sections of this note (UE8): remembered across sessions. */
+  folds?: { load(): string[]; save(ids: string[]): void };
+  /** Create a new page next to this note; its title (to link to), or null (UE9). */
+  onNewPage?(): string | null;
+  /** Open the note a link points to (click on an internal link). */
+  onOpenNote?(name: string): void;
+  /** Rendered HTML with `src="assets/…"` turned into the workspace file's URL (images). */
+  resolveAssets?(html: string): string;
+  /** The layout's paragraph styles: pasted Word paragraphs keep a style of the same name (UE11). */
+  paragraphStyles?(): { name: string; label: string }[];
   /** The layout's character styles, for the selection toolbar. */
   characterStyles?(): { name: string; label: string }[];
   /** "Comment" in the selection toolbar. */
@@ -100,7 +120,7 @@ class RawBlockView implements NodeView {
   dom: HTMLElement;
   constructor(node: PMNode, open: () => void) {
     this.dom = document.createElement('div');
-    this.dom.className = `wp-raw wp-raw-${node.attrs.kind}`;
+    this.dom.className = `wp-raw wp-raw-${node.attrs.kind}` + (isHidden(node) ? ' wp-raw-hidden' : '');
     this.dom.contentEditable = 'false';
     const html: string = node.attrs.html;
     const key = 'b:' + html;
@@ -141,7 +161,11 @@ class RawInlineView implements NodeView {
       const tex: string = node.attrs.display;
       const dir = node.attrs.dir ?? undefined;
       const key = `m:${dir ?? ''}:${tex}`;
-      const draw = () => (this.dom.innerHTML = cachedHtml(key, () => renderMath(tex, { display: false, dir })));
+      const draw = () => {
+        this.dom.innerHTML = cachedHtml(key, () => renderMath(tex, { display: false, dir }));
+        // a formula KaTeX could not read, or with an unknown command (UE10: math warnings in the text)
+        this.dom.classList.toggle('wp-math-issue', !!this.dom.querySelector('.katex-error, .sw-math-issue, .sw-math-issue-macro'));
+      };
       if (isCached(key)) draw();
       else {
         this.dom.textContent = tex;
@@ -153,7 +177,8 @@ class RawInlineView implements NodeView {
       }
     } else {
       let text: string = node.attrs.display || node.attrs.source;
-      if (kind === 'footnote' && arabicNumbers) text = text.replace(/[0-9]/g, (d) => ARABIC_INDIC[+d]);
+      // generated numbers follow the note's digits, as in the preview (the editor parses with Western digits)
+      if ((kind === 'footnote' || kind === 'xref') && arabicNumbers) text = text.replace(/[0-9]/g, (d) => ARABIC_INDIC[+d]);
       this.dom.textContent = text;
     }
     this.dom.title = node.attrs.source;
@@ -230,13 +255,67 @@ function mathAtom(tex: string, rtl: boolean, old = '') {
   return S.nodes.raw_inline.create({ kind: 'math', source: mathSource(tex, rtl, old), display: tex, dir: rtl ? 'rtl' : null });
 }
 
+/** `---` typed alone in a top-level paragraph: a divider, and a fresh paragraph after it. */
+const dividerInputRule = new InputRule(/^(?:---|\*\*\*|___)$/, (state, match, start) => {
+  const $s = state.doc.resolve(start);
+  if ($s.depth !== 1 || $s.parent.type !== S.nodes.paragraph) return null;
+  const pos = $s.before(1);
+  const para = $s.parent;
+  const tr = state.tr.replaceWith(pos, pos + para.nodeSize, [
+    S.nodes.horizontal_rule.create({ gap: para.attrs.gap, markup: match[0] }),
+    S.nodes.paragraph.create({ gap: '\n\n' }),
+  ]);
+  return tr.setSelection(TextSelection.create(tr.doc, pos + 2));
+});
+
+/** Backspace at the very start of a list item: outdent it (instead of merging it into the item above). */
+const liftAtItemStart: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parentOffset !== 0 || $from.depth < 2) return false;
+  if ($from.node(-1).type !== S.nodes.list_item || $from.index(-1) !== 0) return false;
+  return liftListItem(S.nodes.list_item)(state, dispatch);
+};
+
+/** "[] " or "[x] " typed at the start of a list item: a checklist item (UE7). */
+const taskInputRule = new InputRule(/^\[([ xX]?)\]\s$/, (state, match, start, end) => {
+  const $s = state.doc.resolve(start);
+  if ($s.depth < 2 || $s.node(-1).type !== S.nodes.list_item || $s.index(-1) !== 0) return null;
+  const itemPos = $s.before(-1);
+  const item = $s.node(-1);
+  return state.tr.delete(start, end).setNodeMarkup(itemPos, undefined, { ...item.attrs, checked: /x/i.test(match[1]) });
+});
+
 const mathInputRule = new InputRule(MATH_TYPED, (state, match, start, end) =>
   state.tr.replaceWith(start + match[1].length, end, mathAtom(match[2], false)),
 );
 
-/** Formulas and footnote marks open an editor on click or Enter. */
+/** Inline items that open an editor or a picker on click or Enter (UE4). */
+const EDITABLE_KINDS = new Set(['math', 'footnote', 'citation', 'xref', 'wiki']);
 const editableAtom = (node: PMNode | null | undefined) =>
-  !!node && node.type === S.nodes.raw_inline && (node.attrs.kind === 'math' || node.attrs.kind === 'footnote');
+  !!node && node.type === S.nodes.raw_inline && EDITABLE_KINDS.has(node.attrs.kind);
+
+/** “@” cites a reference, “[[” links a note (UE4). */
+export const citeKey = new PluginKey<TriggerState | null>('cite');
+export const wikiKey = new PluginKey<TriggerState | null>('wiki');
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+/** A paragraph that is only an internal link shows as a page card (a sub-page link, UE9). */
+const pageLinkPlugin = new Plugin({
+  props: {
+    decorations(state) {
+      const decos: Decoration[] = [];
+      state.doc.forEach((n, pos) => {
+        if (n.type === S.nodes.paragraph && n.childCount === 1 && n.firstChild!.type === S.nodes.raw_inline && n.firstChild!.attrs.kind === 'wiki') {
+          decos.push(Decoration.node(pos, pos + n.nodeSize, { class: 'wp-page-link' }));
+        }
+      });
+      return DecorationSet.create(state.doc, decos);
+    },
+  },
+});
 
 /** Meta on the transaction that fills in rendered blocks (not an edit). */
 const renderedKey = 'wp-rendered-blocks';
@@ -246,6 +325,8 @@ export class WordProcessor {
   private destroyed = false;
   /** Numbers in Arabic-Indic digits (decided per note like the preview). */
   arabicNumbers = false;
+  /** Numbered lists in abjad letters (front matter `list-numbering: abjad`, UE7). */
+  abjadLists = false;
   private sources = new WeakMap<PMNode, string>();
   private memo = new WeakMap<PMNode, string>();
   private blockStarts: number[] = [];
@@ -258,17 +339,61 @@ export class WordProcessor {
     this.view = new EditorView(parent, {
       state: this.createState(markdown),
       // wp-num-ai: Arabic-Indic list numbers, as in the preview
-      attributes: () => ({ class: self.arabicNumbers ? 'preview wp-doc wp-num-ai' : 'preview wp-doc', dir: 'rtl', spellcheck: 'false' }),
+      attributes: () => ({
+        class: 'preview wp-doc' + (self.abjadLists ? ' wp-num-abjad' : self.arabicNumbers ? ' wp-num-ai' : ''),
+        dir: 'rtl',
+        spellcheck: 'false',
+      }),
       nodeViews: {
         raw_block: (node, view, getPos) => new RawBlockView(node, () => self.openSourceAt(getPos())),
         raw_inline: (node, view, getPos) => new RawInlineView(node, () => self.openSourceAt(getPos()), self.arabicNumbers),
+        // checklist items (UE7): a box to click; the text stays editable
+        list_item: (node, view, getPos) => {
+          const dom = document.createElement('li');
+          dom.dir = 'auto';
+          if (node.attrs.checked === null) return { dom, contentDOM: dom };
+          dom.className = 'wp-task' + (node.attrs.checked ? ' wp-task-done' : '');
+          const box = document.createElement('span');
+          box.className = 'wp-task-box';
+          box.contentEditable = 'false';
+          box.textContent = node.attrs.checked ? '☑' : '☐';
+          box.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            const pos = getPos();
+            if (pos === undefined) return;
+            const n = view.state.doc.nodeAt(pos);
+            if (n) view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, checked: !n.attrs.checked }));
+          });
+          const content = document.createElement('div');
+          content.className = 'wp-task-text';
+          dom.append(box, content);
+          return { dom, contentDOM: content };
+        },
+        // a ::: container (UE6): its heading in the note's digits; the content is editable
+        container: (node) => {
+          const dom = document.createElement('div');
+          dom.className = `wp-container wp-container-${node.attrs.kind}`;
+          dom.dir = 'auto';
+          const label = String(node.attrs.label);
+          dom.dataset.label = self.arabicNumbers ? label.replace(/[0-9]/g, (d) => ARABIC_INDIC[+d]) : label;
+          return { dom, contentDOM: dom };
+        },
       },
       handleKeyDown: (_view, e) => opts.onKeydown?.(e) ?? false,
+      // pasted HTML from Word / Google Docs / the web: cleaned first (UE11)
+      transformPastedHTML: (html) => cleanPastedHtml(html, opts.paragraphStyles?.() ?? []),
       // a formula or footnote mark opens its editor on a click (SP1 / UE4)
-      handleClickOn: (_view, _pos, node, nodePos) => {
-        if (!editableAtom(node)) return false;
-        self.editAtom(nodePos);
-        return true;
+      handleClickOn: (_view, _pos, node, nodePos, _e, direct) => {
+        if (editableAtom(node)) {
+          self.editAtom(nodePos);
+          return true;
+        }
+        // a protected block (equation, poem, figure, theorem …) opens its editor (UE5)
+        if (direct && node.type === S.nodes.raw_block && !isHidden(node)) {
+          self.editBlock(nodePos);
+          return true;
+        }
+        return false;
       },
       dispatchTransaction(tr) {
         const state = self.view.state.apply(tr);
@@ -276,6 +401,8 @@ export class WordProcessor {
         if (tr.docChanged && !tr.getMeta(renderedKey)) {
           self.scheduleWrite();
           opts.onDocChange?.();
+          // numbering in protected blocks (equations, theorems) follows edits once typing settles
+          self.renderBlocksLater(undefined, 1000);
         }
         opts.onInfo?.(self.info());
       },
@@ -288,6 +415,7 @@ export class WordProcessor {
   private createState(markdown: string): EditorState {
     const { doc, sources } = markdownToDoc(markdown, { bibEntries: this.opts.bibEntries, renderBlocks: false });
     this.arabicNumbers = usesArabicNumbers(markdown, { digitStyle: this.opts.digitStyle?.() });
+    this.abjadLists = /^(abjad|أبجد|ابجد)$/i.test(String(parseFrontMatter(markdown).meta['list-numbering'] ?? '').trim());
     this.sources = sources;
     this.memo = new WeakMap();
     const opts = this.opts;
@@ -302,10 +430,28 @@ export class WordProcessor {
             wrappingInputRule(/^\s*>\s$/, S.nodes.blockquote),
             textblockTypeInputRule(/^(#{1,6})\s$/, S.nodes.heading, (m) => ({ level: m[1].length })),
             mathInputRule,
+            taskInputRule,
+            // ``` (and a language) starts a code block; --- on its own line is a divider (UE5)
+            textblockTypeInputRule(/^```([A-Za-z0-9_+#.-]*)\s$/, S.nodes.code_block, (m) => ({ lang: m[1] })),
+            dividerInputRule,
           ],
         }),
         // before the keymaps: while open, the slash menu owns the arrows, Enter, Tab and Esc
         slashMenuPlugin(() => this.slashItems()),
+        triggerMenuPlugin({
+          key: citeKey,
+          trigger: '@',
+          className: 'wp-cite-menu',
+          emptyText: t('wp.citationEmpty'),
+          items: (q) => citationChoices(this.opts.bibEntries ?? [], q).map((c) => ({ ...c, icon: '@', run: () => this.insertMarkdown(c.markdown) })),
+        }),
+        triggerMenuPlugin({
+          key: wikiKey,
+          trigger: '[[',
+          className: 'wp-wiki-menu',
+          emptyText: t('wp.notesEmpty'),
+          items: (q) => noteChoices(this.opts.notes?.() ?? [], q).map((c) => ({ ...c, icon: '🔗', run: () => this.insertMarkdown(c.markdown) })),
+        }),
         suggestionPlugin(() => opts.isSuggesting()),
         // tables: Tab / Shift+Tab move between cells; Enter does nothing (a cell is one line in Markdown)
         tableEditing(),
@@ -313,6 +459,14 @@ export class WordProcessor {
           Tab: goToNextCell(1),
           'Shift-Tab': goToNextCell(-1),
           Enter: (state) => isInTable(state) && !(state.selection instanceof NodeSelection),
+          // hidden footnote definitions are stepped over (footnote-plugin.ts)
+          // Backspace at the start of a list item outdents it, as in Word (UE7)
+          Backspace: chainCommands(joinOverHiddenDefs(-1), liftAtItemStart),
+          Delete: joinOverHiddenDefs(1),
+          'Mod-Alt-f': () => {
+            this.insertFootnote();
+            return true;
+          },
           'Mod-t': () => {
             this.insertTable();
             return true;
@@ -329,6 +483,8 @@ export class WordProcessor {
           'Mod-Shift-ArrowUp': moveBlock(-1),
           'Mod-Shift-ArrowDown': moveBlock(1),
           'Mod-d': duplicateBlock(),
+          // fold / unfold the caret's section (UE8)
+          'Mod-.': toggleFoldAtCaret,
           'Mod-m': () => {
             this.insertMath();
             return true;
@@ -363,6 +519,17 @@ export class WordProcessor {
         gapCursor(),
         dropCursor(),
         commentPlugin,
+        pageLinkPlugin,
+        focusModePlugin(),
+        spellingPlugin(),
+        foldPlugin(
+          (ids) => this.opts.folds?.save(ids),
+          () => this.opts.folds?.load() ?? [],
+        ),
+        footnotePlugin(
+          (pos) => this.editAtom(pos),
+          () => this.arabicNumbers,
+        ),
         blockHandlePlugin({
           openMenu: (index, anchor) => this.openBlockMenu(index, anchor),
           addBelow: (index) => this.addBelow(index),
@@ -374,6 +541,7 @@ export class WordProcessor {
           setLink: (href) => this.setLink(href),
           toFormula: () => this.selectionToFormula(),
           clearFormatting: () => this.clearFormatting(),
+          convertDigits: () => this.run(convertSelectionDigits),
           comment: opts.onComment ? () => opts.onComment!() : undefined,
         }),
       ],
@@ -398,22 +566,28 @@ export class WordProcessor {
    * numbering (equations, footnotes) right. Not an edit: no undo step, no write.
    */
   private renderTimer: ReturnType<typeof setTimeout> | undefined;
-  private renderBlocksLater(markdown: string) {
+  private renderBlocksLater(markdown?: string, delay = 50) {
     clearTimeout(this.renderTimer);
-    this.renderTimer = setTimeout(() => {
+    this.renderTimer = setTimeout(async () => {
       if (this.destroyed) return;
-      const r = renderDocument(markdown, { bibEntries: this.opts.bibEntries, digitStyle: this.opts.digitStyle?.() });
+      const md = markdown ?? this.computeMarkdown();
+      // in a worker (UE5): the page stays responsive; numbering follows the whole note
+      const r = await renderBlocks(md, { bibEntries: this.opts.bibEntries, digitStyle: this.opts.digitStyle?.() });
+      if (!r || this.destroyed) return;
       const bySource = new Map<string, string>();
       r.blockRanges.forEach((range, k) => {
-        if (range) bySource.set(markdown.slice(range[0], range[1]).trim(), r.blockHtml[k]);
+        if (range) bySource.set(md.slice(range[0], range[1]).trim(), r.blockHtml[k]);
       });
       const state = this.view.state;
       const tr = state.tr;
       const moved: [number, PMNode][] = [];
       state.doc.forEach((node, offset, index) => {
-        if (node.type !== S.nodes.raw_block || node.attrs.html) return;
-        const html = bySource.get(String(node.attrs.source).trim());
-        if (!html) return;
+        if (node.type !== S.nodes.raw_block) return;
+        const raw = bySource.get(String(node.attrs.source).trim());
+        // images point into the workspace (assets/…), as in the preview
+        const html = raw && this.opts.resolveAssets ? this.opts.resolveAssets(raw) : raw;
+        // new or changed (an equation number moved): update; the node view re-renders lazily
+        if (!html || html === node.attrs.html) return;
         tr.setNodeMarkup(offset, undefined, { ...node.attrs, html });
         moved.push([index, node]);
       });
@@ -426,7 +600,7 @@ export class WordProcessor {
         const src = this.sources.get(old);
         if (src !== undefined) this.sources.set(doc.child(index), src);
       }
-    }, 50);
+    }, delay);
   }
 
   private scheduleWrite() {
@@ -634,7 +808,39 @@ export class WordProcessor {
       },
       { id: 'delete', label: t('blockMenu.delete'), icon: '🗑', group: t('blockMenu.block'), run: () => this.run(deleteBlock(index)) },
     ];
+    const b = blockAt(state.doc, index);
+    if (b && b.node.type === S.nodes.container) {
+      items.unshift({ id: 'settings', label: t('blockMenu.settings'), icon: '⚙', group: t('blockMenu.block'), run: () => this.editContainerHead(b.pos, anchor) });
+    }
     openMenu(items, anchor, () => this.view.focus());
+  }
+
+  /** Edit a container's opening line (type, label, title — `::: نظرية {#pyth} عنوان`), UE6. */
+  editContainerHead(pos: number, anchor: DOMRect) {
+    const node = this.view.state.doc.nodeAt(pos);
+    if (!node || node.type !== S.nodes.container) return;
+    openAtomEditor({
+      kind: 'citation', // one line, with a preview
+      value: node.attrs.open,
+      anchor,
+      preview: (line) => {
+        const { doc } = markdownToDoc(`${line}\n…\n${/^\s*(:{3,})/.exec(line)?.[1] ?? ':::'}\n`, { renderBlocks: false });
+        const c = doc.firstChild;
+        return c && c.type === S.nodes.container ? escapeHtml(c.attrs.label) : `<span class="wp-popover-invalid">${escapeHtml(t('blockMenu.notContainer'))}</span>`;
+      },
+      commit: (line) => {
+        const now = this.view.state.doc.nodeAt(pos);
+        if (!now || now.type !== S.nodes.container || !line || line === now.attrs.open) return this.view.focus();
+        // re-read the container with its new opening line, so its kind and heading follow
+        const md = blockMarkdown(now.type.create({ ...now.attrs, open: line }, now.content));
+        const { doc } = markdownToDoc(md + '\n', { bibEntries: this.opts.bibEntries, renderBlocks: false });
+        const fresh = doc.firstChild;
+        if (!fresh || doc.childCount !== 1) return this.view.focus();
+        this.view.dispatch(this.view.state.tr.replaceWith(pos, pos + now.nodeSize, fresh.type.create({ ...fresh.attrs, gap: now.attrs.gap }, fresh.content)));
+        this.view.focus();
+      },
+      cancel: () => this.view.focus(),
+    });
   }
 
   /** “+” on a block: an empty paragraph below it, with the slash menu open. */
@@ -666,17 +872,24 @@ export class WordProcessor {
       { id: 'h2', label: t('wp.heading', { level: 2 }), icon: 'H2', group: basic, keywords: 'heading h2 عنوان فرعي', run: block('h2') },
       { id: 'h3', label: t('wp.heading', { level: 3 }), icon: 'H3', group: basic, keywords: 'heading h3 عنوان', run: block('h3') },
       { id: 'bullet', label: t('wp.bullets'), icon: '•', group: basic, keywords: 'bullet list ul قائمة نقاط', run: block('bullet') },
+      { id: 'tasks', label: t('slash.tasks'), icon: '☑', hint: '[] ', group: basic, keywords: 'todo task checklist checkbox مهام قائمة مهمة', run: () => this.makeTaskList() },
       { id: 'ordered', label: t('wp.numbers'), icon: '١.', group: basic, keywords: 'numbered ordered list ol قائمة ترقيم', run: block('ordered') },
       { id: 'quote', label: t('blockMenu.quote'), icon: '❝', group: basic, keywords: 'quote blockquote اقتباس نقل', run: block('quote') },
       { id: 'table', label: t('slash.table'), icon: '▦', group: basic, keywords: 'table grid جدول', run: () => this.insertTable() },
       { id: 'math', label: t('slash.inlineMath'), icon: '∑', hint: 'Ctrl+M', group: math, keywords: 'math formula equation inline latex tex معادلة صيغة رياضيات', run: () => this.insertMath() },
-      { id: 'equation', label: t('slash.equation'), icon: '∫', group: math, keywords: 'equation display numbered latex معادلة مرقمة مستقلة', run: dialog('equation') },
+      { id: 'equation', label: t('slash.equation'), icon: '∫', group: math, keywords: 'equation display numbered latex معادلة مرقمة مستقلة', run: () => this.insertDisplayMath() },
       { id: 'environment', label: t('slash.environment'), icon: '▢', group: math, keywords: 'theorem definition lemma proof example نظرية تعريف مبرهنة برهان مثال', run: dialog('environment') },
       { id: 'quran', label: t('slash.quran'), icon: '﴿﴾', group: sources, keywords: 'quran ayah verse surah قرآن آية سورة', run: dialog('quran') },
       { id: 'hadith', label: t('slash.hadith'), icon: '❞', group: sources, keywords: 'hadith sunnah bukhari muslim حديث سنة', run: dialog('hadith') },
-      { id: 'citation', label: t('slash.citation'), icon: '@', group: refs, keywords: 'cite citation reference bibliography مرجع استشهاد توثيق', run: dialog('citation') },
-      { id: 'wikilink', label: t('slash.wikilink'), icon: '🔗', group: refs, keywords: 'link note page wiki رابط ملاحظة صفحة', run: dialog('wikilink') },
-      { id: 'code', label: t('slash.code'), icon: '</>', group: tools, keywords: 'code program شيفرة برمجة', run: dialog('code') },
+      { id: 'citation', label: t('slash.citation'), icon: '@', hint: '@', group: refs, keywords: 'cite citation reference bibliography مرجع استشهاد توثيق', run: () => openTriggerMenu(this.view, citeKey, '@') },
+      { id: 'footnote', label: t('slash.footnote'), icon: '¹', hint: 'Ctrl+Alt+F', group: refs, keywords: 'footnote note حاشية هامش تعليق', run: () => this.insertFootnote() },
+      ...(this.opts.onNewPage
+        ? [{ id: 'subpage', label: t('slash.subpage'), icon: '📄', group: refs, keywords: 'page subpage new note صفحة فرعية جديدة ملاحظة', run: () => this.newSubPage() }]
+        : []),
+      { id: 'xref', label: t('slash.xref'), icon: '↗', group: refs, keywords: 'cross reference ref equation theorem label إحالة مرجع داخلي معادلة نظرية', run: () => this.pickRef() },
+      { id: 'wikilink', label: t('slash.wikilink'), icon: '🔗', hint: '[[', group: refs, keywords: 'link note page wiki رابط ملاحظة صفحة', run: () => openTriggerMenu(this.view, wikiKey, '[[') },
+      { id: 'code', label: t('slash.code'), icon: '</>', hint: '```', group: tools, keywords: 'code program شيفرة برمجة', run: block('code') },
+      { id: 'divider', label: t('slash.divider'), icon: '—', hint: '---', group: basic, keywords: 'divider rule line separator فاصل خط', run: () => this.insertDivider() },
       { id: 'date', label: t('slash.date'), icon: '📅', group: tools, keywords: 'date hijri gregorian تاريخ هجري ميلادي', run: dialog('date') },
       { id: 'tafqit', label: t('slash.tafqit'), icon: '١٢٣', group: tools, keywords: 'number words tafqit تفقيط رقم كتابة', run: dialog('tafqit') },
       { id: 'diacritic', label: t('slash.diacritic'), icon: 'ـَ', group: tools, keywords: 'diacritics tashkeel harakat تشكيل حركات', run: dialog('diacritic') },
@@ -695,7 +908,7 @@ export class WordProcessor {
       items.push({ id: 'symbol', label: t('slash.symbol'), icon: 'ℵ', group: math, keywords: 'symbol custom macro command رمز مخصص أمر', run: () => open() });
     }
     // dialogs need the app; without it (tests) those items are left out
-    const needsApp = ['equation', 'environment', 'quran', 'hadith', 'citation', 'wikilink', 'code', 'date', 'tafqit', 'diacritic', 'dictionary'];
+    const needsApp = ['environment', 'quran', 'hadith', 'date', 'tafqit', 'diacritic', 'dictionary'];
     const all = this.opts.onOpenDialog ? items : items.filter((i) => !needsApp.includes(i.id));
     // keep the groups together (the order of first appearance)
     const order = [...new Set(all.map((i) => i.group))];
@@ -749,6 +962,52 @@ export class WordProcessor {
     this.renderBlocksLater(this.computeMarkdown());
   }
 
+  /** The caret's block becomes a checklist (a bulleted list whose items have boxes), UE7. */
+  makeTaskList() {
+    this.run(turnInto('bullet'));
+    this.run((state, dispatch) => {
+      const $f = state.selection.$from;
+      for (let d = $f.depth; d > 0; d--) {
+        if ($f.node(d).type === S.nodes.list_item) {
+          dispatch?.(state.tr.setNodeMarkup($f.before(d), undefined, { ...$f.node(d).attrs, checked: false }));
+          return true;
+        }
+      }
+      return false;
+    });
+  }
+
+  /** A new page next to this note, and a link to it as a block of its own (UE9). */
+  newSubPage() {
+    const title = this.opts.onNewPage?.();
+    if (title) this.insertMarkdown(`
+[[${title}]]
+`);
+  }
+
+  /* ── Write view (UE10) ── */
+
+  /** Focus mode: dim all but the caret's block, typewriter scrolling. */
+  setFocusMode(on: boolean) {
+    if (focusKey.getState(this.view.state) === on) return;
+    this.view.dispatch(this.view.state.tr.setMeta(focusKey, on).setMeta('addToHistory', false));
+  }
+
+  /** Underline these misspelled words (the spell check's result). */
+  setMisspelled(words: string[]) {
+    this.view.dispatch(this.view.state.tr.setMeta(spellKey, words).setMeta('addToHistory', false));
+  }
+
+  /** Words in the note (for the status bar). */
+  wordCount(): number {
+    let n = 0;
+    this.view.state.doc.descendants((node) => {
+      if (node.isText) n += node.text!.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+      return true;
+    });
+    return n;
+  }
+
   /* ── selection toolbar (UE3) ── */
 
   setLink(href: string) {
@@ -772,6 +1031,102 @@ export class WordProcessor {
     tr.setSelection(NodeSelection.create(tr.doc, from));
     this.view.dispatch(tr);
     this.view.focus();
+  }
+
+  /* ── protected blocks edited in place (UE5) ── */
+
+  /**
+   * Edit the protected block at `pos`: a display equation in the formula
+   * popover (TeX, RTL, label); anything else as Markdown with a live preview.
+   * A block whose new source parses into editable blocks becomes those blocks.
+   */
+  editBlock(pos: number, isNew = false) {
+    const node = this.view.state.doc.nodeAt(pos);
+    const dom = this.view.nodeDOM(pos) as HTMLElement | null;
+    if (!node || node.type !== S.nodes.raw_block || !dom) return;
+    const r = dom.getBoundingClientRect();
+    const anchor = new DOMRect(r.left, r.top, r.width, Math.min(r.height, 40));
+    const done = () => this.view.focus();
+    const removeNew = () => {
+      if (isNew && this.view.state.doc.nodeAt(pos) === node) this.view.dispatch(this.view.state.tr.delete(pos, pos + node.nodeSize));
+      done();
+    };
+    const apply = (source: string) => {
+      const now = this.view.state.doc.nodeAt(pos);
+      if (!now || now.type !== S.nodes.raw_block) return done();
+      if (!source.trim()) return removeNew();
+      if (source === now.attrs.source) return done();
+      const { doc, sources } = markdownToDoc(source + '\n', { bibEntries: this.opts.bibEntries, renderBlocks: false });
+      const nodes: PMNode[] = [];
+      doc.forEach((n, _o, i) => {
+        const copy = n.type.create({ ...n.attrs, gap: i === 0 ? now.attrs.gap : n.attrs.gap }, n.content, n.marks);
+        const src = sources.get(n);
+        if (src !== undefined) this.sources.set(copy, src);
+        nodes.push(copy);
+      });
+      this.view.dispatch(this.view.state.tr.replaceWith(pos, pos + now.nodeSize, nodes).scrollIntoView());
+      this.renderBlocksLater(undefined, 0);
+      done();
+    };
+
+    const eq = node.attrs.kind === 'math_block' ? parseDisplayMath(node.attrs.source) : null;
+    if (eq) {
+      openAtomEditor({
+        kind: 'math',
+        display: true,
+        value: eq.tex,
+        rtl: eq.rtl,
+        label: eq.label,
+        anchor,
+        commit: (tex, rtl, label) => (tex ? apply(displayMathSource(tex, rtl, label ?? '')) : removeNew()),
+        cancel: removeNew,
+      });
+      return;
+    }
+    openAtomEditor({
+      kind: 'block',
+      value: node.attrs.source,
+      anchor,
+      preview: (src) => {
+        if (!src.trim()) return '';
+        const html = renderDocument(src, { bibEntries: this.opts.bibEntries, digitStyle: this.opts.digitStyle?.() }).html;
+        return this.opts.resolveAssets ? this.opts.resolveAssets(html) : html;
+      },
+      commit: (src) => apply(src),
+      cancel: removeNew,
+    });
+  }
+
+  /** A display equation after the caret's block (an empty paragraph is replaced), with its editor open. */
+  insertDisplayMath() {
+    const pos = this.insertBlockNode(S.nodes.raw_block.create({ gap: '\n\n', source: '$$\n\n$$', html: '', kind: 'math_block' }));
+    this.editBlock(pos, true);
+  }
+
+  insertDivider() {
+    const pos = this.insertBlockNode(S.nodes.horizontal_rule.create({ gap: '\n\n' }));
+    const tr = this.view.state.tr.insert(pos + 1, S.nodes.paragraph.create({ gap: '\n\n' }));
+    tr.setSelection(TextSelection.create(tr.doc, pos + 2));
+    this.view.dispatch(tr);
+    this.view.focus();
+  }
+
+  /** Put a top-level block after the caret's block (replacing an empty paragraph); its position. */
+  private insertBlockNode(node: PMNode): number {
+    const state = this.view.state;
+    const $from = state.selection.$from;
+    const here = $from.depth > 0 ? $from.node(1) : null;
+    let tr: Transaction;
+    let pos: number;
+    if (here && here.type === S.nodes.paragraph && here.content.size === 0) {
+      pos = $from.before(1);
+      tr = state.tr.replaceWith(pos, pos + here.nodeSize, node.type.create({ ...node.attrs, gap: here.attrs.gap }, node.content));
+    } else {
+      pos = $from.depth > 0 ? $from.after(1) : state.selection.to;
+      tr = state.tr.insert(pos, node);
+    }
+    this.view.dispatch(tr.scrollIntoView());
+    return pos;
   }
 
   /* ── tables (SP1 / UE5) ── */
@@ -810,6 +1165,52 @@ export class WordProcessor {
     this.editAtom(pos, true);
   }
 
+  /** The citation atom for `[inner]`, formatted with the bibliography; null when it is not a citation. */
+  private citationAtom(inner: string): PMNode | null {
+    if (!inner.trim().startsWith('@') && !inner.includes('@')) return null;
+    const { doc } = markdownToDoc(`[${inner.trim()}]\n`, { bibEntries: this.opts.bibEntries, renderBlocks: false });
+    const p = doc.firstChild;
+    const atom = p && p.childCount === 1 ? p.firstChild : null;
+    return atom && atom.type === S.nodes.raw_inline && atom.attrs.kind === 'citation' ? atom : null;
+  }
+
+  /** Use a new bibliography for citations from now on (the project's references.bib changed). */
+  setBibEntries(entries: BibEntry[]) {
+    this.opts.bibEntries = entries;
+  }
+
+  /**
+   * Pick what a cross-reference points to: the labelled equations and blocks
+   * of this note. Replaces the reference at `replacePos`, or inserts one at the caret.
+   */
+  pickRef(anchor?: DOMRect, replacePos?: number) {
+    const targets = refTargets(this.computeMarkdown(), this.arabicNumbers);
+    const at = replacePos ?? this.view.state.selection.from;
+    const rect = anchor ?? (() => {
+      const c = this.view.coordsAtPos(at);
+      return new DOMRect(c.left, c.top, Math.max(1, c.right - c.left), c.bottom - c.top);
+    })();
+    const current = replacePos !== undefined ? this.view.state.doc.nodeAt(replacePos)?.attrs.source : null;
+    const items: PopupItem[] = targets.length
+      ? targets.map((r) => ({
+          id: r.id,
+          label: r.label,
+          hint: r.hint,
+          group: t('wp.refTitle'),
+          checked: current ? current === r.markdown : undefined,
+          run: () => {
+            const atom = S.nodes.raw_inline.create({ kind: 'xref', source: r.markdown, display: r.display });
+            const tr = this.view.state.tr;
+            if (replacePos !== undefined && this.view.state.doc.nodeAt(replacePos)?.attrs.kind === 'xref') {
+              tr.replaceWith(replacePos, replacePos + 1, atom.mark(this.view.state.doc.nodeAt(replacePos)!.marks));
+            } else tr.replaceSelectionWith(atom, true);
+            this.view.dispatch(tr.scrollIntoView());
+          },
+        }))
+      : [{ id: 'none', label: t('wp.refEmpty'), disabled: true, run() {} }];
+    openMenu(items, rect, () => this.view.focus());
+  }
+
   /** Open the popover editor for the formula or footnote mark at `pos`. */
   editAtom(pos: number, isNew = false) {
     const node = this.view.state.doc.nodeAt(pos);
@@ -819,6 +1220,37 @@ export class WordProcessor {
     const done = () => this.view.focus();
     // the deferred block render can replace nodes (same positions): look the item up again
     const stillThere = () => this.view.state.doc.nodeAt(pos)?.type === S.nodes.raw_inline;
+
+    if (node.attrs.kind === 'wiki') {
+      // an internal link opens its note (as in the preview)
+      const m = /^\[\[([^\]|]+)/.exec(node.attrs.source);
+      if (m) this.opts.onOpenNote?.(m[1].trim());
+      return;
+    }
+    if (node.attrs.kind === 'xref') {
+      this.pickRef(anchor, pos);
+      return;
+    }
+    if (node.attrs.kind === 'citation') {
+      const inner = String(node.attrs.source).slice(1, -1); // "[@key, ص 12]" → "@key, ص 12"
+      openAtomEditor({
+        kind: 'citation',
+        value: inner,
+        anchor,
+        preview: (v) => {
+          const atom = this.citationAtom(v);
+          return atom ? escapeHtml(atom.attrs.display) : `<span class="wp-popover-invalid">${escapeHtml(t('wp.citationInvalid'))}</span>`;
+        },
+        commit: (v) => {
+          const atom = v && v !== inner ? this.citationAtom(v) : null;
+          if (!stillThere() || !atom) return done();
+          this.view.dispatch(this.view.state.tr.replaceWith(pos, pos + 1, atom.mark(node.marks)));
+          done();
+        },
+        cancel: done,
+      });
+      return;
+    }
 
     if (node.attrs.kind === 'math') {
       openAtomEditor({
@@ -865,12 +1297,20 @@ export class WordProcessor {
       });
       if (defPos === -1) return; // defined outside this note: edit it in the Source view
     }
+    // a new footnote left empty (or cancelled) is removed again; the footnote plugin drops its definition
+    const removeNew = () => {
+      if (isNew && this.view.state.doc.nodeAt(pos)?.attrs.kind === 'footnote') {
+        this.view.dispatch(this.view.state.tr.delete(pos, pos + 1));
+      }
+      done();
+    };
     openAtomEditor({
       kind: 'footnote',
       value,
       anchor,
       commit: (text) => {
-        if (text === value || !text) return done();
+        if (!text) return isNew ? removeNew() : done();
+        if (text === value) return done();
         const tr = this.view.state.tr;
         if (label !== null) {
           const block = this.view.state.doc.nodeAt(defPos);
@@ -886,8 +1326,34 @@ export class WordProcessor {
         this.view.dispatch(tr);
         done();
       },
-      cancel: done,
+      cancel: removeNew,
     });
+  }
+
+  /** A new footnote at the caret (the next free [^n]), its definition at the end, and its editor open. */
+  insertFootnote() {
+    const state = this.view.state;
+    const used: string[] = [];
+    state.doc.descendants((n) => {
+      if (n.type === S.nodes.raw_block) {
+        used.push(...definedLabels(n.attrs.source));
+        return false;
+      }
+      if (n.type === S.nodes.raw_inline && n.attrs.kind === 'footnote') {
+        const l = footnoteLabel(n.attrs.source);
+        if (l) used.push(l);
+      }
+      return true;
+    });
+    const label = nextFootnoteLabel(used);
+    const pos = state.selection.from;
+    const marks = state.storedMarks ?? state.selection.$from.marks();
+    const mark = S.nodes.raw_inline.create({ kind: 'footnote', source: `[^${label}]`, display: '' }, undefined, marks);
+    const tr = state.tr.replaceSelectionWith(mark, false);
+    tr.insert(tr.doc.content.size, S.nodes.raw_block.create({ gap: '\n\n', source: `[^${label}]: `, html: '', kind: 'footnotes' }));
+    tr.setSelection(TextSelection.create(tr.doc, pos + 1));
+    this.view.dispatch(tr.scrollIntoView());
+    this.editAtom(pos, true);
   }
 
   /* ── suggestions ── */

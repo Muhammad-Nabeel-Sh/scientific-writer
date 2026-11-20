@@ -128,6 +128,7 @@ function inlines(c: Cursor, close?: string): InlineNode[] {
         pushText(out, `${t.meta.base} (${t.meta.gloss})`);
         break;
       case 'html_inline':
+        if (t.meta?.swTask) break; // a checklist box: the list item's `checked`
         pushText(out, t.content);
         break;
       default:
@@ -158,7 +159,8 @@ function list(c: Cursor, open: Token): ListNode {
     if (c.peek()?.type === 'paragraph_open' && !c.peek().hidden) tight = false;
     const children = blocks(c, 'list_item_close');
     const item: ListItemNode = { type: 'listItem', children };
-    // GitHub-style task item: "[ ] text" / "[x] text"
+    // GitHub-style task item: the parser marks it and drops "[ ] " (md/structure.ts, UE7)
+    if (typeof t.meta?.task === 'boolean') item.checked = t.meta.task;
     const first = children[0];
     if (first?.type === 'paragraph' && first.children[0]?.type === 'text') {
       const m = /^\[([ xX])\]\s+/.exec(first.children[0].value);

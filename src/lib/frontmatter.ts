@@ -65,6 +65,28 @@ export function parseFrontMatter(text: string): FrontMatterResult {
   };
 }
 
+/**
+ * `text` with front-matter `key` set to `value` (VW4 page info). The line is
+ * changed in place; other lines and comments stay as written. An empty value
+ * removes the key; a note without front matter gets one when a value is set.
+ */
+export function setFrontMatterField(text: string, key: string, value: string): string {
+  const quote = (v: string) => (/[:#'"]|^\s|\s$/.test(v) ? JSON.stringify(v) : v);
+  const lines = text.split('\n');
+  const fm = parseFrontMatter(text);
+  if (!fm.hasFrontMatter) {
+    if (!value) return text;
+    return `---\n${key}: ${quote(value)}\n---\n${text}`;
+  }
+  const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
+  const at = lines.findIndex((l, i) => i > 0 && i < end && l.slice(0, l.indexOf(':')).trim() === key && l.includes(':'));
+  if (at !== -1) {
+    if (value) lines[at] = `${key}: ${quote(value)}`;
+    else lines.splice(at, 1);
+  } else if (value) lines.splice(end, 0, `${key}: ${quote(value)}`);
+  return lines.join('\n');
+}
+
 export function frontMatterLanguage(meta: Record<string, string>): 'ar' | 'en' | undefined {
   return meta.lang === 'ar' || meta.lang === 'en' ? meta.lang : undefined;
 }
