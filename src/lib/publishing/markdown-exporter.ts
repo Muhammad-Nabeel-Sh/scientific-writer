@@ -94,6 +94,7 @@ function renderBlocks(blocks: BlockNode[], indent = ''): string {
         out += block.value + '\n\n';
         break;
       case 'academicBlock':
+      case 'columns':
       case 'matn':
       case 'sharh':
       case 'hashiyah':

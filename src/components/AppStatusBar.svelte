@@ -60,12 +60,12 @@
 </footer>
 
 <style>
-  .app-status { display: flex; align-items: center; gap: 14px; height: 24px; padding: 0 10px; background: var(--bg-chrome, #141414); border-top: 1px solid var(--border-strong, #2a2a2a); color: var(--fg-muted); font-size: 0.74rem; flex-shrink: 0; font-family: var(--font-sans); }
+  .app-status { display: flex; align-items: center; gap: 14px; height: 24px; padding: 0 10px; background: var(--bg-chrome, var(--field)); border-top: 1px solid var(--border-strong, var(--hairline)); color: var(--fg-muted); font-size: 0.74rem; flex-shrink: 0; font-family: var(--font-sans); }
   .grow { flex: 1; }
   .views, .zoom { display: inline-flex; align-items: center; gap: 2px; }
   button { display: inline-flex; align-items: center; border: none; background: none; color: inherit; cursor: pointer; font-size: 0.78rem; padding: 0 4px; border-radius: 4px; }
-  button:hover { color: var(--fg); background: var(--bg-hover); }
-  .views button.on { color: var(--fg); box-shadow: var(--press); }
-  input[type="range"] { width: 90px; accent-color: var(--fg-muted); }
+  button:hover { color: var(--fg); background: var(--hover-tint); }
+  .views button.on { background: var(--sel); color: var(--sel-fg); box-shadow: var(--sel-edge); }
+  input[type="range"] { width: 90px; accent-color: var(--accent); }
   .pct { min-width: 40px; }
 </style>

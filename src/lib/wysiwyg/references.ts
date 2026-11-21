@@ -92,6 +92,18 @@ export function refTargets(markdown: string, arabicNumbers = true): RefTarget[] 
       display: `(${n})`,
     });
   }
+  // figures: by their name when they have one, else by their id
+  for (const f of a.figures) {
+    const n = formatNumber(env, f.number);
+    const name = arabicNumbers ? 'الشكل' : 'Figure';
+    out.push({
+      id: `fig:${f.id}`,
+      label: `${name} ${n}${f.caption ? ' — ' + f.caption.slice(0, 40) : ''}`,
+      hint: f.label ?? f.id,
+      markdown: `[ref:fig:${f.label ?? f.id}]`,
+      display: `${name} ${n}`,
+    });
+  }
   for (const b of a.blocks) {
     if (!b.label) continue;
     const text = blockRefText(b.type, formatNumber(env, b.number), b.lang ?? (arabicNumbers ? 'ar' : 'en')) ?? `${b.type} ${b.number}`;

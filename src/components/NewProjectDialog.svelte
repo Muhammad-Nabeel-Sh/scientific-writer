@@ -208,7 +208,7 @@
     justify-content: space-between;
     align-items: center;
     padding: 1rem 1.25rem;
-    border-bottom: 1px solid #eee;
+    border-bottom: 1px solid var(--hairline);
   }
   .dialog-header h2 {
     margin: 0;
@@ -219,13 +219,13 @@
     border: none;
     font-size: 1.2rem;
     cursor: pointer;
-    color: #888;
+    color: var(--fg-muted);
     padding: 4px 8px;
     border-radius: 4px;
   }
   .close-btn:hover {
     background: #f0f0f0;
-    color: #333;
+    color: var(--fg);
   }
   .dialog-body {
     padding: 1rem 1.25rem;
@@ -237,7 +237,7 @@
     justify-content: flex-end;
     gap: 0.5rem;
     padding: 1rem 1.25rem;
-    border-top: 1px solid #eee;
+    border-top: 1px solid var(--hairline);
   }
   .setting-group {
     margin-bottom: 1.25rem;
@@ -245,8 +245,8 @@
   .setting-group h3 {
     margin: 0 0 0.6rem;
     font-size: 0.95rem;
-    color: #555;
-    border-bottom: 1px solid #eee;
+    color: var(--fg-muted);
+    border-bottom: 1px solid var(--hairline);
     padding-bottom: 0.3rem;
   }
   .error-msg {
@@ -268,7 +268,7 @@
     align-items: center;
     gap: 0.4rem;
     padding: 1rem;
-    border: 2px solid #e0e0e0;
+    border: 2px solid var(--hairline);
     border-radius: 10px;
     background: #fafafa;
     cursor: pointer;
@@ -277,11 +277,11 @@
     font-family: inherit;
   }
   .template-card:hover {
-    border-color: #1a73e8;
+    border-color: var(--accent);
     background: #f0f6ff;
   }
   .template-card.selected {
-    border-color: #1a73e8;
+    border-color: var(--accent);
     background: #e8f0fe;
   }
   .template-card:disabled {
@@ -291,33 +291,33 @@
   .template-icon svg {
     width: 32px;
     height: 32px;
-    color: #555;
+    color: var(--fg-muted);
   }
   .template-card.selected .template-icon svg {
-    color: #1a73e8;
+    color: var(--accent);
   }
   .template-name {
     font-weight: 700;
     font-size: 0.95rem;
-    color: #333;
+    color: var(--fg);
   }
   .template-desc {
     font-size: 0.75rem;
-    color: #777;
+    color: var(--fg-muted);
     line-height: 1.3;
   }
   .project-name-input {
     width: 100%;
     padding: 0.5rem 0.75rem;
     font-size: 0.95rem;
-    border: 1px solid #ccc;
+    border: 1px solid var(--hairline);
     border-radius: 6px;
     outline: none;
     font-family: inherit;
     box-sizing: border-box;
   }
   .project-name-input:focus {
-    border-color: #1a73e8;
+    border-color: var(--accent);
     box-shadow: 0 0 0 2px rgba(26,115,232,0.15);
   }
   .btn {
@@ -335,16 +335,16 @@
   }
   .btn-cancel {
     background: #f0f0f0;
-    color: #555;
+    color: var(--fg-muted);
   }
   .btn-cancel:hover:not(:disabled) {
-    background: #e0e0e0;
+    background: var(--hover-tint);
   }
   .btn-primary {
-    background: #1a73e8;
+    background: var(--accent);
     color: #fff;
   }
   .btn-primary:hover:not(:disabled) {
-    background: #1557b0;
+    background: var(--accent);
   }
 </style>

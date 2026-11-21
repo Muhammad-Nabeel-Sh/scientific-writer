@@ -357,7 +357,7 @@
   .field input,
   .field select,
   .field textarea {
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg);
     padding: 5px 8px;
@@ -390,7 +390,7 @@
     gap: 4px;
   }
   .seg {
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg-muted);
     padding: 4px 9px;
@@ -417,7 +417,7 @@
   }
   .se-preview {
     min-height: 120px;
-    background: #1a1a1a;
+    background: var(--field);
     border: 1px solid var(--border);
     border-radius: 6px;
     display: flex;
@@ -435,7 +435,7 @@
     flex-direction: column;
     gap: 2px;
     font-size: 0.72rem;
-    color: #f0c674;
+    color: var(--warn);
   }
   .side-hint {
     font-size: 0.7rem;
@@ -450,10 +450,10 @@
   .se-errors {
     margin: 0 1rem;
     padding: 6px 10px;
-    background: #3a2a12;
-    border: 1px solid #5a4020;
+    background: var(--warn);
+    border: 1px solid var(--warn);
     border-radius: 5px;
-    color: #f0c674;
+    color: var(--warn);
     font-size: 0.75rem;
     display: flex;
     flex-direction: column;
@@ -489,7 +489,7 @@
     cursor: default;
   }
   .btn-cancel {
-    background: #2a2a2a;
+    background: var(--btn-bg);
     color: var(--fg);
   }
   .btn-danger {

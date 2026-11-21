@@ -19,6 +19,11 @@ import { formatAttributeBlock } from '$lib/md/styles';
 import type { BibEntry } from '$lib/bibliography';
 import type { RenderEnv } from '$lib/md/env';
 import { wpSchema as S, UNDERLINE_CLASS, HADITH_OPENING } from './schema';
+import { TableMap } from 'prosemirror-tables';
+import { formatImageAttrs, type ImageAttrs } from '$lib/md/image-attrs';
+import { columnCount } from '$lib/md/columns';
+import { TABLE_PX } from './table-tools';
+import { pictureNode } from './image-view';
 
 export interface WpDocument {
   doc: PMNode;
@@ -162,7 +167,8 @@ function inlines(children: Token[], ctx: InlineCtx): PMNode[] {
       case 'image': {
         const title = t.attrGet('title');
         const src = t.attrGet('src') ?? '';
-        out.push(atom('image', `![${t.content}](${src}${title ? ` "${title}"` : ''})`, t.content || src, {}, marks));
+        const look = formatImageAttrs(t.meta?.imgAttrs as ImageAttrs | undefined);
+        out.push(atom('image', `![${t.content}](${src}${title ? ` "${title}"` : ''})${look}`, t.content || src, {}, marks));
         break;
       }
       case 'html_inline':
@@ -231,7 +237,8 @@ function container(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number]
   const words = t.info.trim().split(/\s+/);
   const classical: Record<string, string> = { matn: 'matn', sharh: 'sharh', hashiyah: 'hashiyah', page: 'classical-page' };
   const extra = words.slice(1).map((w) => w.replace(/^\./, '')).filter((w) => /^[A-Za-z][\w-]*$/.test(w));
-  const cls = a?.type ? `academic-block ${a.type}` : classical[kind] ? [classical[kind], ...extra].join(' ') : '';
+  const cols = kind === 'columns' ? columnCount(t.info) ?? 2 : 0;
+  const cls = a?.type ? `academic-block ${a.type}` : cols ? `sw-columns cols-${cols}` : classical[kind] ? [classical[kind], ...extra].join(' ') : '';
   const label = a ? [a.labelText, a.numbered ? a.number : ''].filter((x) => x !== undefined && x !== '').join(' ') : (words[0] ?? kind);
   return [S.node('container', { open, kind, label, cls, dir: a?.dir ?? null, title: a?.title ?? '' }, children), j + 1];
 }
@@ -256,6 +263,28 @@ function sacredQuote(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, numbe
   return null;
 }
 
+/** A table whose cells carry `colwidth` (px of a nominal TABLE_PX table) for the given fractions. */
+export function withColumnWidths(table: PMNode, fractions: number[]): PMNode {
+  const map = TableMap.get(table);
+  const rows: PMNode[] = [];
+  // positions inside the table, as TableMap counts them (from the table's content start)
+  let rowStart = 0;
+  table.forEach((row) => {
+    const cells: PMNode[] = [];
+    let cellPos = rowStart + 1;
+    row.forEach((cell) => {
+      const rect = map.findCell(cellPos);
+      const colwidth: number[] = [];
+      for (let c = rect.left; c < rect.right; c++) colwidth.push(Math.round((fractions[c] ?? 1 / map.width) * TABLE_PX));
+      cells.push(cell.type.create({ ...cell.attrs, colwidth }, cell.content, cell.marks));
+      cellPos += cell.nodeSize;
+    });
+    rows.push(row.type.create(row.attrs, cells));
+    rowStart += row.nodeSize;
+  });
+  return table.type.create(table.attrs, rows);
+}
+
 /** Fences the app renders as something other than code (md/parser.ts highlight). */
 const SPECIAL_FENCES = new Set(['poetry', 'math', 'mermaid']);
 
@@ -266,9 +295,17 @@ function block(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
       const inline = tokens[i + 1];
       if (inline?.type !== 'inline' || tokens[i + 2]?.type !== 'paragraph_close') throw new Unsupported('paragraph');
       const content = inlines(inline.children ?? [], ctx);
-      // a paragraph that is only an image is a figure: keep it protected
-      if (content.length === 1 && content[0].type.name === 'raw_inline' && content[0].attrs.kind === 'image') throw new Unsupported('figure');
-      return [S.node('paragraph', paragraphAttrs(t), content), i + 3];
+      // a paragraph that is only an image is a figure: the picture is edited in place (its toolbar),
+      // shown with its caption; only an image whose source cannot be read stays protected
+      const attrs = paragraphAttrs(t);
+      if (content.length === 1 && content[0].type.name === 'raw_inline' && content[0].attrs.kind === 'image') {
+        // a paragraph that is only a picture is a picture block (image-view.ts); one whose
+        // source cannot be read, or that carries a paragraph style, stays protected
+        const pic = !attrs.style && !attrs.extra ? pictureNode(S, String(content[0].attrs.source)) : null;
+        if (!pic) throw new Unsupported('figure');
+        return [pic, i + 3];
+      }
+      return [S.node('paragraph', attrs, content), i + 3];
     }
     case 'heading_open': {
       const inline = tokens[i + 1];
@@ -334,7 +371,10 @@ function block(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
         } else if (!/^(thead|tbody)_(open|close)$/.test(k.type)) throw new Unsupported(k.type);
       }
       if (!rows.length) throw new Unsupported('empty table');
-      return [S.node('table', { caption: null }, rows), j + 1];
+      const table = S.node('table', { caption: null }, rows);
+      const widths = t.meta?.widths as number[] | undefined;
+      const sized = widths ? withColumnWidths(table, widths) : table;
+      return [widths ? sized.type.create({ ...sized.attrs, dashes: t.meta?.dashes ?? null }, sized.content) : sized, j + 1];
     }
     default:
       if (/^container_.+_open$/.test(t.type)) return container(tokens, i, ctx);

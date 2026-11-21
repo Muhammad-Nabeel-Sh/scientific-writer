@@ -141,17 +141,17 @@
 
 <style>
   .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-  .dialog { background: #1e1e1e; color: #e6e6e6; border: 1px solid #333; border-radius: 10px; width: min(92vw, 540px); max-height: 85vh; display: flex; flex-direction: column; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4); }
-  .dialog-header { display: flex; justify-content: space-between; align-items: center; padding: 0.9rem 1.1rem; border-bottom: 1px solid #333; }
+  .dialog { background: var(--field); color: var(--fg); border: 1px solid var(--hairline); border-radius: 10px; width: min(92vw, 540px); max-height: 85vh; display: flex; flex-direction: column; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4); }
+  .dialog-header { display: flex; justify-content: space-between; align-items: center; padding: 0.9rem 1.1rem; border-bottom: 1px solid var(--hairline); }
   .dialog-header h2 { margin: 0; font-size: 1.05rem; }
   .close-btn { background: none; border: none; color: inherit; cursor: pointer; font-size: 1rem; }
   .dialog-body { padding: 0.9rem 1.1rem; overflow: auto; font-size: 0.9rem; line-height: 1.7; }
-  .dialog-footer { display: flex; gap: 8px; justify-content: flex-start; padding: 0.8rem 1.1rem; border-top: 1px solid #333; }
-  .dialog-footer button { padding: 6px 14px; border-radius: 6px; border: 1px solid #444; background: #2a2a2a; color: inherit; cursor: pointer; }
-  .dialog-footer button.primary { background: #2f6fb3; border-color: #2f6fb3; color: #fff; }
+  .dialog-footer { display: flex; gap: 8px; justify-content: flex-start; padding: 0.8rem 1.1rem; border-top: 1px solid var(--hairline); }
+  .dialog-footer button { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--hairline); background: var(--btn-bg); color: inherit; cursor: pointer; }
+  .dialog-footer button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .dialog-footer button:disabled { opacity: 0.6; cursor: default; }
   .facts { margin: 0.4rem 0; padding-inline-start: 1.2rem; }
-  .muted { color: #9a9a9a; font-size: 0.82rem; }
-  .warn { color: #e0a050; }
+  .muted { color: var(--fg-muted); font-size: 0.82rem; }
+  .warn { color: var(--warn); }
   .error-msg { color: #ff8080; margin-bottom: 0.5rem; }
 </style>

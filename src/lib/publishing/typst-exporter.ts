@@ -200,10 +200,18 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         break;
       }
       case 'imageFigure':
-        out += `#figure(\n  image(${str(block.src)}, width: 80%),\n  caption: [${escapeTypst(block.caption || block.alt)}],\n)${block.id ? ` <${typstLabel(block.id)}>` : ''}\n\n`;
+        {
+          // size and placement as set (Typst does not wrap text around figures)
+          const w = block.look?.width ?? 80;
+          const img = `image(${str(block.src)}, width: ${w}%)`;
+          const framed = block.look?.frame ? `box(stroke: 0.5pt, inset: 2pt, ${img})` : img;
+          const fig = `#figure(\n  ${framed},\n  caption: [${escapeTypst(block.caption || block.alt)}],\n)${block.id ? ` <${typstLabel(block.id)}>` : ''}`;
+          const side = block.look?.place === 'start' ? (ctx.rtl ? 'right' : 'left') : block.look?.place === 'end' ? (ctx.rtl ? 'left' : 'right') : null;
+          out += side ? `#align(${side})[\n${fig.slice(1)}\n]\n\n` : `${fig}\n\n`;
+        }
         break;
       case 'table':
-        out += renderTable(block.header, block.body, block.caption, ctx);
+        out += renderTable(block.header, block.body, block.caption, ctx, block.widths);
         break;
       case 'mathBlock':
         out += mathBlock(block, ctx);
@@ -223,6 +231,9 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         out += `#block(stroke: (${ctx.rtl ? 'right' : 'left'}: 2pt + gray), inset: (x: 10pt, y: 6pt), width: 100%)[\n*${escapeTypst(label)}.* ${renderBlocks(block.children, ctx).trim()}\n]\n\n`;
         break;
       }
+      case 'columns':
+        out += `#columns(${block.count})[\n${renderBlocks(block.children, ctx).trim()}\n]\n\n`;
+        break;
       case 'matn':
         out += `#align(center)[\n${renderBlocks(block.children, ctx).trim()}\n]\n\n`;
         break;
@@ -243,7 +254,7 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
   return out;
 }
 
-function renderTable(header: TableRowNode[], body: TableRowNode[], caption: string | undefined, ctx: Ctx): string {
+function renderTable(header: TableRowNode[], body: TableRowNode[], caption: string | undefined, ctx: Ctx, widths?: number[]): string {
   const first = header[0] ?? body[0];
   if (!first) return '';
   // merged cells (M2): Typst places spanning cells itself
@@ -257,7 +268,9 @@ function renderTable(header: TableRowNode[], body: TableRowNode[], caption: stri
     const spans = [colspanOf(c) > 1 ? `colspan: ${colspanOf(c)}` : '', rowspanOf(c) > 1 ? `rowspan: ${rowspanOf(c)}` : ''].filter(Boolean);
     return spans.length ? `table.cell(${spans.join(', ')})[${renderInline(c.children, ctx)}]` : `[${renderInline(c.children, ctx)}]`;
   };
-  let t = `table(\n    columns: ${cols},\n    align: (${align.join(', ')},),\n`;
+  // column widths: relative (fr), as the author sized them
+  const columns = widths && widths.length === cols ? `(${widths.map((w) => `${Math.max(1, Math.round(w * 100))}fr`).join(', ')})` : String(cols);
+  let t = `table(\n    columns: ${columns},\n    align: (${align.join(', ')},),\n`;
   if (header[0]) t += `    table.header(${header[0].cells.map(cell).join(', ')}),\n`;
   for (const r of body) t += `    ${r.cells.map(cell).join(', ')},\n`;
   t += `  )`;

@@ -32,7 +32,36 @@ import {
   isInTable,
   mergeCells,
   splitCell,
+  columnResizing,
+  TableView,
 } from 'prosemirror-tables';
+import { sortTable } from './table-tools';
+
+/** prosemirror-tables' table view (column resizing), with the table's caption above it. */
+class CaptionTableView extends TableView {
+  private caption: HTMLElement | null = null;
+  constructor(node: PMNode, cellMinWidth: number) {
+    super(node, cellMinWidth);
+    this.table.classList.add('wp-table');
+    this.table.dir = 'auto';
+    this.setCaption(node);
+  }
+  private setCaption(node: PMNode) {
+    if (node.attrs.caption) {
+      this.caption ??= Object.assign(document.createElement('caption'), { contentEditable: 'false' });
+      this.caption.textContent = node.attrs.caption;
+      if (!this.caption.isConnected) this.table.prepend(this.caption);
+    } else this.caption?.remove();
+  }
+  update(node: PMNode): boolean {
+    if (!super.update(node)) return false;
+    this.setCaption(node);
+    return true;
+  }
+  ignoreMutation(record: MutationRecord | { type: 'selection'; target: Node }): boolean {
+    return (record.target === this.caption || this.caption?.contains(record.target as Node)) || super.ignoreMutation(record as MutationRecord);
+  }
+}
 import { renderMath } from '$lib/math';
 import { cachedHtml, isCached, whenNear, forget } from './lazy-render';
 import { openAtomEditor, closeAtomEditor } from './atom-editor';
@@ -54,6 +83,10 @@ import { citationChoices, noteChoices, refTargets } from './references';
 import { bubblePlugin, UNDERLINE_STYLE } from './bubble';
 import { poemKeymap, newPoem } from './poem';
 import { SacredView } from './sacred';
+import { InlineImageView, picturePlugins, adoptPictureSizes, liftPictures, PICTURE_META } from './image-view';
+import { findWrapping, liftTarget } from 'prosemirror-transform';
+import { COLUMNS_NAME } from '$lib/md/columns';
+import { findPlugin, findKey, setSearch, step, replaceCurrent, replaceAll, clearSearch, type FindOptions } from './find';
 
 /** The character style the U button and Ctrl+U toggle: Markdown has no underline, a named style does. */
 export const UNDERLINE = UNDERLINE_STYLE;
@@ -63,8 +96,13 @@ import { renderDocument, type DigitStyle } from '$lib/markdown';
 import { renderBlocks } from './block-renderer';
 import { usesArabicNumbers } from '$lib/md/parser';
 import { parseFrontMatter } from '$lib/frontmatter';
+import { ALIGNMENT_STYLES } from '$lib/layout/styles';
 
 const ARABIC_INDIC = '٠١٢٣٤٥٦٧٨٩';
+/** Alignment styles (layout/styles.ts ALIGNMENT_STYLES): beside a paragraph's own style. */
+const ALIGN_NAMES = Object.values(ALIGNMENT_STYLES);
+/** The marks the format painter copies. */
+const PAINTED: string[] = ['strong', 'em', 'strike', 'underline', 'char_style'];
 import { blockMarkdown } from './to-markdown';
 import { suggestionPlugin, listSuggestions, decide, decideAll, type Suggestion } from './suggest';
 import type { BibEntry } from '$lib/bibliography';
@@ -76,6 +114,10 @@ export interface WpInfo {
   charStyle: string | null;
   /** Every character style on the caret's text (styles add up, M2). */
   charStyles: string[];
+  /** The caret paragraph's alignment style, if any. */
+  alignment: string | null;
+  /** The format painter is armed. */
+  painting: boolean;
   underline: boolean;
   strong: boolean;
   em: boolean;
@@ -125,6 +167,15 @@ export interface WpOptions {
   characterStyles?(): { name: string; label: string }[];
   /** "Comment" in the selection toolbar. */
   onComment?(): void;
+  /**
+   * A picture dropped on the page or pasted: copy it into the workspace's
+   * assets and give its path (`assets/name.png`), or null when it cannot be.
+   */
+  importImage?(file: File): Promise<string | null>;
+  /** A picture's address as the page can load it (waits for the workspace folder). */
+  resolveImage?(src: string): Promise<string>;
+  /** Open the crop dialog for a picture (its loadable address and current crop). */
+  cropImage?(url: string, crop: [number, number, number, number] | null, done: (crop: [number, number, number, number] | null) => void): void;
 }
 
 /* ── node views for protected items ── */
@@ -359,7 +410,12 @@ export class WordProcessor {
       }),
       nodeViews: {
         raw_block: (node, view, getPos) => new RawBlockView(node, () => self.openSourceAt(getPos())),
-        raw_inline: (node, view, getPos) => new RawInlineView(node, () => self.openSourceAt(getPos()), self.arabicNumbers),
+        // pictures show as pictures, with their own toolbar when selected
+        // (picture blocks are drawn by prosemirror-image-plugin: picturePlugins)
+        raw_inline: (node, view, getPos) =>
+          node.attrs.kind === 'image'
+            ? new InlineImageView(node, (src) => self.resolveImage(src))
+            : new RawInlineView(node, () => self.openSourceAt(getPos()), self.arabicNumbers),
         // Quran and hadith quotations (M2): protected, the Quran text checked
         quran: (node) => new SacredView(node, self.arabicNumbers),
         hadith: (node) => new SacredView(node, self.arabicNumbers),
@@ -434,9 +490,17 @@ export class WordProcessor {
         return false;
       },
       dispatchTransaction(tr) {
+        // a picture's measured or dragged size, in the note's terms (percent of the text width)
+        tr = adoptPictureSizes(self.view.state, tr) ?? tr;
+        const picture = tr.getMeta(PICTURE_META) as { kind: string; pos: number; before?: PMNode } | undefined;
         const state = self.view.state.apply(tr);
         self.view.updateState(state);
-        if (tr.docChanged && !tr.getMeta(renderedKey)) {
+        if (picture?.kind === 'measured') {
+          // only the screen changed: the picture keeps its source, nothing is written
+          const src = picture.before && self.sources.get(picture.before);
+          const now = state.doc.nodeAt(picture.pos);
+          if (src !== undefined && now) self.sources.set(now, src);
+        } else if (tr.docChanged && !tr.getMeta(renderedKey)) {
           self.scheduleWrite();
           opts.onDocChange?.();
           // numbering in protected blocks (equations, theorems) follows edits once typing settles
@@ -446,6 +510,8 @@ export class WordProcessor {
       },
     });
     this.computeMarkdown(); // block starts
+    // the format painter paints when a selection is made with the mouse
+    this.view.dom.addEventListener('mouseup', () => setTimeout(() => this.paint(), 0));
     opts.onInfo?.(this.info());
     this.renderBlocksLater(markdown);
   }
@@ -453,9 +519,12 @@ export class WordProcessor {
   private createState(markdown: string): EditorState {
     // the note's open document when it has one (M1): no Markdown parse
     const open = this.opts.documentFor?.(markdown);
-    const { doc, sources } = open
+    const loaded = open
       ? { doc: open.doc, sources: open.sources ?? new WeakMap<PMNode, string>() }
       : markdownToDoc(markdown, { bibEntries: this.opts.bibEntries, renderBlocks: false });
+    const sources = loaded.sources;
+    // documents saved before picture blocks: their picture paragraphs become pictures
+    const doc = liftPictures(loaded.doc, sources);
     this.arabicNumbers = usesArabicNumbers(markdown, { digitStyle: this.opts.digitStyle?.() });
     this.abjadLists = /^(abjad|أبجد|ابجد)$/i.test(String(parseFrontMatter(markdown).meta['list-numbering'] ?? '').trim());
     this.sources = sources;
@@ -482,6 +551,14 @@ export class WordProcessor {
         slashMenuPlugin(() => this.slashItems()),
         // poems (M2): Enter / Tab between hemistichs and verses
         poemKeymap(),
+        // find and replace (Ctrl+F / Ctrl+H): highlighted matches
+        findPlugin(),
+        // pictures: prosemirror-image-plugin (drop, paste, resize, caption) and their toolbar
+        ...picturePlugins({
+          resolve: (src) => this.resolveImage(src),
+          importImage: opts.importImage,
+          crop: opts.cropImage,
+        }),
         triggerMenuPlugin({
           key: citeKey,
           trigger: '@',
@@ -498,6 +575,8 @@ export class WordProcessor {
         }),
         suggestionPlugin(() => opts.isSuggesting()),
         // tables: Tab / Shift+Tab move between cells; Enter does nothing (a cell is one line in Markdown)
+        // drag a column's border to size it (Word's column widths); the table keeps its caption
+        columnResizing({ View: CaptionTableView, cellMinWidth: 40, lastColumnResizable: false }),
         tableEditing(),
         keymap({
           Tab: goToNextCell(1),
@@ -534,6 +613,12 @@ export class WordProcessor {
             this.insertPageBreak();
             return true;
           },
+          // find and replace, as in Word
+          'Mod-f': () => (window.dispatchEvent(new CustomEvent('sw-find', { detail: { replace: false, query: this.selectionText()?.text ?? '' } })), true),
+          'Mod-h': () => (window.dispatchEvent(new CustomEvent('sw-find', { detail: { replace: true, query: this.selectionText()?.text ?? '' } })), true),
+          // alignment, as in Word (Ctrl+E centre, Ctrl+J justify)
+          'Mod-e': () => (this.setAlignment(this.info().alignment === 'توسيط' ? null : 'توسيط'), true),
+          'Mod-j': () => (this.setAlignment(this.info().alignment === 'ضبط' ? null : 'ضبط'), true),
           'Mod-u': () => {
             this.toggleUnderline();
             return true;
@@ -764,12 +849,131 @@ export class WordProcessor {
     this.run((state, dispatch) => {
       const tr = state.tr;
       state.doc.nodesBetween(state.selection.from, state.selection.to, (node, pos) => {
-        if (node.isTextblock) tr.setNodeMarkup(pos, undefined, { ...node.attrs, style: name });
+        if (node.isTextblock) {
+          // an alignment held as the style moves beside the new style, so it is kept
+          const cur = node.attrs.style as string | null;
+          const extra = node.attrs.extra as { classes?: string[]; style?: string } | null;
+          if (cur && ALIGN_NAMES.includes(cur) && name && !ALIGN_NAMES.includes(name)) {
+            tr.setNodeMarkup(pos, undefined, { ...node.attrs, style: name, extra: { ...(extra ?? {}), classes: [...(extra?.classes ?? []), cur] } });
+          } else tr.setNodeMarkup(pos, undefined, { ...node.attrs, style: name });
+        }
         return !node.isTextblock;
       });
       if (dispatch) dispatch(tr);
       return true;
     });
+  }
+
+  /**
+   * Align the selected paragraphs (Word's alignment buttons): an alignment
+   * style beside the paragraph's own style; null removes it.
+   */
+  setAlignment(name: string | null) {
+    this.run((state, dispatch) => {
+      const tr = state.tr;
+      state.doc.nodesBetween(state.selection.from, state.selection.to, (node, pos) => {
+        if (!node.isTextblock) return true;
+        const extra = node.attrs.extra as { classes?: string[]; style?: string } | null;
+        let style = node.attrs.style as string | null;
+        const classes = (extra?.classes ?? []).filter((c) => !ALIGN_NAMES.includes(c));
+        if (style && ALIGN_NAMES.includes(style)) style = classes.shift() ?? null;
+        if (name) {
+          if (style) classes.push(name);
+          else style = name;
+        }
+        const nextExtra = classes.length || extra?.style ? { ...(extra?.style ? { style: extra.style } : {}), classes } : null;
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, style, extra: nextExtra });
+        return false;
+      });
+      if (dispatch) dispatch(tr);
+      return true;
+    });
+  }
+
+  /** An image's address as the page can load it, once the workspace is known. */
+  resolveImage(src: string): Promise<string> {
+    return this.opts.resolveImage ? this.opts.resolveImage(src) : Promise.resolve(this.assetUrl(src));
+  }
+
+  /** An image's address as the page can load it (assets/… in the workspace). */
+  assetUrl(src: string): string {
+    if (!/^assets\//.test(src) || !this.opts.resolveAssets) return src;
+    const m = /src="([^"]*)"/.exec(this.opts.resolveAssets(`src="${src}"`));
+    return m ? m[1] : src;
+  }
+
+  /* ── find and replace (find.ts) ── */
+
+  /** Search the document; returns the number of matches and the current one (0-based). */
+  find(query: string, o: FindOptions): { count: number; current: number } {
+    this.view.dispatch(setSearch(this.view.state, query, o));
+    const s = findKey.getState(this.view.state);
+    if (s && s.current >= 0) {
+      const tr = step(this.view.state, 1);
+      // step moves on; go back to the first match at or after the caret
+      if (tr) this.view.dispatch(step(this.view.state.apply(tr), -1) ?? tr);
+    }
+    const after = findKey.getState(this.view.state);
+    return { count: after?.matches.length ?? 0, current: after?.current ?? -1 };
+  }
+
+  findStep(dir: 1 | -1): { count: number; current: number } {
+    const tr = step(this.view.state, dir);
+    if (tr) this.view.dispatch(tr);
+    const s = findKey.getState(this.view.state);
+    return { count: s?.matches.length ?? 0, current: s?.current ?? -1 };
+  }
+
+  replaceOne(text: string): { count: number; current: number } {
+    const tr = replaceCurrent(this.view.state, text);
+    if (tr) this.view.dispatch(tr);
+    return this.findStep(1);
+  }
+
+  replaceEvery(text: string): number {
+    const r = replaceAll(this.view.state, text);
+    if (!r) return 0;
+    this.view.dispatch(r.tr);
+    return r.count;
+  }
+
+  clearFind() {
+    this.view.dispatch(clearSearch(this.view.state));
+  }
+
+  /* ── the format painter: copy the caret's formatting, paint it on the next selection ── */
+  private painter: { marks: readonly Mark[]; style: string | null; extra: unknown } | null = null;
+
+  /** Arm the painter with the formatting at the caret (a second call disarms it). */
+  togglePainter() {
+    if (this.painter) {
+      this.painter = null;
+    } else {
+      const { $from } = this.view.state.selection;
+      const marks = (this.view.state.storedMarks ?? $from.marks()).filter((m) => PAINTED.includes(m.type.name));
+      this.painter = { marks, style: $from.parent.attrs.style ?? null, extra: $from.parent.attrs.extra ?? null };
+    }
+    this.view.dom.classList.toggle('wp-painting', !!this.painter);
+    this.opts.onInfo?.(this.info());
+    this.view.focus();
+  }
+
+  /** Paint the armed formatting on the selection (called when a selection is made). */
+  private paint() {
+    const p = this.painter;
+    const { from, to, empty } = this.view.state.selection;
+    if (!p || empty) return;
+    const tr = this.view.state.tr;
+    for (const name of PAINTED) tr.removeMark(from, to, S.marks[name]);
+    for (const m of p.marks) tr.addMark(from, to, m);
+    this.view.state.doc.nodesBetween(from, to, (node, pos) => {
+      if (node.isTextblock) tr.setNodeMarkup(pos, undefined, { ...node.attrs, style: p.style, extra: p.extra });
+      return !node.isTextblock;
+    });
+    this.view.dispatch(tr);
+    this.painter = null;
+    this.view.dom.classList.remove('wp-painting');
+    this.opts.onInfo?.(this.info());
   }
 
   /** 0 = paragraph, 1–6 = heading. */
@@ -1252,6 +1456,47 @@ export class WordProcessor {
     });
   }
 
+  /**
+   * Columns for part of the document (Word's Columns): the selected blocks go
+   * into a `::: أعمدة n` section; inside one already, `n` changes its count
+   * and 1 takes the blocks out again.
+   */
+  setColumns(n: number) {
+    this.run((state, dispatch) => {
+      const { $from, $to } = state.selection;
+      // already in a column section: change it
+      for (let d = $from.depth; d > 0; d--) {
+        const node = $from.node(d);
+        if (node.type === S.nodes.container && node.attrs.kind === 'columns') {
+          const pos = $from.before(d);
+          if (!dispatch) return true;
+          if (n <= 1) {
+            const range = state.doc.resolve(pos + 1).blockRange(state.doc.resolve(pos + node.nodeSize - 1));
+            const target = range && liftTarget(range);
+            if (range && target !== null && target !== undefined) dispatch(state.tr.lift(range, target));
+          } else {
+            dispatch(state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, open: `::: ${COLUMNS_NAME} ${n}`, cls: `sw-columns cols-${n}`, label: '' }));
+          }
+          return true;
+        }
+      }
+      if (n <= 1) return false;
+      const range = $from.blockRange($to);
+      if (!range) return false;
+      // the section takes the place (and the blank lines before it) of the first block it holds
+      const gap = range.parent.child(range.startIndex).attrs.gap ?? '\n\n';
+      const wrapping = findWrapping(range, S.nodes.container, { open: `::: ${COLUMNS_NAME} ${n}`, kind: 'columns', cls: `sw-columns cols-${n}`, label: '', gap });
+      if (!wrapping) return false;
+      if (dispatch) dispatch(state.tr.wrap(range, wrapping).scrollIntoView());
+      return true;
+    });
+  }
+
+  /** Sort the table's body rows by the caret's column. */
+  sortTable(ascending: boolean) {
+    this.run(sortTable(ascending));
+  }
+
   tableCommand(
     name: 'addRowAfter' | 'addRowBefore' | 'addColumnAfter' | 'addColumnBefore' | 'deleteRow' | 'deleteColumn' | 'deleteTable' | 'mergeCells' | 'splitCell',
   ) {
@@ -1553,6 +1798,12 @@ export class WordProcessor {
       headingLevel: block.type.name === 'heading' ? block.attrs.level : 0,
       charStyle,
       charStyles,
+      alignment: (() => {
+        if (!block.isTextblock) return null;
+        const names = [block.attrs.style, ...((block.attrs.extra?.classes as string[] | undefined) ?? [])];
+        return names.find((n) => n && ALIGN_NAMES.includes(n)) ?? null;
+      })(),
+      painting: !!this.painter,
       underline: has('underline'),
       strong: has('strong'),
       em: has('em'),

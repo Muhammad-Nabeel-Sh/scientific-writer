@@ -8,6 +8,7 @@
   import Fuse from "fuse.js";
   import { t } from "$lib/i18n";
   import { dialogA11y } from "$lib/dialog-a11y";
+  import Icon from "./Icon.svelte";
   import { appCommands, commandLabel, type AppCommand } from "$lib/commands/registry";
 
   const dispatch = createEventDispatcher<{ close: void }>();
@@ -61,8 +62,8 @@
     <ul id="palette-list" bind:this={list} role="listbox">
       {#each results.slice(0, 60) as r, i (r.c.id)}
         <li role="option" aria-selected={i === index} class:on={i === index}>
-          <button on:click={() => run(r.c)} on:mousemove={() => (index = i)}>
-            <span class="ic" aria-hidden="true">{r.c.icon}</span>
+          <button class="wp-menu-item" class:active={i === index} on:click={() => run(r.c)} on:mousemove={() => (index = i)}>
+            <span class="ic" aria-hidden="true"><Icon name={r.c.icon} size={18} /></span>
             <span class="lb">{r.label}</span>
             <span class="tab">{r.tab}</span>
             {#if r.c.keys}<kbd>{r.c.keys}</kbd>{/if}
@@ -77,14 +78,15 @@
 
 <style>
   .overlay { position: fixed; inset: 0; z-index: 3000; background: rgba(0, 0, 0, 0.35); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
-  .palette { width: min(92vw, 560px); background: var(--bg-popup, #222); color: var(--fg); border: 1px solid var(--border-strong, #333); border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); overflow: hidden; font-family: var(--font-sans); }
-  input { width: 100%; box-sizing: border-box; padding: 12px 14px; border: none; border-bottom: 1px solid var(--border-strong, #333); background: transparent; color: inherit; font: inherit; font-size: 1rem; outline: none; }
+  .palette { width: min(92vw, 560px); background: var(--bg-popup, var(--field)); color: var(--fg); border: 1px solid var(--border-strong, var(--hairline)); border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); overflow: hidden; font-family: var(--font-sans); }
+  input { width: 100%; box-sizing: border-box; padding: 12px 14px; border: none; border-bottom: 1px solid var(--border-strong, var(--hairline)); background: transparent; color: inherit; font: inherit; font-size: 1rem; outline: none; }
   ul { list-style: none; margin: 0; padding: 4px; max-height: 50vh; overflow-y: auto; }
-  li button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border: none; border-radius: 6px; background: none; color: inherit; cursor: pointer; text-align: start; font: inherit; font-size: 0.88rem; }
-  li.on button { background: var(--bg-hover); }
-  .ic { width: 28px; text-align: center; }
-  .lb { flex: 1; }
-  .tab { color: var(--fg-muted); font-size: 0.75rem; }
-  kbd { color: var(--fg-muted); font-size: 0.72rem; font-family: inherit; direction: ltr; }
+  li button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border: none; border-radius: 9px; background: none; color: inherit; cursor: pointer; text-align: start; font: inherit; font-size: 0.88rem; min-width: 0; }
+  li.on button { background: var(--sel); }
+  .ic { width: 28px; flex-shrink: 0; display: inline-flex; justify-content: center; color: var(--fg-muted); }
+  li.on .ic { color: var(--accent); }
+  .lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab { flex-shrink: 0; color: var(--fg-muted); font-size: 0.75rem; white-space: nowrap; }
+  kbd { flex-shrink: 0; color: var(--fg-muted); font-size: 0.72rem; font-family: var(--font-mono); direction: ltr; unicode-bidi: isolate; padding: 1px 6px; border-radius: 6px; background: var(--field); box-shadow: inset 0 0 0 1px var(--glass-edge); white-space: nowrap; }
   .empty { padding: 10px; color: var(--fg-muted); font-size: 0.85rem; }
 </style>

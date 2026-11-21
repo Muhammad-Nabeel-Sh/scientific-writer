@@ -7,6 +7,7 @@
  * as the preview (src/lib/md/parser.ts), so numbering, labels, captions and
  * syntax are identical in every output.
  */
+import { columnCount } from '../md/columns';
 import type Token from 'markdown-it/lib/token.mjs';
 import { citationRealKey } from '../bibliography';
 import { parsePoem } from '../md/parser';
@@ -220,6 +221,7 @@ function table(c: Cursor, open: Token): TableNode {
     caption: meta?.caption || undefined,
     id: meta?.id,
     number: meta?.number,
+    ...(open.meta?.widths ? { widths: open.meta.widths as number[] } : {}),
   };
 }
 
@@ -250,6 +252,7 @@ function blocks(c: Cursor, close?: string): BlockNode[] {
             caption: img.content || undefined,
             id: fig?.id,
             number: fig?.number,
+            ...(img.meta?.imgAttrs ? { look: img.meta.imgAttrs } : {}),
           });
         } else {
           out.push({ type: 'paragraph', children: inlineOf(inline), ...blockStyle(t) });
@@ -313,6 +316,12 @@ function blocks(c: Cursor, close?: string): BlockNode[] {
           number: a?.number,
           children: blocks(c, 'container_academic_close'),
         });
+        break;
+      }
+
+      case 'container_columns_open': {
+        const count = columnCount(t.info) ?? 2;
+        out.push({ type: 'columns', count, children: blocks(c, 'container_columns_close') });
         break;
       }
 

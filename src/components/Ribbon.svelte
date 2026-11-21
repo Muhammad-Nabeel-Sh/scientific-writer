@@ -20,6 +20,7 @@
   import { focusWriting } from "$lib/writer";
   import { docZoom } from "$lib/ui/view-settings";
   import { pagedMode } from "$lib/publish/store";
+  import { bookMode } from "$lib/publish/book";
   import { noteContent } from "$lib/stores";
   import { projectLayout } from "$lib/layout-workspace";
   import { resolveLayout } from "$lib/layout";
@@ -46,7 +47,7 @@
   const view = (mode: string) => window.dispatchEvent(new CustomEvent("sw-view", { detail: { mode } }));
 
   // re-read the commands' state whenever what they show can change
-  $: state = [$wpInfo, $inspectorTab, $appMode, $suggestMode, $focusWriting, $docZoom, $pagedMode];
+  $: state = [$wpInfo, $inspectorTab, $appMode, $suggestMode, $focusWriting, $docZoom, $pagedMode, $bookMode];
   const tabsFor = (_s: unknown[]) => visibleTabs();
   const groupsFor = (_s: unknown[], id: RibbonTab) => ribbonGroups(id, appCommands());
   $: tabs = tabsFor(state);
@@ -155,27 +156,27 @@
   .ribbon { margin: 0 8px; border-radius: 0 0 16px 16px; border-top: none; flex-shrink: 0; font-family: var(--font-sans); position: relative; z-index: 5; }
   .ribbon-tabs { display: flex; align-items: center; gap: 4px; padding: 6px 12px 4px; }
   .rtab { padding: 5px 14px; border: none; border-radius: 10px; background: none; color: var(--fg-muted); font: inherit; font-size: 0.88rem; cursor: pointer; transition: color 0.15s, box-shadow 0.15s; }
-  .rtab:hover { color: var(--fg); }
-  .rtab.on { color: var(--fg); background: var(--btn-bg); box-shadow: var(--press); font-weight: 600; }
+  .rtab:hover { color: var(--fg); background: var(--hover-tint); }
+  .rtab.on { background: var(--sel); color: var(--sel-fg); box-shadow: var(--sel-edge); font-weight: 600; }
   .rtab.context { font-style: italic; }
   .grow { flex: 1; }
   .inspector { display: inline-flex; gap: 4px; padding-inline-end: 8px; margin-inline-end: 4px; border-inline-end: 1px solid var(--hairline); }
   .mini { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 9px; background: var(--btn-bg); color: var(--fg-muted); box-shadow: var(--raise-sm); cursor: pointer; }
-  .mini:hover { color: var(--fg); }
-  .mini.on { color: var(--fg); box-shadow: var(--press); }
+  .mini:hover { color: var(--fg); background: var(--hover-tint); box-shadow: var(--hover-edge); }
+  .mini.on { background: var(--sel); color: var(--sel-fg); box-shadow: var(--sel-edge); }
   .ribbon-body { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; padding: 6px 12px 10px; min-height: 84px; }
-  .group { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; padding: 6px 8px 4px; border-radius: 14px; background: var(--well); box-shadow: var(--inset-soft); }
+  .group { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; padding: 6px 8px 4px; border-radius: 14px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-edge); }
   .cmds { display: flex; gap: 6px; flex-wrap: wrap; }
-  .cmd { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 66px; min-height: 58px; padding: 6px 4px; border: none; border-radius: 12px; background: var(--btn-bg); color: var(--fg); box-shadow: var(--raise-sm); cursor: pointer; font: inherit; transition: box-shadow 0.12s, transform 0.12s; }
-  .cmd:hover { box-shadow: var(--raise); }
-  .cmd:active { box-shadow: var(--press); transform: translateY(1px); }
-  .cmd.on { box-shadow: var(--press); }
-  .cmd.on::after { content: ""; width: 14px; height: 2px; border-radius: 2px; background: var(--accent); margin-top: -2px; }
+  .cmd { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 66px; min-height: 58px; padding: 6px 4px; border: none; border-radius: 12px; background: transparent; color: var(--fg); box-shadow: none; cursor: pointer; font: inherit; transition: background 0.12s, box-shadow 0.12s; }
+  .cmd:hover { background: var(--hover-tint); box-shadow: var(--hover-edge); }
+  .cmd:active { background: var(--sel); color: var(--sel-fg); box-shadow: var(--sel-edge); }
+  .cmd.on .lb { color: var(--sel-fg); }
+  .cmd.on { background: var(--sel); color: var(--sel-fg); box-shadow: var(--sel-edge); }
   .cmd:focus-visible, .rtab:focus-visible, .mini:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .lb { font-size: 0.7rem; color: var(--fg-muted); line-height: 1.2; text-align: center; max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .glabel { font-size: 0.66rem; color: var(--fg-muted); text-align: center; opacity: 0.75; }
   .styles { display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
-  .well { height: 26px; min-width: 150px; padding: 0 8px; border: none; border-radius: 9px; background: var(--well); color: var(--fg); box-shadow: var(--inset-soft); font: inherit; font-size: 0.82rem; }
+  .well { height: 26px; min-width: 150px; padding: 0 8px; border: none; border-radius: 9px; background: var(--field); color: var(--fg); box-shadow: inset 0 0 0 1px var(--glass-edge); font: inherit; font-size: 0.82rem; }
   .well:disabled { opacity: 0.5; }
   @media (prefers-reduced-motion: reduce) { .cmd, .rtab { transition: none; } }
 </style>

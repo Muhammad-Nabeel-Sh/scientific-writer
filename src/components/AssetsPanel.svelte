@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { get } from "svelte/store";
+  import { editorApi } from "$lib/stores";
   import { createEventDispatcher, onMount } from 'svelte';
   import { getWorkspaceDir, listAssets, deleteAssetFile, copyFile } from '$lib/fs';
   import { invoke } from '@tauri-apps/api/core';
@@ -65,13 +67,15 @@
   function insertMarkdown(name: string) {
     const ext = name.split('.').pop()?.toLowerCase();
     if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(ext || '')) {
-      const md = `![${name}](assets/${name})`;
-      // Insert into editor via clipboard-like approach
-      navigator.clipboard.writeText(md).then(() => {
-        /* user can paste */
-      });
+      // a picture at the caret, as a figure of its own (centred, 75 % wide: change it on the picture's toolbar)
+      const md = `\n![${name.replace(/\.[^.]+$/, '')}](assets/${name}){width=75% .صورة-وسط}\n`;
+      const api = get(editorApi);
+      if (api) api.insertAtCursor(md);
+      else void navigator.clipboard.writeText(md);
+      dispatch('close');
     }
   }
+
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -186,8 +190,8 @@
     transition: border-color 0.15s, background 0.15s;
     position: relative;
   }
-  .asset-card:hover { border-color: var(--accent); background: #222; }
-  .asset-card.selected { border-color: var(--accent); background: #2a2030; }
+  .asset-card:hover { border-color: var(--accent); background: var(--field); }
+  .asset-card.selected { border-color: var(--accent); background: var(--field); }
   .thumb {
     width: 100%; height: 80px;
     object-fit: cover;
@@ -204,11 +208,11 @@
     display: flex; gap: 4px; margin-top: 4px;
   }
   .act-btn {
-    background: #2a2a2a; border: none;
+    background: var(--btn-bg); border: none;
     cursor: pointer; padding: 2px 6px;
     border-radius: 4px; font-size: 0.8rem;
   }
-  .act-btn:hover { background: #444; }
+  .act-btn:hover { background: var(--btn-bg); }
   .act-btn.danger:hover { background: #4a1a1a; }
   .preview-area {
     border-top: 1px solid var(--border);
@@ -217,7 +221,7 @@
     overflow: hidden;
     display: flex;
     justify-content: center;
-    background: #111;
+    background: var(--field);
     border-radius: 0 0 10px 10px;
   }
   .preview-img {

@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * The title bar (U1): the File menu (U4), the document's name (renamed in
-   * place), whether it is saved, the view switcher, the command palette and
+   * The title bar (U1): the file actions as icons, the open documents (renamed
+   * in place), whether it is saved, the view switcher, the command palette and
    * the theme. Actions go out as window events the owners listen to.
    */
   import { t } from "$lib/i18n";
@@ -20,50 +20,29 @@
 
   $: dirty = $activeNoteId ? !!$openTabs.get($activeNoteId)?.dirty : false;
 
-  /* ── the File menu (U4) ── */
-  let fileOpen = false;
-  type Item = { label: Parameters<typeof t>[0]; keys?: string; run: () => void } | "sep";
-  const items: Item[] = [
-    { label: "fileMenu.home", run: () => activeNoteId.set(null) },
-    "sep",
-    { label: "fileMenu.newPage", keys: "Ctrl+N", run: () => emit("add-note") },
-    { label: "fileMenu.newProject", run: () => emit("sw-new-project") },
-    { label: "fileMenu.openWorkspace", run: () => emit("sw-open-workspace") },
-    { label: "fileMenu.import", run: () => emit("sw-import") },
-    "sep",
-    { label: "fileMenu.exportWord", run: () => emit("sw-export", "docx") },
-    { label: "fileMenu.exportPdf", run: () => emit("sw-export", "pdf") },
-    { label: "fileMenu.exportLatex", run: () => emit("sw-export", "latex") },
-    { label: "fileMenu.exportTypst", run: () => emit("sw-export", "typst") },
-    { label: "fileMenu.exportMarkdown", run: () => emit("sw-export", "markdown") },
-    "sep",
-    { label: "fileMenu.properties", run: () => emit("sw-inspector", "page") },
-    { label: "fileMenu.convert", run: () => emit("open-migration") },
-    { label: "fileMenu.about", run: () => emit("sw-about") },
+  /*
+   * The file actions, as small icons (the File menu is gone): home, new page,
+   * new project, open a workspace, import, Word, PDF and the document's
+   * properties. Other exports are on the ribbon's نشر tab and in the palette.
+   */
+  const actions: { icon: string; label: Parameters<typeof t>[0]; run: () => void }[] = [
+    { icon: "home", label: "fileMenu.home", run: () => activeNoteId.set(null) },
+    { icon: "plus", label: "fileMenu.newPage", run: () => emit("add-note") },
+    { icon: "folderPlus", label: "fileMenu.newProject", run: () => emit("sw-new-project") },
+    { icon: "folder", label: "fileMenu.openWorkspace", run: () => emit("sw-open-workspace") },
+    { icon: "import", label: "fileMenu.import", run: () => emit("sw-import") },
+    { icon: "fileText", label: "fileMenu.exportWord", run: () => emit("sw-export", "docx") },
+    { icon: "printer", label: "fileMenu.exportPdf", run: () => emit("sw-export", "pdf") },
+    { icon: "info", label: "fileMenu.properties", run: () => emit("sw-inspector", "page") },
   ];
-  function run(item: Exclude<Item, "sep">) {
-    fileOpen = false;
-    item.run();
-  }
-  function menuKeys(e: KeyboardEvent) {
-    if (e.key === "Escape") fileOpen = false;
-  }
 </script>
 
-<svelte:window on:click={() => (fileOpen = false)} on:keydown={menuKeys} />
 
 <header class="titlebar glass" dir="rtl">
-  <div class="file">
-    <button class="tb-btn menu" aria-haspopup="menu" aria-expanded={fileOpen} title={t("fileMenu.title")} on:click|stopPropagation={() => (fileOpen = !fileOpen)}><Icon name="menu" size={18} /><span>{t("fileMenu.title")}</span></button>
-    {#if fileOpen}
-      <div class="file-menu glass-pop" role="menu" tabindex="-1" on:click|stopPropagation on:keydown={menuKeys}>
-        {#each items as item}
-          {#if item === "sep"}<hr />{:else}
-            <button role="menuitem" on:click={() => run(item)}><span>{t(item.label)}</span>{#if item.keys}<kbd>{item.keys}</kbd>{/if}</button>
-          {/if}
-        {/each}
-      </div>
-    {/if}
+  <div class="actions" role="toolbar" aria-label={t("fileMenu.title")}>
+    {#each actions as a (a.icon)}
+      <button class="ico" title={t(a.label)} aria-label={t(a.label)} on:click={a.run}><Icon name={a.icon} size={17} /></button>
+    {/each}
   </div>
 
   <div class="doc">
@@ -82,16 +61,12 @@
 <style>
   .titlebar { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 10px; margin: 8px 8px 0; border-radius: 16px 16px 0 0; color: var(--fg); flex-shrink: 0; font-family: var(--font-sans); position: relative; z-index: 6; }
   .tb-btn { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: none; border-radius: 11px; background: var(--btn-bg); color: inherit; box-shadow: var(--raise-sm); cursor: pointer; font: inherit; font-size: 0.85rem; }
-  .tb-btn:hover { box-shadow: var(--raise); }
-  .tb-btn[aria-expanded="true"] { box-shadow: var(--press); }
+  .tb-btn:hover { background: var(--hover-tint); box-shadow: var(--hover-edge); }
   .tb-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .menu { font-weight: 600; }
-  .file { position: relative; }
-  .file-menu { position: absolute; top: 40px; inset-inline-start: 0; z-index: 2000; min-width: 250px; padding: 6px; border-radius: 14px; }
-  .file-menu button { display: flex; justify-content: space-between; gap: 16px; width: 100%; padding: 7px 10px; border: none; border-radius: 9px; background: none; color: inherit; text-align: start; cursor: pointer; font: inherit; font-size: 0.86rem; }
-  .file-menu button:hover, .file-menu button:focus-visible { background: var(--hairline); }
-  .file-menu kbd { color: var(--fg-muted); font-size: 0.75rem; font-family: inherit; direction: ltr; }
-  .file-menu hr { border: none; border-top: 1px solid var(--hairline); margin: 4px 0; }
+  .actions { display: flex; align-items: center; gap: 2px; padding-inline-end: 8px; border-inline-end: 1px solid var(--hairline); }
+  .ico { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 9px; background: transparent; color: var(--fg-muted); cursor: pointer; }
+  .ico:hover { color: var(--fg); background: var(--hover-tint); box-shadow: var(--hover-edge); }
+  .ico:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .doc { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; height: 100%; }
   .state { font-size: 0.74rem; color: var(--fg-muted); white-space: nowrap; }
   .state.dirty { font-style: italic; }

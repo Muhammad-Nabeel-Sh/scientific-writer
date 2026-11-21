@@ -49,7 +49,7 @@ function inline(nodes: InlineNode[]): string {
   return out;
 }
 
-function table(header: TableRowNode[], body: TableRowNode[]): string {
+function table(header: TableRowNode[], body: TableRowNode[], widths?: number[]): string {
   const first = header[0] ?? body[0];
   if (!first) return '';
   // merged cells (M2): a grid table (Pandoc 3 keeps its spans)
@@ -60,9 +60,12 @@ function table(header: TableRowNode[], body: TableRowNode[]): string {
   const cell = (c: { children: InlineNode[] }) => inline(c.children);
   const row = (r: TableRowNode) => '| ' + r.cells.map(cell).join(' | ') + ' |';
   const head = header[0] ? row(header[0]) : '| ' + Array(cols).fill(' ').join(' | ') + ' |';
+  // column widths: Pandoc reads relative widths from the dashes when the row is wider than its 72 columns
+  const dash = (i: number) => (widths && widths.length === cols ? Math.max(3, Math.round(widths[i] * 90)) : 3);
   const align = Array.from({ length: cols }, (_, i) => {
     const a = first.cells[i]?.align;
-    return a === 'center' ? ':---:' : a === 'right' ? '---:' : '---';
+    const n = dash(i);
+    return a === 'center' ? ':' + '-'.repeat(Math.max(1, n - 2)) + ':' : a === 'right' ? '-'.repeat(n - 1) + ':' : '-'.repeat(n);
   });
   const lines = [head, '| ' + align.join(' | ') + ' |'];
   for (const r of body) lines.push(row(r));
@@ -107,7 +110,7 @@ function block(node: BlockNode): string {
       return `![${escapePandoc(node.caption || node.alt)}](${node.src})${id}\n\n`;
     }
     case 'table':
-      return table(node.header, node.body);
+      return table(node.header, node.body, node.widths);
     case 'mathBlock':
       return `$$\n${node.value}\n$$\n\n`;
     case 'footnoteDefinition':
@@ -117,6 +120,7 @@ function block(node: BlockNode): string {
         .map((v) => `${escapePandoc(v.sadr)}${v.ajuz ? ` \\\\ ${escapePandoc(v.ajuz)}` : ''}\\\\`)
         .join('\n') + '\n\n';
     case 'academicBlock':
+    case 'columns':
     case 'matn':
     case 'sharh':
     case 'hashiyah':

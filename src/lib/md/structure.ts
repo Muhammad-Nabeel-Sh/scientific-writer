@@ -14,6 +14,7 @@
  *   sw_number          equations, figures, tables, citations, dir attributes
  *   sw_resolve         [ref:…] cross-references (after all numbers are known)
  */
+import { imageHtmlAttrs, type ImageAttrs } from './image-attrs';
 import type MarkdownIt from 'markdown-it';
 import type StateCore from 'markdown-it/lib/rules_core/state_core.mjs';
 import type Token from 'markdown-it/lib/token.mjs';
@@ -264,11 +265,14 @@ function number(state: StateCore): void {
             figNum++;
             const src = c.attrGet('src') || '';
             const alt = c.content || '';
-            const id = figureId(src, figIds);
+            // a figure named in its options (`#label`) keeps that name for cross-references
+            const named = (c.meta?.imgAttrs as ImageAttrs | undefined)?.label;
+            const id = named && !figIds.has(named) ? named : figureId(src, figIds);
+            figIds.add(id);
             const lang = labelLanguage(env, alt);
             const label = LABELS.figure[lang];
             c.meta = { ...(c.meta || {}), figure: { id, number: figNum, label, lang } };
-            env.figures.push({ id, number: figNum, src, caption: alt.trim() });
+            env.figures.push({ id, number: figNum, src, caption: alt.trim(), label: named });
           } else if (c.type === 'sw_citation') {
             c.meta.formatted = citations.formatGroup(c.meta.keys);
           }
@@ -319,6 +323,13 @@ function resolver(blockRefText: () => BlockRefText | null) {
         if (kind === 'eq') {
           const eq = eqs.get(ref);
           if (eq) c.meta.target = { id: eq.id, text: `(${formatNumber(env, eq.number)})`, cls: 'eq-ref' };
+        } else if (kind === 'fig') {
+          // a figure, by its name or its number: "الشكل ٣"
+          const f = env.figures.find((x) => x.id === ref || x.label === ref || String(x.number) === ref);
+          if (f) {
+            const lang = docLang ?? (env.arabicNumbers === false ? 'en' : 'ar');
+            c.meta.target = { id: f.id, text: `${LABELS.figure[lang]} ${formatNumber(env, f.number, lang)}`, cls: 'fig-ref' };
+          }
         } else {
           const b = blocks.get(`${kind}:${ref}`);
           const label = b && text ? text(b.type, formatNumber(env, b.number), b.lang ?? docLang) : null;
@@ -347,10 +358,14 @@ function renderers(md: MarkdownIt): void {
     const title = token.attrGet('title');
     const fig = token.meta?.figure as { id: string; number: number; label: string; lang: 'ar' | 'en' } | undefined;
     const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
-    const img = `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy"${titleAttr} />`;
+    // size, placement and wrapping (md/image-attrs.ts)
+    const look = imageHtmlAttrs(token.meta?.imgAttrs as ImageAttrs | undefined);
+    const sized = look.style || look.imgStyle ? ` style="${[!fig ? look.style : '', look.imgStyle].filter(Boolean).join(';')}"` : '';
+    const img = `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy"${titleAttr}${sized}${!fig && look.cls ? ` class="${look.cls}"` : ''} />`;
     if (!fig) return img;
     const captionText = alt ? `: ${escapeHtml(alt)}` : '';
-    return `<figure class="figure" id="${fig.id}">\n    ${img}\n    <figcaption dir="auto">${fig.label} ${formatNumber(env, fig.number, fig.lang)}${captionText}</figcaption>\n  </figure>`;
+    const figStyle = look.style ? ` style="${look.style}"` : '';
+    return `<figure class="figure${look.cls ? ' ' + look.cls : ''}" id="${fig.id}"${figStyle}>\n    ${img}\n    <figcaption dir="auto">${fig.label} ${formatNumber(env, fig.number, fig.lang)}${captionText}</figcaption>\n  </figure>`;
   };
 
   md.renderer.rules.table_open = (tokens: Token[], idx: number, _o, env: RenderEnv) => {

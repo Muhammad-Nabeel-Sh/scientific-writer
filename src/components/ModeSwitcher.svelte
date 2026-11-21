@@ -102,8 +102,8 @@
     padding: 3px;
     border: none;
     border-radius: 12px;
-    background: var(--well);
-    box-shadow: var(--inset-soft);
+    background: var(--glass);
+    box-shadow: inset 0 0 0 1px var(--glass-edge);
     flex-shrink: 0;
   }
   .mode {
@@ -121,8 +121,8 @@
     transition: background 0.15s, color 0.15s;
   }
   .mode.source { padding: 3px 7px; margin-inline-start: 4px; border-inline-start: 1px solid var(--border); border-radius: 0 6px 6px 0; }
-  .mode:hover { color: var(--fg); background: var(--bg-hover); }
-  .mode.active { background: var(--btn-bg); color: var(--fg); box-shadow: var(--press); font-weight: 600; }
+  .mode:hover { color: var(--fg); background: var(--hover-tint); }
+  .mode.active { background: var(--sel); color: var(--sel-fg); box-shadow: var(--sel-edge); font-weight: 600; }
   .icon svg {
     width: 14px;
     height: 14px;

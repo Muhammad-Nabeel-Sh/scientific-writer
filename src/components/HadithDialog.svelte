@@ -164,7 +164,7 @@
   .close-btn:hover { color: var(--fg); background: var(--bg-hover); }
   .search-input {
     margin: 0.75rem 1rem; padding: 0.6rem 0.8rem; border-radius: 6px;
-    border: 1px solid var(--border); background: #2a2a2a; color: var(--fg);
+    border: 1px solid var(--border); background: var(--btn-bg); color: var(--fg);
     font-family: var(--font-serif); font-size: 1rem; direction: rtl;
   }
   .search-input:focus { outline: none; border-color: var(--accent); }
@@ -174,7 +174,7 @@
     display: flex; flex-direction: column; gap: 4px;
   }
   .bar {
-    height: 3px; background: #333; border-radius: 2px; overflow: hidden;
+    height: 3px; background: var(--btn-bg); border-radius: 2px; overflow: hidden;
   }
   .bar::after {
     content: ''; display: block; height: 100%; width: 30%;

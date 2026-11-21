@@ -103,7 +103,7 @@
 {#if problem}<p class="problem">{problem}</p>{/if}
 
 <style>
-  .who { display: block; font-size: 0.75em; color: #8a8a8a; }
+  .who { display: block; font-size: 0.75em; color: var(--fg-muted); }
   .author { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; margin-top: 0.5rem; }
   .author input { flex: 1; min-width: 0; }
   h4 { font-size: 0.8rem; color: var(--fg-muted); margin: 0.9rem 0 0.4rem; font-weight: 600; }
@@ -149,7 +149,7 @@
   del { color: #e57373; }
   ins { color: #81c784; text-decoration: none; }
   q { color: var(--fg-muted); font-size: 0.75rem; }
-  .detached { font-size: 0.7rem; color: #e37400; }
+  .detached { font-size: 0.7rem; color: var(--warn); }
   .actions { display: flex; gap: 4px; margin-top: 5px; }
-  .problem { font-size: 0.75rem; color: #e37400; }
+  .problem { font-size: 0.75rem; color: var(--warn); }
 </style>

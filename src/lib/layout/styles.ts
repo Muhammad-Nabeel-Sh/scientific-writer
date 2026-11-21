@@ -42,7 +42,20 @@ export interface TextStyle {
   /** Draw a rule above / a frame. */
   ruleAbove?: boolean;
   frame?: boolean;
+  /** Keep on the same page as the next paragraph (headings, captions above tables). */
+  keepWithNext?: boolean;
 }
+
+/**
+ * Alignment styles (Word's alignment buttons): added to a paragraph beside its
+ * own style, so "centre this paragraph" stays a named style, never CSS.
+ */
+export const ALIGNMENT_STYLES: Record<TextAlign, string> = {
+  start: 'محاذاة-يمين',
+  center: 'توسيط',
+  end: 'محاذاة-يسار',
+  justify: 'ضبط',
+};
 
 const NAME_RE = /^[\p{L}\p{N}_-]+$/u;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -87,6 +100,10 @@ export const DEFAULT_STYLES: TextStyle[] = [
   { name: 'اقتباس', kind: 'paragraph', labelAr: 'اقتباس', size: 0.95, indentStart: 2, indentEnd: 2, lineHeight: 1.7 },
   { name: 'تعريف', kind: 'paragraph', labelAr: 'تعريف', frame: true, indentStart: 0.5, indentEnd: 0.5, spaceBefore: 0.5, spaceAfter: 0.5 },
   { name: 'عنوان-فصل', kind: 'paragraph', labelAr: 'عنوان فصل', size: 1.8, bold: true, align: 'center', spaceBefore: 2, spaceAfter: 1.5 },
+  { name: 'محاذاة-يمين', kind: 'paragraph', labelAr: 'محاذاة لليمين', align: 'start' },
+  { name: 'توسيط', kind: 'paragraph', labelAr: 'توسيط', align: 'center' },
+  { name: 'محاذاة-يسار', kind: 'paragraph', labelAr: 'محاذاة لليسار', align: 'end' },
+  { name: 'ضبط', kind: 'paragraph', labelAr: 'ضبط', align: 'justify' },
   { name: 'مصطلح', kind: 'character', labelAr: 'مصطلح', bold: true, color: '#0d47a1' },
   { name: 'علم', kind: 'character', labelAr: 'علم (اسم)', bold: true },
   { name: 'تشديد', kind: 'character', labelAr: 'تشديد', italic: true },
@@ -126,6 +143,7 @@ export function styleToCssDeclarations(s: TextStyle): string {
     if (s.spaceAfter !== undefined) d.push(`margin-bottom: ${s.spaceAfter}em`);
     if (s.ruleAbove) d.push('border-top: 1px solid currentColor', 'padding-top: 0.4em');
     if (s.frame) d.push('border: 1px solid currentColor', 'padding: 0.4em 0.8em');
+    if (s.keepWithNext) d.push('break-after: avoid-page');
   }
   return d.join('; ');
 }

@@ -1,4 +1,10 @@
 <script lang="ts">
+  /**
+   * Page setup, in separate floating windows (each a `section`): ready-made
+   * layouts, the page (size, margins, type, numbering), headers and footers,
+   * the title page, and the check before publishing.
+   */
+  export let section: "presets" | "page" | "headers" | "title" | "preflight" = "page";
   import { onMount } from "svelte";
   /**
    * Publisher mode's layout panel (Phase 8, F4 + F5): pick a ready-made
@@ -23,13 +29,20 @@
     validatePreset,
   } from "$lib/layout";
   import PreflightPanel from "./PreflightPanel.svelte";
+  import { tick } from "svelte";
+  import { layoutFocus } from "$lib/publish/store";
   // the ribbon's "check before publishing" scrolls here
   let preflightHead: HTMLElement;
   const showPreflight = () => preflightHead?.scrollIntoView({ block: "start", behavior: "smooth" });
-  onMount(() => {
-    window.addEventListener("sw-preflight", showPreflight);
-    return () => window.removeEventListener("sw-preflight", showPreflight);
-  });
+  // the ribbon (or a double click on a page's header) asks for a section
+  $: if ($layoutFocus) {
+    const section = $layoutFocus;
+    layoutFocus.set(null);
+    void tick().then(() => {
+      if (section === "preflight") showPreflight();
+      else showHeaders(new CustomEvent("x", { detail: section === "headers" ? "header" : "footer" }));
+    });
+  }
   import TitlePageForm from "./TitlePageForm.svelte";
   import { parseFrontMatter } from "$lib/frontmatter";
 
@@ -63,6 +76,34 @@
     if (problems.length) return;
     await save({ ...$projectLayout, page: overrides });
   }
+
+  /* ── headers and footers ── */
+  let headersHead: HTMLElement;
+  let lastField: HTMLInputElement | null = null;
+  async function setRunning(part: "header" | "footer", pos: "start" | "center" | "end", value: string) {
+    const cur = { ...(page[part] ?? {}) };
+    if (value.trim()) cur[pos] = value;
+    else delete cur[pos];
+    await setPage({ [part]: cur } as Partial<PageLayout>);
+  }
+  /** A field ({page}, {chapter}, {title}) into the header/footer box last used. */
+  function insertField(field: string) {
+    const el = lastField ?? (headersHead?.parentElement?.querySelector('input[data-hf="footer.center"]') as HTMLInputElement | null);
+    if (!el) return;
+    const at = el.selectionStart ?? el.value.length;
+    el.value = el.value.slice(0, at) + field + el.value.slice(el.selectionEnd ?? at);
+    const [part, pos] = (el.dataset.hf ?? "footer.center").split(".") as ["header" | "footer", "start" | "center" | "end"];
+    void setRunning(part, pos, el.value);
+    el.focus();
+  }
+  /** A double click on a page's header or footer (or the ribbon) brings you here. */
+  function showHeaders(e: Event) {
+    const part = (e as CustomEvent<string>).detail === "header" ? "header" : "footer";
+    headersHead?.scrollIntoView({ block: "start", behavior: "smooth" });
+    const el = headersHead?.parentElement?.querySelector(`input[data-hf="${part}.center"]`) as HTMLInputElement | null;
+    setTimeout(() => el?.focus(), 250);
+  }
+
 
   async function choose(id: string) {
     problems = [];
@@ -107,13 +148,13 @@
   }
 </script>
 
-<aside class="side-panel" aria-label={t("layoutPanel.title")}>
-  <h3>{t("layoutPanel.title")}</h3>
+<div class="layout-panel">
 
   {#if fromFrontMatter}
     <p class="note">{t("layoutPanel.frontMatterNote", { name: resolved.preset.nameAr })}</p>
   {/if}
 
+  {#if section === "presets"}
   <h4>{t("layoutPanel.preset")}</h4>
   {#each CATEGORIES as cat}
     {@const presets = listLayouts(cat)}
@@ -135,7 +176,16 @@
     {/if}
   {/each}
 
-  <h4>{t("layoutPanel.page")}</h4>
+  <h4>{t("layoutPanel.saveAsPreset")}</h4>
+  <div class="save-preset">
+    <input placeholder={t("layoutPanel.presetName")} bind:value={presetName} on:keydown={(e) => e.key === "Enter" && saveAsPreset()} />
+    <button disabled={!presetName.trim()} on:click={saveAsPreset}>{t("layoutPanel.save")}</button>
+  </div>
+
+  {/if}
+
+  {#if section === "page"}
+  
   <label class="row">
     <span>{t("layoutPanel.size")}</span>
     <select
@@ -197,31 +247,72 @@
 
   {#each problems as p}<p class="problem">{p}</p>{/each}
   <p class="note">{t("layoutPanel.galleyNote")}</p>
-  <h4>{t("layoutPanel.saveAsPreset")}</h4>
-  <div class="save-preset">
-    <input placeholder={t("layoutPanel.presetName")} bind:value={presetName} on:keydown={(e) => e.key === "Enter" && saveAsPreset()} />
-    <button disabled={!presetName.trim()} on:click={saveAsPreset}>{t("layoutPanel.save")}</button>
-  </div>
+  {/if}
 
-  <h4>{t("titlePage.title")}</h4>
+  {#if section === "headers"}
+  <!-- headers and footers (Word's Header & Footer): three places each, with fields -->
+  <div bind:this={headersHead}></div>
+  {#each [["header", "headers.header"], ["footer", "headers.footer"]] as [part, label]}
+    <div class="hf">
+      <span class="hf-label">{t(label as MessageKey)}</span>
+      {#each [["start", "headers.start"], ["center", "headers.center"], ["end", "headers.end"]] as [pos, posLabel]}
+        <input
+          data-hf={part + "." + pos}
+          placeholder={t(posLabel as MessageKey)}
+          title={t(posLabel as MessageKey)}
+          value={(page[part as "header" | "footer"] ?? {})[pos as "start" | "center" | "end"] ?? (part === "footer" && pos === "center" && !page.footer ? "{page}" : "")}
+          on:focus={(e) => (lastField = e.currentTarget)}
+          on:change={(e) => setRunning(part as "header" | "footer", pos as "start" | "center" | "end", e.currentTarget.value)}
+          dir="auto"
+        />
+      {/each}
+    </div>
+  {/each}
+  <div class="fields" role="group" aria-label={t("headers.fields")}>
+    <span>{t("headers.fields")}</span>
+    {#each [["{page}", "headers.page"], ["{chapter}", "headers.chapter"], ["{title}", "headers.docTitle"]] as [field, label]}
+      <button on:mousedown|preventDefault={() => insertField(field)}>{t(label as MessageKey)}</button>
+    {/each}
+  </div>
+  <label class="row check">
+    <input type="checkbox" checked={page.plainChapterOpenings} on:change={(e) => setPage({ plainChapterOpenings: e.currentTarget.checked })} />
+    <span>{t("headers.plainOpenings")}</span>
+  </label>
+  <label class="row">
+    <span>{t("headers.chapterStart")}</span>
+    <select value={page.chapterStart} on:change={(e) => setPage({ chapterStart: e.currentTarget.value as PageLayout["chapterStart"] })}>
+      <option value="any">{t("headers.anyPage")}</option>
+      <option value="odd">{t("headers.oddPage")}</option>
+    </select>
+  </label>
+  <label class="row">
+    <span>{t("headers.frontNumbering")}</span>
+    <select value={page.frontNumbering} on:change={(e) => setPage({ frontNumbering: e.currentTarget.value as PageNumberStyle })}>
+      {#each NUMBERING as n}<option value={n}>{NUMBERING_LABEL[n]}</option>{/each}
+    </select>
+  </label>
+
+  {#each problems as p}<p class="problem">{p}</p>{/each}
+  {/if}
+
+  {#if section === "title"}
   <TitlePageForm />
 
-  <h4 bind:this={preflightHead}>{t("preflight.title")}</h4>
+  {/if}
+
+  {#if section === "preflight"}
+  <span bind:this={preflightHead}></span>
   <PreflightPanel />
-</aside>
+  {/if}
+</div>
 
 <style>
-  .side-panel {
-    width: 260px;
-    flex-shrink: 0;
-    overflow-y: auto;
-    padding: 0.8rem;
-    background: var(--bg-panel);
-    border-inline-start: 1px solid var(--border);
-    color: var(--fg);
-    font-size: 0.85rem;
-  }
-  h3 { font-size: 1rem; margin-bottom: 0.4rem; }
+  .hf { display: grid; grid-template-columns: 52px 1fr 1fr 1fr; gap: 4px; align-items: center; margin-bottom: 4px; }
+  .hf-label { font-size: 0.75rem; color: var(--fg-muted); }
+  .hf input { min-width: 0; height: 26px; padding: 0 6px; font: inherit; font-size: 0.78rem; }
+  .fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 8px; font-size: 0.75rem; color: var(--fg-muted); }
+  .fields button { padding: 2px 8px; font: inherit; font-size: 0.74rem; cursor: pointer; }
+  .layout-panel { font-size: 0.85rem; color: var(--fg); }
   h4 { font-size: 0.8rem; color: var(--fg-muted); margin: 0.9rem 0 0.4rem; font-weight: 600; }
   .cat { font-size: 0.72rem; color: var(--accent); margin: 0.5rem 0 0.25rem; }
   .presets { display: flex; flex-direction: column; gap: 4px; }
@@ -262,5 +353,5 @@
   }
   .row select { width: auto; }
   .note { font-size: 0.72rem; color: var(--fg-muted); margin-top: 0.8rem; line-height: 1.5; }
-  .problem { font-size: 0.75rem; color: #e37400; margin-top: 4px; }
+  .problem { font-size: 0.75rem; color: var(--warn); margin-top: 4px; }
 </style>

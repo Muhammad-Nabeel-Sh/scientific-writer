@@ -72,201 +72,103 @@
 
 {#if visible}
   <!-- svelte-ignore a11y_no_static_element_interactions a11y_click_events_have_key_events -->
-  <div
-    class="splash-overlay"
-    class:fading
-    on:click={dismiss}
-    on:keydown
-    role="presentation"
-  >
-    <div class="splash-card" dir="rtl">
-      <div class="badge">{t("splash.badge")}</div>
+  <div class="splash" class:fading on:click={dismiss} on:keydown role="presentation" dir="rtl">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="stage">
+      <header class="hero">
+        <span class="badge">{t("splash.badge")}</span>
+        <h1>{t("splash.title")}</h1>
+        <p class="latin" dir="ltr">Scientific Writer</p>
+        <p class="tagline">{t("splash.tagline")}</p>
+        <ul class="features">
+          {#each t("splash.features").split("·").map((f) => f.trim()).filter(Boolean) as f}<li>{f}</li>{/each}
+        </ul>
+      </header>
 
-      <h1 class="title">{t("splash.title")}</h1>
-      <p class="subtitle">Scientific Writer</p>
-      <p class="tagline">{t("splash.tagline")}</p>
-      <p class="features">{t("splash.features")}</p>
+      <div class="cards">
+        <section class="card">
+          <h2>{t("splash.techHeading")}</h2>
+          <dl>
+            {#each tech as row}
+              <div class="row">
+                <dt>{t(row.label)}</dt>
+                <dd>
+                  <bdi dir="ltr">{#if row.href}<a href={row.href}>{row.text}</a>{:else}{row.text}{/if}</bdi>
+                  {#if row.note}<span class="note">{#if row.noteHref}<a href={row.noteHref}>{t(row.note)}</a>{:else}{t(row.note)}{/if}</span>{/if}
+                </dd>
+              </div>
+            {/each}
+          </dl>
+        </section>
 
-      <div class="divider"></div>
-
-      <section>
-        <h2>{t("splash.techHeading")}</h2>
-        <div class="grid">
-          {#each tech as row}
-            <div class="item">
-              <span class="label">{t(row.label)}:</span>
-              <bdi dir="ltr">{#if row.href}<a href={row.href}>{row.text}</a>{:else}{row.text}{/if}</bdi>
-              {#if row.note}
-                <bdi class="note">{#if row.noteHref}<a href={row.noteHref}>{t(row.note)}</a>{:else}{t(row.note)}{/if}</bdi>
-              {/if}
+        <div class="side">
+          <section class="card">
+            <h2>{t("splash.aiHeading")}</h2>
+            <div class="agents" dir="ltr">
+              {#each agents as agent}<span class="agent" class:lead={agent.lead}>{agent.name}</span>{/each}
             </div>
-          {/each}
+          </section>
+          <section class="card credit">
+            <p class="name">{t("splash.credit.name")}</p>
+            <p>{t("splash.credit.role1")}</p>
+            <p>{t("splash.credit.role2")}</p>
+          </section>
         </div>
-      </section>
+      </div>
 
-      <div class="divider"></div>
-
-      <section>
-        <h2>{t("splash.aiHeading")}</h2>
-        <div class="ai-grid" dir="ltr">
-          {#each agents as agent}
-            <span class="ai-badge" class:lead={agent.lead}>{agent.name}</span>
-          {/each}
-        </div>
-      </section>
-
-      <div class="divider"></div>
-
-      <section class="credit-section">
-        <p class="credit-line">{t("splash.credit.name")}</p>
-        <p class="credit-sub">{t("splash.credit.role1")}</p>
-        <p class="credit-sub">{t("splash.credit.role2")}</p>
-      </section>
-
-      <p class="dismiss-hint">{t("splash.dismiss")}</p>
+      <p class="hint">{t("splash.dismiss")}</p>
     </div>
   </div>
 {/if}
 
 <style>
-  .splash-overlay {
+  .splash {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.7);
+    z-index: 9999;
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 9999;
-    transition: opacity 0.5s ease;
-    opacity: 1;
-  }
-  .splash-overlay.fading {
-    opacity: 0;
-  }
-  .splash-card {
-    background: linear-gradient(145deg, #1a1a2e, #16213e);
-    border: 1px solid #2a2a4e;
-    border-radius: 16px;
-    width: min(680px, 92vw);
-    max-height: 90vh;
     overflow-y: auto;
-    padding: 1.8rem 2rem 1.4rem;
-    text-align: center;
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+    padding: 32px 20px;
+    background:
+      radial-gradient(1100px 650px at 85% -10%, rgba(226, 74, 125, 0.28) 0%, transparent 60%),
+      radial-gradient(900px 600px at -5% 110%, rgba(90, 110, 170, 0.3) 0%, transparent 55%),
+      #14161b;
+    color: #eceef2;
+    font-family: var(--font-sans);
+    transition: opacity 0.5s ease;
   }
-  .badge {
-    display: inline-block;
-    font-size: 0.7rem;
-    background: rgba(100, 200, 100, 0.15);
-    color: #6c6;
-    padding: 3px 12px;
-    border-radius: 20px;
-    border: 1px solid rgba(100, 200, 100, 0.3);
-    margin-bottom: 0.6rem;
-  }
-  .title {
-    font-family: var(--font-serif, serif);
-    font-size: 2rem;
-    margin: 0;
-    color: #e0e0e0;
-    letter-spacing: 1px;
-  }
-  .subtitle {
-    font-size: 0.9rem;
-    color: var(--fg-muted, #888);
-    margin: 0.2rem 0 0.5rem;
-    font-family: var(--font-mono, monospace);
-    letter-spacing: 2px;
-  }
-  .tagline {
-    font-size: 0.95rem;
-    color: #aaa;
-    margin: 0 0 1rem;
-  }
-  .divider {
-    height: 1px;
-    background: linear-gradient(90deg, transparent, #3a3a5e, transparent);
-    margin: 0.9rem 0;
-  }
-  section {
-    margin-bottom: 0.5rem;
-  }
-  section h2 {
-    font-size: 0.85rem;
-    color: var(--accent, #58a6ff);
-    margin: 0 0 0.8rem;
-    font-weight: 600;
-    letter-spacing: 1px;
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px 18px;
-    text-align: right;
-  }
-  .item {
-    font-size: 0.8rem;
-    color: #bbb;
-    line-height: 1.5;
-  }
-  .item .label {
-    color: #888;
-    margin-left: 8px;
-    font-size: 0.75rem;
-  }
-  .item a {
-    color: var(--accent, #58a6ff);
-  }
-  .ai-grid {
-    display: flex;
-    gap: 8px;
-    justify-content: center;
-    flex-wrap: wrap;
-  }
-  .ai-badge {
-    padding: 4px 14px;
-    border-radius: 20px;
-    font-size: 0.8rem;
-    background: rgba(200, 160, 255, 0.12);
-    color: #c8a0ff;
-    border: 1px solid rgba(200, 160, 255, 0.25);
-  }
-  .features {
-    font-size: 0.8rem;
-    color: #8f9bb3;
-    margin: 0 0 0.5rem;
-    line-height: 1.7;
-  }
-  .item .note {
-    color: #888;
-    font-size: 0.75rem;
-    margin-inline-start: 6px;
-  }
-  /* Claude leads the list: Anthropic's warm clay tone */
-  .ai-badge.lead {
-    background: rgba(217, 119, 87, 0.18);
-    color: #f0a585;
-    border-color: rgba(217, 119, 87, 0.55);
-    font-weight: 700;
-  }
-  .credit-section {
-    margin-bottom: 0.3rem;
-  }
-  .credit-line {
-    font-size: 1.1rem;
-    font-weight: 600;
-    color: #e0e0e0;
-    margin: 0 0 0.3rem;
-    font-family: var(--font-serif, serif);
-  }
-  .credit-sub {
-    font-size: 0.75rem;
-    color: #888;
-    margin: 0.15rem 0;
-  }
-  .dismiss-hint {
-    font-size: 0.7rem;
-    color: #555;
-    margin-top: 0.6rem;
-  }
+  .splash.fading { opacity: 0; }
+  .glow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(600px 300px at 50% 18%, rgba(226, 74, 125, 0.12), transparent 70%); }
+  .stage { position: relative; width: min(880px, 100%); display: flex; flex-direction: column; gap: 22px; animation: rise 0.7s ease both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .stage { animation: none; } .splash { transition: none; } }
+
+  .hero { text-align: center; }
+  .badge { display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: 0.72rem; color: #f6c3d5; background: rgba(226, 74, 125, 0.16); border: 1px solid rgba(226, 74, 125, 0.4); }
+  h1 { margin: 14px 0 0; font-family: "Amiri", var(--font-serif); font-size: clamp(3rem, 8vw, 5.2rem); font-weight: 700; line-height: 1.15; letter-spacing: 0; background: linear-gradient(180deg, #ffffff 30%, #f2b8cc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .latin { margin: 2px 0 0; font-size: 0.85rem; letter-spacing: 0.32em; color: #a0a5b0; font-family: system-ui, sans-serif; }
+  .tagline { margin: 14px 0 0; font-size: 1.05rem; color: #d7d9df; }
+  .features { list-style: none; padding: 0; margin: 16px auto 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 720px; }
+  .features li { padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; color: #e2e4ea; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.11); backdrop-filter: blur(10px); }
+
+  .cards { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
+  .side { display: flex; flex-direction: column; gap: 14px; }
+  .card { padding: 16px 18px; border-radius: 18px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.3); backdrop-filter: blur(20px) saturate(150%); }
+  h2 { margin: 0 0 10px; font-size: 0.85rem; font-weight: 600; color: #f2b8cc; }
+  dl { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+  .row { display: grid; grid-template-columns: 7.5em 1fr; gap: 8px; font-size: 0.8rem; line-height: 1.6; }
+  dt { color: #a0a5b0; }
+  dd { margin: 0; color: #eceef2; }
+  .note { margin-inline-start: 6px; color: #a0a5b0; font-size: 0.74rem; }
+  a { color: inherit; text-decoration: underline; text-decoration-color: rgba(226, 74, 125, 0.6); text-underline-offset: 3px; }
+  a:hover { color: #f6c3d5; }
+  .agents { display: flex; flex-wrap: wrap; gap: 6px; }
+  .agent { padding: 4px 11px; border-radius: 999px; font-size: 0.78rem; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); color: #d7d9df; }
+  .agent.lead { background: rgba(226, 74, 125, 0.22); border-color: rgba(226, 74, 125, 0.55); color: #fff; }
+  .credit p { margin: 0; font-size: 0.78rem; line-height: 1.7; color: #b9bdc6; }
+  .credit .name { font-family: "Amiri", var(--font-serif); font-size: 1.2rem; color: #fff; margin-bottom: 4px; }
+  .hint { text-align: center; margin: 0; font-size: 0.75rem; color: #7f8490; }
+  @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
 </style>

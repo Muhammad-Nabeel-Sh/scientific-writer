@@ -99,7 +99,7 @@
   .ar-search {
     width: 100%;
     box-sizing: border-box;
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg);
     padding: 6px 10px;
@@ -167,7 +167,7 @@
     gap: 2px;
     min-height: 52px;
     padding: 4px;
-    background: #1a1a1a;
+    background: var(--field);
     border: 1px solid var(--border);
     border-radius: 6px;
     color: var(--fg);
@@ -178,7 +178,7 @@
   .ar-item:hover,
   .ar-item:focus-visible {
     border-color: var(--accent);
-    background: #222;
+    background: var(--field);
     outline: none;
   }
   .ar-preview {

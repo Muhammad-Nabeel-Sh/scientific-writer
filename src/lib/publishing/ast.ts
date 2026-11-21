@@ -144,6 +144,7 @@ export type BlockNode =
   | PoetryNode
   | AcademicBlockNode
   | MatnNode
+  | ColumnsNode
   | SharhNode
   | HashiyahNode
   | HtmlBlockNode
@@ -159,6 +160,16 @@ export interface HeadingNode extends BlockStyle {
 export interface ParagraphNode extends BlockStyle {
   type: 'paragraph';
   children: InlineNode[];
+}
+
+/** Image size and placement (md/image-attrs.ts). */
+export interface ImageLook {
+  width?: number;
+  place?: 'start' | 'center' | 'end';
+  wrap?: boolean;
+  frame?: boolean;
+  crop?: [number, number, number, number];
+  label?: string;
 }
 
 export interface ThematicBreakNode {
@@ -203,6 +214,8 @@ export interface ImageFigureNode {
   caption?: string;
   id?: string;
   number?: number;
+  /** Size, placement, wrapping, when the author set them. */
+  look?: ImageLook;
 }
 
 export interface TableNode {
@@ -212,6 +225,8 @@ export interface TableNode {
   caption?: string;
   id?: string;
   number?: number;
+  /** Relative column widths (fractions), when the author set them. */
+  widths?: number[];
 }
 
 export interface TableRowNode {
@@ -260,6 +275,13 @@ export interface AcademicBlockNode {
   label?: string;
   id?: string;
   number?: number;
+  children: BlockNode[];
+}
+
+/** A section set in columns (md/columns.ts). */
+export interface ColumnsNode {
+  type: 'columns';
+  count: number;
   children: BlockNode[];
 }
 

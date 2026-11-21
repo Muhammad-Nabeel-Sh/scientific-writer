@@ -17,11 +17,18 @@
 import { Schema, type NodeSpec, type MarkSpec } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
 import { t } from '$lib/i18n';
+import { withPictureNode } from './image-view';
 
 /** How the hadith dialog opens a quotation (hadith.ts formatHadithInsert). */
 export const HADITH_OPENING = 'قَالَ رَسُولُ اللَّهِ ﷺ: ';
 
 const gap = { gap: { default: '\n\n' } };
+
+/** A paragraph's classes: its style and the ones beside it (alignment …). */
+function blockClass(attrs: { style?: string | null; extra?: { classes?: string[] } | null }): { class?: string } {
+  const classes = [attrs.style, ...(attrs.extra?.classes ?? [])].filter(Boolean);
+  return classes.length ? { class: classes.join(' ') } : {};
+}
 
 const nodes: Record<string, NodeSpec> = {
   doc: { content: 'block+', attrs: { tail: { default: '' } } },
@@ -32,7 +39,7 @@ const nodes: Record<string, NodeSpec> = {
     attrs: { ...gap, style: { default: null }, extra: { default: null } },
     // a pasted paragraph keeps a named style it matched by name (paste.ts, UE11)
     parseDOM: [{ tag: 'p', getAttrs: (d) => ({ style: (d as HTMLElement).getAttribute('data-wp-style') || null }) }],
-    toDOM: (n) => ['p', { dir: 'auto', ...(n.attrs.style ? { class: n.attrs.style } : {}) }, 0],
+    toDOM: (n) => ['p', { dir: 'auto', ...blockClass(n.attrs) }, 0],
   },
 
   heading: {
@@ -41,7 +48,7 @@ const nodes: Record<string, NodeSpec> = {
     defining: true,
     attrs: { ...gap, level: { default: 1 }, style: { default: null }, extra: { default: null } },
     parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
-    toDOM: (n) => [`h${n.attrs.level}`, { dir: 'auto', ...(n.attrs.style ? { class: n.attrs.style } : {}) }, 0],
+    toDOM: (n) => [`h${n.attrs.level}`, { dir: 'auto', ...blockClass(n.attrs) }, 0],
   },
 
   blockquote: {
@@ -232,15 +239,25 @@ const tableSpecs = tableNodes({
 });
 nodes.table = {
   ...tableSpecs.table,
-  attrs: { ...gap, caption: { default: null } },
+  // dashes: the delimiter row's dash counts as written (kept while the widths are unchanged)
+  attrs: { ...gap, caption: { default: null }, dashes: { default: null } },
   toDOM: (n) =>
     n.attrs.caption
       ? ['table', { class: 'wp-table', dir: 'auto' }, ['caption', { contenteditable: 'false' }, n.attrs.caption], ['tbody', 0]]
       : ['table', { class: 'wp-table', dir: 'auto' }, ['tbody', 0]],
 };
 nodes.table_row = tableSpecs.table_row;
-nodes.table_cell = { ...tableSpecs.table_cell, toDOM: (n) => ['td', { dir: 'auto', ...(n.attrs.align ? { style: `text-align: ${n.attrs.align}` } : {}) }, 0] };
-nodes.table_header = { ...tableSpecs.table_header, toDOM: (n) => ['th', { dir: 'auto', ...(n.attrs.align ? { style: `text-align: ${n.attrs.align}` } : {}) }, 0] };
+/** A cell's DOM attributes: its spans (merged cells), its width, its alignment. */
+function cellAttrs(n: { attrs: Record<string, any> }): Record<string, string> {
+  const a: Record<string, string> = { dir: 'auto' };
+  if (n.attrs.colspan > 1) a.colspan = String(n.attrs.colspan);
+  if (n.attrs.rowspan > 1) a.rowspan = String(n.attrs.rowspan);
+  if (n.attrs.colwidth) a['data-colwidth'] = n.attrs.colwidth.join(',');
+  if (n.attrs.align) a.style = `text-align: ${n.attrs.align}`;
+  return a;
+}
+nodes.table_cell = { ...tableSpecs.table_cell, toDOM: (n) => ['td', cellAttrs(n), 0] };
+nodes.table_header = { ...tableSpecs.table_header, toDOM: (n) => ['th', cellAttrs(n), 0] };
 
 function suggestionTitle(a: { author?: string | null; date?: string | null }): Record<string, string> {
   const t = [a.author, a.date].filter(Boolean).join(' · ');
@@ -307,4 +324,6 @@ const marks: Record<string, MarkSpec> = {
 /** The underline style's name: underline is written as this character style (M2). */
 export const UNDERLINE_CLASS = 'تسطير';
 
-export const wpSchema = new Schema({ nodes, marks });
+// pictures: prosemirror-image-plugin's `image` block (image-view.ts)
+const base = new Schema({ nodes, marks });
+export const wpSchema = new Schema({ nodes: withPictureNode(base.spec.nodes), marks: base.spec.marks });

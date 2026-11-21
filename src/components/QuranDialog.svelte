@@ -133,7 +133,7 @@
   .close-btn:hover { color: var(--fg); }
   .search-input {
     margin: 0.75rem 1rem; padding: 0.6rem 0.8rem; border-radius: 6px;
-    border: 1px solid var(--border); background: #2a2a2a; color: var(--fg);
+    border: 1px solid var(--border); background: var(--btn-bg); color: var(--fg);
     font-family: var(--font-serif); font-size: 1rem; direction: rtl;
   }
   .search-input:focus { outline: none; border-color: var(--accent); }
@@ -142,7 +142,7 @@
     border-radius: 6px; margin-bottom: 2px;
   }
   .result-item.expanded {
-    background: #1e1e1e;
+    background: var(--field);
   }
   .result-row {
     display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; cursor: pointer;
@@ -153,11 +153,11 @@
   .verse-text { font-family: var(--font-serif); font-size: 1.05rem; line-height: 1.6; direction: rtl; flex: 1; }
   .row-actions { display: flex; gap: 4px; flex-shrink: 0; }
   .action-btn {
-    background: #333; border: 1px solid #555; color: var(--fg); cursor: pointer;
+    background: var(--btn-bg); border: 1px solid var(--hairline); color: var(--fg); cursor: pointer;
     border-radius: 4px; padding: 2px 8px; font-size: 0.75rem; white-space: nowrap;
     display: flex; align-items: center; height: 24px;
   }
-  .action-btn:hover { background: #444; }
+  .action-btn:hover { background: var(--btn-bg); }
   .range-picker {
     display: flex; align-items: center; gap: 6px; padding: 6px 10px 10px 10px;
     flex-wrap: wrap;
@@ -165,7 +165,7 @@
   .range-picker label { font-size: 0.8rem; color: var(--fg-muted); }
   .range-input {
     width: 60px; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--border);
-    background: #2a2a2a; color: var(--fg); font-size: 0.85rem; text-align: center;
+    background: var(--btn-bg); color: var(--fg); font-size: 0.85rem; text-align: center;
   }
   .range-input:focus { outline: none; border-color: var(--accent); }
   .insert-range-btn {

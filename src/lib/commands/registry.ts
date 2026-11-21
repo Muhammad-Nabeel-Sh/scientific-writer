@@ -13,7 +13,8 @@ import { suggestMode } from '$lib/review/review-workspace';
 import { focusWriting } from '$lib/writer';
 import { appMode, type AppMode } from '$lib/modes';
 import { REFERENCES_ID } from '$lib/note-saver';
-import { pagedMode } from '$lib/publish/store';
+import { pagedMode, layoutWindows, toggleLayout } from '$lib/publish/store';
+import { bookMode } from '$lib/publish/book';
 import { zoomBy, zoomReset, toggleTheme } from '$lib/ui/view-settings';
 
 export type RibbonTab = 'home' | 'insert' | 'publish' | 'references' | 'review' | 'view' | 'table';
@@ -60,6 +61,13 @@ export function appCommands(): AppCommand[] {
     { id: 'clear', label: 'wp.clear', keywords: 'clear formatting إزالة التنسيق', tab: 'home', group: 'ribbon.gFont', icon: 'eraser', keys: 'Ctrl+Space', run: () => wp()?.clearFormatting() },
     { id: 'bullets', label: 'wp.bullets', keywords: 'bullets list نقطية قائمة', tab: 'home', group: 'ribbon.gParagraph', icon: 'list', run: () => wp()?.toggleList('bullet'), active: () => get(wpInfo)?.list === 'bullet' },
     { id: 'numbers', label: 'wp.numbers', keywords: 'numbered list مرقمة ترقيم', tab: 'home', group: 'ribbon.gParagraph', icon: 'listOrdered', run: () => wp()?.toggleList('ordered'), active: () => get(wpInfo)?.list === 'ordered' },
+    { id: 'alignStart', label: 'ribbon.alignStart', keywords: 'align right محاذاة يمين', tab: 'home', group: 'ribbon.gParagraph', icon: 'alignStart', run: () => wp()?.setAlignment(get(wpInfo)?.alignment === 'محاذاة-يمين' ? null : 'محاذاة-يمين'), active: () => get(wpInfo)?.alignment === 'محاذاة-يمين' },
+    { id: 'alignCenter', label: 'ribbon.alignCenter', keywords: 'align center توسيط', tab: 'home', group: 'ribbon.gParagraph', icon: 'alignCenter', keys: 'Ctrl+E', run: () => wp()?.setAlignment(get(wpInfo)?.alignment === 'توسيط' ? null : 'توسيط'), active: () => get(wpInfo)?.alignment === 'توسيط' },
+    { id: 'alignEnd', label: 'ribbon.alignEnd', keywords: 'align left محاذاة يسار', tab: 'home', group: 'ribbon.gParagraph', icon: 'alignEnd', run: () => wp()?.setAlignment(get(wpInfo)?.alignment === 'محاذاة-يسار' ? null : 'محاذاة-يسار'), active: () => get(wpInfo)?.alignment === 'محاذاة-يسار' },
+    { id: 'justify', label: 'ribbon.justify', keywords: 'justify ضبط', tab: 'home', group: 'ribbon.gParagraph', icon: 'justify', keys: 'Ctrl+J', run: () => wp()?.setAlignment(get(wpInfo)?.alignment === 'ضبط' ? null : 'ضبط'), active: () => get(wpInfo)?.alignment === 'ضبط' },
+    { id: 'paragraphFormat', label: 'ribbon.paragraphFormat', keywords: 'paragraph spacing line spacing indent تنسيق الفقرة تباعد مسافة بادئة', tab: 'home', group: 'ribbon.gParagraph', icon: 'paragraph', run: emit('sw-paragraph-format') },
+    { id: 'painter', label: 'ribbon.painter', keywords: 'format painter نسخ التنسيق فرشاة', tab: 'home', group: 'ribbon.gFont', icon: 'brush', run: () => wp()?.togglePainter(), active: () => !!get(wpInfo)?.painting },
+    { id: 'find', label: 'find.ribbon', keywords: 'find replace search بحث استبدال', tab: 'home', group: 'ribbon.gEdit', icon: 'findReplace', keys: 'Ctrl+H', run: emit('sw-find', { replace: true }) },
     { id: 'styles', label: 'sidePanel.styles', keywords: 'styles أنماط', tab: 'home', group: 'ribbon.gStyles', icon: 'styles', run: inspector('styles'), active: () => get(inspectorTab) === 'styles' },
 
     /* إدراج */
@@ -82,15 +90,25 @@ export function appCommands(): AppCommand[] {
     { id: 'image', label: 'ribbon.image', keywords: 'image picture figure صورة شكل', tab: 'insert', group: 'ribbon.gBlocks', icon: 'image', run: emit('sw-assets') },
 
     /* نشر (the Publish tab is the paged view, U2 redesign) */
-    { id: 'preflight', label: 'ribbon.preflight', keywords: 'preflight check before printing فحص قبل النشر', tab: 'publish', group: 'ribbon.gPage', icon: 'preflight', run: emit('sw-preflight') },
-    { id: 'publishView', label: 'ribbon.pageLayout', keywords: 'layout page margins size تخطيط صفحة هوامش', tab: 'publish', group: 'ribbon.gPage', icon: 'layout', run: view('publish') },
-    { id: 'titlePage', label: 'inspector.page', keywords: 'title page properties صفحة العنوان بيانات', tab: 'publish', group: 'ribbon.gPage', icon: 'info', run: inspector('page') },
+    { id: 'columns1', label: 'columns.one', keywords: 'one column عمود واحد', tab: 'insert', group: 'columns.group', icon: 'col1', run: () => wp()?.setColumns(1) },
+    { id: 'columns2', label: 'columns.two', keywords: 'two columns عمودان', tab: 'insert', group: 'columns.group', icon: 'col2', run: () => wp()?.setColumns(2) },
+    { id: 'columns3', label: 'columns.three', keywords: 'three columns ثلاثة أعمدة', tab: 'insert', group: 'columns.group', icon: 'col3', run: () => wp()?.setColumns(3) },
+    { id: 'presets', label: 'layoutWindows.presets', keywords: 'layout presets template تخطيط جاهز قالب', tab: 'publish', group: 'ribbon.gPage', icon: 'layout', run: () => toggleLayout('presets'), active: () => get(layoutWindows).includes('presets') },
+    { id: 'pageSetup', label: 'layoutWindows.page', keywords: 'page setup size margins إعداد الصفحة مقاس هوامش', tab: 'publish', group: 'ribbon.gPage', icon: 'page', run: () => toggleLayout('page'), active: () => get(layoutWindows).includes('page') },
+    { id: 'headersFooters', label: 'headers.ribbon', keywords: 'header footer page numbers رأس تذييل ترقيم الصفحات', tab: 'publish', group: 'ribbon.gPage', icon: 'headerFooter', run: () => toggleLayout('headers'), active: () => get(layoutWindows).includes('headers') },
+    { id: 'titlePage', label: 'layoutWindows.title', keywords: 'title page cover صفحة العنوان الغلاف', tab: 'publish', group: 'ribbon.gPage', icon: 'info', run: () => toggleLayout('title'), active: () => get(layoutWindows).includes('title') },
+    { id: 'preflight', label: 'ribbon.preflight', keywords: 'preflight check before printing فحص قبل النشر', tab: 'publish', group: 'ribbon.gPage', icon: 'preflight', run: () => toggleLayout('preflight'), active: () => get(layoutWindows).includes('preflight') },
+    { id: 'wholeBook', label: 'ribbon.wholeBook', keywords: 'whole book thesis all chapters الكتاب كامل الرسالة كل الفصول', tab: 'publish', group: 'ribbon.gPagesView', icon: 'book', run: () => bookMode.set(!get(bookMode)), active: () => get(bookMode) },
     { id: 'single', label: 'publish.single', keywords: 'single page صفحة واحدة', tab: 'publish', group: 'ribbon.gPagesView', icon: 'page', run: () => pagedMode.set('pages'), active: () => get(pagedMode) === 'pages' },
     { id: 'spreads', label: 'publish.spreads', keywords: 'spreads facing pages صفحتان متقابلتان', tab: 'publish', group: 'ribbon.gPagesView', icon: 'spread', run: () => pagedMode.set('spreads'), active: () => get(pagedMode) === 'spreads' },
+    { id: 'bookFlip', label: 'ribbon.bookFlip', keywords: 'book flip leaf page turn كتاب تقليب الصفحات', tab: 'publish', group: 'ribbon.gPagesView', icon: 'bookFlip', run: () => pagedMode.set('book'), active: () => get(pagedMode) === 'book' },
     { id: 'thumbs', label: 'publish.thumbs', keywords: 'thumbnails مصغرات', tab: 'publish', group: 'ribbon.gPagesView', icon: 'layout', run: () => pagedMode.set('thumbs'), active: () => get(pagedMode) === 'thumbs' },
     { id: 'print', label: 'ribbon.print', keywords: 'print pdf طباعة', tab: 'publish', group: 'ribbon.gOutput', icon: 'printer', run: () => (get(appMode) === 'publish' ? emit('sw-paged-print')() : emit('sw-export', 'pdf')()) },
     { id: 'exportWord', label: 'ribbon.exportWord', keywords: 'export word docx تصدير وورد', tab: 'publish', group: 'ribbon.gOutput', icon: 'fileText', run: emit('sw-export', 'docx') },
     { id: 'exportLatex', label: 'ribbon.exportLatex', keywords: 'export latex تصدير لاتك', tab: 'publish', group: 'ribbon.gOutput', icon: 'fileTex', run: emit('sw-export', 'latex') },
+    { id: 'exportMarkdown', label: 'fileMenu.exportMarkdown', keywords: 'export markdown md تصدير ماركداون', tab: 'publish', group: 'ribbon.gOutput', icon: 'markdown', run: emit('sw-export', 'markdown') },
+    { id: 'noteFormat', label: 'fileMenu.convert', keywords: 'convert migrate format documents markdown تحويل صيغة', tab: 'view', group: 'ribbon.gShow', icon: 'fileType', run: emit('open-migration') },
+    { id: 'about', label: 'fileMenu.about', keywords: 'about version حول', tab: 'view', group: 'ribbon.gShow', icon: 'info', run: emit('sw-about') },
     { id: 'exportTypst', label: 'ribbon.exportTypst', keywords: 'export typst تصدير', tab: 'publish', group: 'ribbon.gOutput', icon: 'fileType', run: emit('sw-export', 'typst') },
 
     /* مراجع */
@@ -125,6 +143,8 @@ export function appCommands(): AppCommand[] {
     { id: 'colAfter', label: 'wp.columnAfter', keywords: 'column after عمود', tab: 'table', group: 'ribbon.gColumns', icon: 'colAfter', run: () => wp()?.tableCommand('addColumnAfter') },
     { id: 'merge', label: 'wp.mergeCells', keywords: 'merge cells دمج', tab: 'table', group: 'ribbon.gCells', icon: 'merge', run: () => wp()?.tableCommand('mergeCells') },
     { id: 'split', label: 'wp.splitCell', keywords: 'split cell تقسيم', tab: 'table', group: 'ribbon.gCells', icon: 'split', run: () => wp()?.tableCommand('splitCell') },
+    { id: 'sortAsc', label: 'tables.sortAsc', keywords: 'sort ascending فرز تصاعدي', tab: 'table', group: 'tables.gData', icon: 'sortAsc', run: () => wp()?.sortTable(true) },
+    { id: 'sortDesc', label: 'tables.sortDesc', keywords: 'sort descending فرز تنازلي', tab: 'table', group: 'tables.gData', icon: 'sortDesc', run: () => wp()?.sortTable(false) },
     { id: 'delRow', label: 'wp.deleteRow', keywords: 'delete row حذف صف', tab: 'table', group: 'ribbon.gDelete', icon: 'trashRow', run: () => wp()?.tableCommand('deleteRow') },
     { id: 'delCol', label: 'wp.deleteColumn', keywords: 'delete column حذف عمود', tab: 'table', group: 'ribbon.gDelete', icon: 'trashCol', run: () => wp()?.tableCommand('deleteColumn') },
     { id: 'delTable', label: 'wp.deleteTable', keywords: 'delete table حذف جدول', tab: 'table', group: 'ribbon.gDelete', icon: 'trash', run: () => wp()?.tableCommand('deleteTable') },

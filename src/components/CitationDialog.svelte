@@ -139,7 +139,7 @@
   .close-btn:hover { color: var(--fg); background: var(--bg-hover); }
   .search-input {
     margin: 0.75rem 1rem; padding: 0.6rem 0.8rem; border-radius: 6px;
-    border: 1px solid var(--border); background: #2a2a2a; color: var(--fg);
+    border: 1px solid var(--border); background: var(--btn-bg); color: var(--fg);
     font-family: var(--font-serif); font-size: 1rem; direction: rtl;
   }
   .search-input:focus { outline: none; border-color: var(--accent); }
@@ -156,7 +156,7 @@
   .result-title { font-size: 0.85rem; color: var(--fg-muted); margin-bottom: 4px; line-height: 1.4; }
   .result-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .key-badge {
-    background: #333; color: var(--fg); padding: 1px 6px;
+    background: var(--btn-bg); color: var(--fg); padding: 1px 6px;
     border-radius: 3px; font-size: 0.75rem; font-family: var(--font-mono);
   }
   .entry-type { font-size: 0.7rem; color: var(--fg-muted); text-transform: lowercase; }

@@ -10,6 +10,8 @@ import type { Node as PMNode, Mark } from 'prosemirror-model';
 import { blockAttributeSuffix } from './from-markdown';
 import { UNDERLINE_CLASS, HADITH_OPENING } from './schema';
 import { TableMap } from 'prosemirror-tables';
+import { pictureMarkdown } from './image-view';
+import { columnFractions, delimiterDashes } from './table-tools';
 
 /* ── text escaping ── */
 
@@ -210,7 +212,20 @@ function table(node: PMNode): string {
   }
   const width = Math.max(1, map.width);
   const line = (cells: string[]) => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ')} |`;
-  const delimiter = `|${Array.from({ length: width }, (_, i) => DELIMITER[aligns[i] ?? ''] ?? '---').join('|')}|`;
+  // column widths (table-tools.ts): proportional dashes; none set: three each
+  const fractions = columnFractions(node);
+  // the dashes as written while the widths are as they were; new ones when the columns were resized
+  const written = node.attrs.dashes as number[] | null;
+  const writtenSum = written?.reduce((a, b) => a + b, 0) ?? 0;
+  const unchanged = !!fractions && !!written && written.length === fractions.length && fractions.every((f, i) => Math.abs(f - written[i] / writtenSum) < 0.02);
+  const dashes = fractions ? (unchanged ? written : delimiterDashes(fractions)) : null;
+  const cellDelimiter = (i: number) => {
+    const n = dashes?.[i] ?? 3;
+    const a = aligns[i];
+    // n dashes (the width), colons around them for the alignment
+    return a === 'left' ? ':' + '-'.repeat(n) : a === 'center' ? ':' + '-'.repeat(n) + ':' : a === 'right' ? '-'.repeat(n) + ':' : '-'.repeat(n);
+  };
+  const delimiter = dashes ? `|${Array.from({ length: width }, (_, i) => cellDelimiter(i)).join('|')}|` : `|${Array.from({ length: width }, (_, i) => DELIMITER[aligns[i] ?? ''] ?? '---').join('|')}|`;
   const out = [line(rows[0] ?? []), delimiter, ...rows.slice(1).map(line)];
   return (node.attrs.caption ? `${node.attrs.caption}\n` : '') + out.join('\n');
 }
@@ -235,6 +250,8 @@ export function blockMarkdown(node: PMNode): string {
       return list(node);
     case 'raw_block':
       return node.attrs.source;
+    case 'image':
+      return pictureMarkdown(node);
     case 'table':
       return table(node);
     case 'code_block': {

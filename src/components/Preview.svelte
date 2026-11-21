@@ -23,6 +23,7 @@
   import { parseFrontMatter } from "$lib/frontmatter";
   import { viewToSource, followSource } from "$lib/source-map";
   import { editorTopPos } from "$lib/writer";
+  import { currentBook } from "$lib/publish/book";
 
   const RENDER_DELAY = 150;
   // Long documents take longer to render: wait for a longer pause in typing
@@ -32,7 +33,8 @@
 
   let content = "";
   let entries: BibEntry[] = [];
-  $: content = $noteContent;
+  // Publish can show the whole book or thesis instead of the open page
+  $: content = $currentBook && $appMode === "publish" ? $currentBook.markdown : $noteContent;
   $: entries = $bibEntries;
 
   let workspaceDir = "";

@@ -5,6 +5,8 @@
  */
 import { pageBreakPlugin } from './page-break';
 import { tableSpansPlugin } from './table-spans';
+import { imageAttrsPlugin } from './image-attrs';
+import { columnsPlugin } from './columns';
 import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token.mjs';
 import hljs from 'highlight.js';
@@ -79,11 +81,14 @@ function createParser(editing = false): MarkdownIt {
     .use(criticPlugin)
     .use(inlineRefsPlugin)
     .use(structurePlugin, { blockRefText: () => blockRefText })
+    // column sections claim `::: أعمدة` before the academic blocks' catch-all
+    .use(columnsPlugin)
     .use(academicBlocksPlugin)
     .use(footnotePlugin)
     .use(classicalBookPlugin)
     .use(pageBreakPlugin)
-    .use(tableSpansPlugin);
+    .use(tableSpansPlugin)
+    .use(imageAttrsPlugin);
   return md;
 }
 

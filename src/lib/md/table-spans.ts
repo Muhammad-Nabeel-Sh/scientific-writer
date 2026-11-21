@@ -75,7 +75,46 @@ function spanTable(tokens: Token[], from: number, to: number, remove: Set<number
   }
 }
 
+/**
+ * Column widths (Word's column widths): the dashes of each delimiter-row
+ * column, as in Pandoc — and, as in Pandoc, only when the row is longer than
+ * 72 characters (a short row's dashes are just tidy-looking Markdown).
+ */
+export const WIDTH_ROW_MIN = 73;
+export function delimiterWidths(line: string): number[] | null {
+  if (line.trim().length < WIDTH_ROW_MIN) return null;
+  const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|');
+  const dashes = cells.map((c) => (c.match(/-/g) ?? []).length);
+  if (dashes.length < 2 || dashes.some((d) => d === 0) || dashes.every((d) => d === dashes[0])) return null;
+  const sum = dashes.reduce((a, b) => a + b, 0);
+  return dashes.map((d) => d / sum);
+}
+
+function tableWidths(state: StateCore): void {
+  const lines = state.src.split('\n');
+  const tokens = state.tokens;
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.type !== 'table_open' || !t.map) continue;
+    const widths = delimiterWidths(lines[t.map[0] + 1] ?? '');
+    if (!widths) continue;
+    const dashes = (lines[t.map[0] + 1] ?? '').trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => (c.match(/-/g) ?? []).length);
+    t.meta = { ...(t.meta ?? {}), widths, dashes };
+    // the header row's cells carry them (HTML: the browser sizes the columns)
+    let col = 0;
+    for (let j = i + 1; j < tokens.length && tokens[j].type !== 'tr_close'; j++) {
+      const c = tokens[j];
+      if (c.type !== 'th_open' && c.type !== 'td_open') continue;
+      const w = widths[col++];
+      if (w === undefined) continue;
+      const style = c.attrGet('style');
+      c.attrSet('style', `${style ? style + ';' : ''}width:${(w * 100).toFixed(1)}%`);
+    }
+  }
+}
+
 function tableSpans(state: StateCore): void {
+  tableWidths(state);
   const tokens = state.tokens;
   const remove = new Set<number>(); // th_open / td_open indexes of merged-away cells
   for (let i = 0; i < tokens.length; i++) {

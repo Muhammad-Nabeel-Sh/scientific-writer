@@ -246,7 +246,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 6px 8px;
-    background: #1a1a1a;
+    background: var(--field);
     border-radius: 6px;
     border: 1px solid var(--border);
   }
@@ -281,7 +281,7 @@
   }
   .env-badge {
     font-size: 0.6rem;
-    background: #333;
+    background: var(--btn-bg);
     color: var(--fg-muted);
     padding: 1px 5px;
     border-radius: 3px;
@@ -323,7 +323,7 @@
   }
   .custom-input {
     width: 100%;
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg);
     padding: 6px 10px;
@@ -337,7 +337,7 @@
     border-color: var(--accent);
   }
   .custom-input::placeholder {
-    color: #555;
+    color: var(--fg-muted);
   }
   .color-row {
     display: flex;
@@ -350,7 +350,7 @@
     border: 1px solid var(--border);
     border-radius: 5px;
     padding: 2px;
-    background: #2a2a2a;
+    background: var(--btn-bg);
     cursor: pointer;
   }
   .color-picker::-webkit-color-swatch-wrapper {

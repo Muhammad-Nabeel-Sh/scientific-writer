@@ -137,7 +137,7 @@
     color: var(--fg-muted);
   }
   .num-input {
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg);
     padding: 10px 12px;
@@ -157,7 +157,7 @@
     font-size: 0.85rem;
   }
   .result-box {
-    background: #1a1a1a;
+    background: var(--field);
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 16px;
@@ -170,7 +170,7 @@
   }
   .result-box.has-result {
     border-color: var(--accent);
-    background: #1f2028;
+    background: var(--field);
   }
   .result-text {
     font-size: 1.15rem;
@@ -195,11 +195,11 @@
     font-size: 0.9rem;
   }
   .btn-cancel {
-    background: #333;
+    background: var(--btn-bg);
     color: var(--fg);
   }
   .btn-cancel:hover {
-    background: #444;
+    background: var(--btn-bg);
   }
   .btn-insert {
     background: var(--accent);

@@ -17,6 +17,8 @@ export interface BlockBox {
   height: number;
   /** 1–6 for headings (never split). */
   heading?: number;
+  /** A table's header row height: repeated at the top of each page the table continues on. */
+  repeatHeader?: number;
   /** A page break (M2): the next block starts a new page. */
   pageBreak?: boolean;
   /** Total height of the footnotes referenced in this block (px). */
@@ -111,14 +113,16 @@ export function paginate(boxes: BlockBox[], opts: PaginateOptions): Pagination {
     // place the block, cutting it at line / row bottoms when it does not fit (PB2)
     let carry = 0;
     for (;;) {
-      const rest = b.height - carry;
+      // a table continued from the page before shows its header row again
+      const head = carry > 0 ? (b.repeatHeader ?? 0) : 0;
+      const rest = b.height - carry + head;
       if (rest <= room(notesLeft)) {
         page.end = i + 1;
         used += rest;
         page.notes += notesLeft;
         break;
       }
-      const cut = cutPoint(b, carry, room(notesLeft));
+      const cut = cutPoint(b, carry, room(notesLeft) - head);
       if (cut !== null) {
         // this page takes the block down to `cut`; the rest goes on the next page
         page.end = i + 1;

@@ -315,7 +315,7 @@
   .dialog input,
   .dialog select {
     flex: 1;
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg);
     padding: 4px 8px;
@@ -338,7 +338,7 @@
     font-size: 0.9rem;
   }
   .btn-cancel {
-    background: #333;
+    background: var(--btn-bg);
     color: var(--fg);
   }
   .btn-insert {
@@ -349,7 +349,7 @@
     filter: brightness(1.15);
   }
   .btn-cancel:hover {
-    background: #444;
+    background: var(--btn-bg);
   }
   .wiki-link-dialog {
     max-height: 400px;
@@ -357,7 +357,7 @@
     flex-direction: column;
   }
   .wiki-search {
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg);
     padding: 6px 10px;

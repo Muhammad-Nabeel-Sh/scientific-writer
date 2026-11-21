@@ -76,8 +76,11 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   palette also searches: add a command there, never as a button in an editor.
   The نشر tab is the Publish view. Icons are monochrome line icons
   (`src/lib/ui/icons.ts`, `Icon.svelte`); don't add emoji or coloured icons.
-  The look is the glass-neumorphism layer in `src/theme-glass.css` (tokens
-  `--glass`, `--raise-sm`, `--press`, `--well` …). Dialogs are hosted in
+  The look is the glassmorphism layer in `src/theme-glass.css`: frosted
+  `--glass` surfaces with a `--glass-edge`, no embossing; the accent pink marks
+  hover (`--hover-tint`) and selection (`--sel`, `--sel-edge`). Use tokens, never
+  hard-coded colours, so both themes work; content previews (`.eq-preview`,
+  `.wp-popover-preview` …) are white paper in both themes. Dialogs are hosted in
   `App.svelte` and opened by window events (`sw-new-project`, `sw-search`,
   `open-migration`), so a hidden panel never hides them.
 - Shared toolbar/keyboard commands live in `src/lib/editor/commands.ts`.
@@ -122,6 +125,11 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   in `App.svelte`, not in a mode's panel.
   Inline items (UE4): `@` / `[[` are trigger menus (`trigger-menu.ts`);
   clicking a formula, footnote, citation or cross-reference edits it in place.
+  Pictures (a paragraph that is only `![…](…){…}`) are `prosemirror-image-plugin`
+  `image` blocks (`wysiwyg/image-view.ts`): the note keeps `width=N%`; the
+  plugin's pixel sizes are display-only (`adoptPictureSizes`, never saved).
+  Crop opens `ImageCropDialog.svelte` (Cropper.js). Vitest aliases the
+  plugin's ES build (it has no `exports`), or ProseMirror loads twice.
   Footnote numbering, definition clean-up and the footnote list live in
   `footnote-plugin.ts`; don't renumber or delete definitions anywhere else.
 - **Publish** (`PagedView.svelte`, `src/lib/publish/`): the preview renders a

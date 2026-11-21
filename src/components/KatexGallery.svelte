@@ -154,7 +154,7 @@
   .kg-search {
     width: 100%;
     box-sizing: border-box;
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg);
     padding: 6px 10px;
@@ -209,7 +209,7 @@
     margin-inline-start: auto;
     font-size: 0.7rem;
     color: var(--fg-muted);
-    background: #2a2a2a;
+    background: var(--btn-bg);
     padding: 0 6px;
     border-radius: 8px;
     line-height: 1.5;
@@ -225,7 +225,7 @@
     flex-direction: column;
     align-items: center;
     gap: 3px;
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg);
     cursor: pointer;
@@ -234,7 +234,7 @@
     transition: background 0.15s, border-color 0.15s, transform 0.1s;
   }
   .kg-item:hover {
-    background: #3a3a3a;
+    background: var(--btn-bg);
     border-color: var(--accent);
     transform: translateY(-1px);
   }

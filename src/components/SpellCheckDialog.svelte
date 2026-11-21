@@ -148,7 +148,7 @@
     gap: 0.6rem;
   }
   .sp-item {
-    background: #1e1e1e;
+    background: var(--field);
     border-radius: 6px;
     padding: 0.5rem 0.75rem;
     border: 1px solid var(--border);
@@ -166,7 +166,7 @@
     margin-top: 6px;
   }
   .sp-sug-btn {
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg);
     padding: 3px 10px;

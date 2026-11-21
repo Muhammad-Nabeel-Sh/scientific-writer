@@ -12,6 +12,7 @@
  */
 import { Node as PMNode, type Schema } from 'prosemirror-model';
 import { wpSchema } from '$lib/wysiwyg/schema';
+import { PICTURE_VIEW_ATTRS } from '$lib/wysiwyg/image-view';
 import { migrateDocument } from './migrations';
 
 export const DOCUMENT_FORMAT = 'scientific-writer/document';
@@ -50,6 +51,8 @@ function compactAttrs(schema: Schema, typeName: string, attrs: Record<string, un
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(attrs).sort()) {
     if (CACHE_ATTRS.has(key)) continue;
+    // a picture's pixel sizes are the screen's, not the document's
+    if (typeName === 'image' && PICTURE_VIEW_ATTRS.includes(key)) continue;
     const def = spec?.[key] && 'default' in spec[key] ? spec[key].default : undefined;
     if (spec?.[key] && 'default' in spec[key] && JSON.stringify(attrs[key]) === JSON.stringify(def)) continue;
     out[key] = attrs[key];

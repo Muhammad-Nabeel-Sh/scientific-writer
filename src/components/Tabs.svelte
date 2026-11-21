@@ -97,12 +97,12 @@
     border: none; border-radius: 10px; background: var(--btn-bg); color: var(--fg-muted);
     box-shadow: var(--raise-sm); cursor: pointer; font: inherit; font-size: 0.84rem;
   }
-  .tab:hover { color: var(--fg); }
-  .tab.active { color: var(--fg); box-shadow: var(--press); font-weight: 600; }
+  .tab:hover { color: var(--fg); background: var(--hover-tint); }
+  .tab.active { background: var(--sel); color: var(--sel-fg); box-shadow: var(--sel-edge); font-weight: 600; }
   .tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tab-input { width: 150px; height: 22px; padding: 0 6px; border: none; border-radius: 7px; background: var(--well); color: var(--fg); box-shadow: var(--inset-soft); font: inherit; font-size: 0.84rem; outline: 1px solid var(--accent); }
+  .tab-input { width: 150px; height: 22px; padding: 0 6px; border: none; border-radius: 7px; background: var(--field); color: var(--fg); box-shadow: none; font: inherit; font-size: 0.84rem; outline: 1px solid var(--accent); }
   .tab-indicator { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: transparent; }
-  .tab-indicator.dirty { background: var(--fg-muted); }
+  .tab-indicator.dirty { background: var(--accent); }
   .tab-close { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 6px; opacity: 0.55; }
   .tab:hover .tab-close, .tab.active .tab-close { opacity: 1; }
   .tab-close:hover { background: var(--hairline); }

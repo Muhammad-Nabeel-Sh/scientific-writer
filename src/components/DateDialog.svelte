@@ -256,7 +256,7 @@
   }
   .panel {
     flex: 1;
-    background: #1a1a1a;
+    background: var(--field);
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 12px;
@@ -278,7 +278,7 @@
   }
   .date-row select {
     flex: 1;
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg);
     padding: 6px 8px;
@@ -293,7 +293,7 @@
   }
   .year-input {
     width: 70px;
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     color: var(--fg);
     padding: 6px 8px;
@@ -339,7 +339,7 @@
     align-items: center;
     gap: 6px;
     padding: 6px 10px;
-    background: #2a2a2a;
+    background: var(--btn-bg);
     border: 1px solid var(--border);
     border-radius: 6px;
     cursor: pointer;
@@ -348,17 +348,17 @@
     min-width: 180px;
   }
   .format-option:hover {
-    background: #333;
+    background: var(--btn-bg);
   }
   .format-option.active {
     border-color: var(--accent);
-    background: #2a2030;
+    background: var(--field);
   }
   .format-option input {
     accent-color: var(--accent);
   }
   .preview-box {
-    background: #111;
+    background: var(--field);
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 10px 14px;
@@ -389,18 +389,18 @@
     font-size: 0.9rem;
   }
   .btn-today {
-    background: #2a2a2a;
+    background: var(--btn-bg);
     color: var(--fg);
   }
   .btn-today:hover {
-    background: #3a3a3a;
+    background: var(--btn-bg);
   }
   .btn-cancel {
-    background: #333;
+    background: var(--btn-bg);
     color: var(--fg);
   }
   .btn-cancel:hover {
-    background: #444;
+    background: var(--btn-bg);
   }
   .btn-insert {
     background: var(--accent);

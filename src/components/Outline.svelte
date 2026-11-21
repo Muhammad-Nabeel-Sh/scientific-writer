@@ -109,13 +109,13 @@
     overflow: hidden;
   }
   .outline-item:hover {
-    background: var(--bg-hover);
+    background: var(--hover-tint);
     color: var(--fg);
   }
   .outline-item.active {
-    background: var(--btn-bg);
-    color: var(--fg);
-    box-shadow: var(--press);
+    background: var(--sel);
+    color: var(--sel-fg);
+    box-shadow: var(--sel-edge);
     border-radius: 10px;
   }
   .level-dot {

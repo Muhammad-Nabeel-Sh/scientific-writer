@@ -22,14 +22,29 @@
   import AppStatusBar from "./components/AppStatusBar.svelte";
   import CommandPalette from "./components/CommandPalette.svelte";
   import StartScreen from "./components/StartScreen.svelte";
+  import FloatingPanel from "./components/FloatingPanel.svelte";
+  import ParagraphFormat from "./components/ParagraphFormat.svelte";
+  import { layoutWindows, closeLayout, type LayoutWindow } from "$lib/publish/store";
+  import type { MessageKey } from "$lib/i18n";
+  const LAYOUT_TITLES: Record<LayoutWindow, MessageKey> = {
+    presets: "layoutWindows.presets",
+    page: "layoutWindows.page",
+    headers: "headers.title",
+    title: "layoutWindows.title",
+    preflight: "preflight.title",
+  };
   import NewProjectDialog from "./components/NewProjectDialog.svelte";
   import SearchDialog from "./components/SearchDialog.svelte";
   import MigrationDialog from "./components/MigrationDialog.svelte";
+  import ImageCropDialog from "./components/ImageCropDialog.svelte";
+  type CropRequest = { url: string; crop: [number, number, number, number] | null; done: (c: [number, number, number, number] | null) => void };
+  let cropRequest: CropRequest | null = null;
   import { zoomBy, zoomReset } from "$lib/ui/view-settings";
   import { inspectorTab, type InspectorTab } from "$lib/wysiwyg/store";
 
   /* ── the shell (U1–U6) ── */
   let showPalette = false;
+  let showParagraph = false;
   /* the dialog host: dialogs asked for by the start screen, the File menu and the tree */
   let showNewProject = false;
   let newProjectTemplate = "";
@@ -53,12 +68,14 @@
   }
   const shellEvents: [string, (e: Event) => void][] = [
     ["sw-palette", () => (showPalette = true)],
+    ["sw-paragraph-format", () => (showParagraph = true)],
     ["sw-new-project", (e) => {
       newProjectTemplate = String((e as CustomEvent<string | undefined>).detail ?? "");
       showNewProject = true;
     }],
     ["sw-search", () => (showSearch = true)],
     ["open-migration", () => (showMigration = true)],
+    ["sw-crop-image", (e) => (cropRequest = (e as CustomEvent<CropRequest>).detail)],
     ["sw-about", () => (showSplash = true)],
     ["sw-assets", () => (showAssets = true)],
     ["sw-inspector", (e) => inspectorTab.set((e as CustomEvent<InspectorTab>).detail)],
@@ -530,9 +547,6 @@
       {#if usesWordProcessor($appMode)}
         <!-- Write and Review share one editor (it is not remounted between them) -->
         <WordProcessor />
-        <EditorSidePanel />
-      {:else if $appMode === "publish"}
-        <LayoutPanel />
       {/if}
     </div>
   </div>
@@ -542,6 +556,14 @@
 </div>
 
 {#if showPalette}<CommandPalette on:close={() => (showPalette = false)} />{/if}
+<!-- floating windows (redesign): the inspector, page setup, paragraph formatting -->
+<EditorSidePanel />
+{#each $layoutWindows as w, i (w)}
+  <FloatingPanel key={"layout-" + w} title={t(LAYOUT_TITLES[w])} width={w === "presets" ? 330 : 340} offset={50 + i * 36} on:close={() => closeLayout(w)}>
+    <LayoutPanel section={w} />
+  </FloatingPanel>
+{/each}
+{#if showParagraph}<ParagraphFormat on:close={() => (showParagraph = false)} />{/if}
 <NewProjectDialog bind:show={showNewProject} template={newProjectTemplate} />
 <SearchDialog bind:show={showSearch} />
 {#if showMigration}
@@ -549,6 +571,10 @@
     on:close={() => (showMigration = false)}
     on:done={(e) => window.dispatchEvent(new CustomEvent("reinit-workspace", { detail: { path: e.detail.path } }))}
   />
+{/if}
+
+{#if cropRequest}
+  <ImageCropDialog url={cropRequest.url} crop={cropRequest.crop} done={cropRequest.done} on:close={() => (cropRequest = null)} />
 {/if}
 
 <EditorDialogs />

@@ -45,7 +45,7 @@
   onMount(() => {
     checkFormat();
     const events: [string, (e: Event) => void][] = [
-      ['reinit-workspace', checkFormat],
+      ['reinit-workspace', () => { checkFormat(); readDir(); focusedProject = undefined; }],
       ['sw-rename', onRename],
       ['sw-export', onExport],
       ['sw-import', onImport],
@@ -65,6 +65,42 @@
 
   $: nodes = $hierarchy;
   $: workspaces = $recentWorkspaces;
+  let currentDir = '';
+  const readDir = () => void getWorkspaceDir().then((d) => (currentDir = d)).catch(() => (currentDir = ''));
+  readDir();
+  $: otherWorkspaces = workspaces.filter((w) => w.path !== currentDir);
+
+  /*
+   * Focus on the current project: the top-level folder holding the open page
+   * stays open, the other projects fold away. It runs when the page moves to
+   * another project (or at start), so a folder opened by hand stays open
+   * while you work in the same project.
+   */
+  let focusedProject: string | null | undefined = undefined;
+  function projectOf(id: string): TreeNode | null {
+    const holds = (n: TreeNode): boolean => n.id === id || !!n.children?.some(holds);
+    return $hierarchy.find((n) => n.type === 'folder' && holds(n)) ?? null;
+  }
+  $: if ($hierarchy.length) focusProject($activeNoteId);
+  function focusProject(id: string | null) {
+    const project = id ? projectOf(id) : null;
+    const key = project?.id ?? null;
+    if (key === focusedProject) return;
+    // no open page yet: keep the first project open, fold the rest
+    const keep = project ?? (focusedProject === undefined ? $hierarchy.find((n) => n.type === 'folder') ?? null : null);
+    focusedProject = key;
+    if (!keep) return;
+    let changed = false;
+    for (const n of $hierarchy) {
+      if (n.type !== 'folder') continue;
+      const open = n === keep;
+      if (!!n.expanded !== open) {
+        n.expanded = open;
+        changed = true;
+      }
+    }
+    if (changed) $hierarchy = [...$hierarchy];
+  }
 
   onMount(() => {
     const handler = () => addNote();
@@ -385,8 +421,12 @@
 <head>
 <meta charset="utf-8">
 <style>
-  .migrate-banner { display: flex; flex-direction: column; gap: 4px; margin: 6px; padding: 6px 8px; border: 1px solid #3a3a3a; border-radius: 6px; background: #1d2530; font-size: 0.76rem; color: #c8c8c8; }
-  .migrate-banner button { align-self: flex-start; background: #2f6fb3; color: #fff; border: none; border-radius: 4px; padding: 3px 8px; cursor: pointer; font-size: 0.76rem; }
+  .workspace-list summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+  .workspace-list summary::-webkit-details-marker { display: none; }
+  .workspace-list summary::before { content: ""; width: 6px; height: 6px; border-inline-end: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform 0.15s; }
+  .workspace-list[open] summary::before { transform: rotate(-135deg); }
+  .migrate-banner { display: flex; flex-direction: column; gap: 4px; margin: 6px; padding: 6px 8px; border: 1px solid var(--hairline); border-radius: 6px; background: var(--field); font-size: 0.76rem; color: var(--fg); }
+  .migrate-banner button { align-self: flex-start; background: var(--accent); color: #fff; border: none; border-radius: 4px; padding: 3px 8px; cursor: pointer; font-size: 0.76rem; }
 ${css}
 .preview code { background: #f0f0f0 !important; }
 .preview pre { background: #f5f5f5 !important; }
@@ -453,59 +493,26 @@ html, body { overflow: visible !important; height: auto !important; background: 
     </div>
   {/if}
   <div class="tree-actions">
-    <button class="tree-action-btn" title="ملاحظة جديدة" on:click={() => addNote()}>
-      <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="18" x2="12" y2="12" /><line x1="9" y1="15" x2="15" y2="15" /></svg>
-    </button>
+    <!-- the page tree's own actions only: new pages, workspaces, import and export are in the title bar -->
     <button class="tree-action-btn" title="مجلد جديد" on:click={addFolder}>
       <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" /><line x1="12" y1="11" x2="12" y2="17" /><line x1="9" y1="14" x2="15" y2="14" /></svg>
     </button>
-    <button class="tree-action-btn search-btn" title="بحث" on:click={openSearch}>
-      <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
-    </button>
-    <button class="tree-action-btn project-btn" title="فتح مساحة عمل" on:click={openWorkspace}>
-      <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z" /></svg>
-    </button>
-    <button class="tree-action-btn" title={t('document.importMarkdown')} on:click={() => importInput.click()}>
-      <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
-    </button>
     <input bind:this={importInput} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden on:change={importFiles} />
-    <button class="tree-action-btn" title="مشروع جديد" on:click={openNewProject}>
-      <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" /><polyline points="20 12 20 22 4 22 4 12" /><polyline points="12 2 12 8 20 8 12 2" /><line x1="8" y1="16" x2="16" y2="16" /></svg>
-    </button>
     <button class="tree-action-btn" title="تراجع عن التعديل" on:click={() => { undoHierarchy(); dispatch('undo'); }}>
       <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10" /><path d="M3.51 15a9 9 0 102.13-9.36L1 10" /></svg>
     </button>
-    <button class="tree-action-btn" title="حول" on:click={() => dispatch('about')}>
-      <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
-    </button>
-    <div class="export-wrapper" bind:this={exportMenuEl} use:clickOutside>
-      <button class="tree-action-btn" title="تصدير" on:click|stopPropagation={toggleExportMenu}>
-        <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
-      </button>
-      {#if showExportMenu}
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="export-dropdown" on:click|stopPropagation>
-          <button class="export-item" on:click={() => { closeExportMenu(); exportAs('docx'); }}>DOCX</button>
-          <button class="export-item" on:click={() => { closeExportMenu(); exportAs('markdown'); }}>MD</button>
-          <button class="export-item" on:click={() => { closeExportMenu(); exportAs('latex'); }}>LaTeX</button>
-          <button class="export-item" on:click={() => { closeExportMenu(); exportAs('typst'); }}>Typst</button>
-          <button class="export-item" on:click={() => { closeExportMenu(); exportAs('pdf'); }}>PDF</button>
-          <button class="export-item" on:click={() => { closeExportMenu(); exportPdf(); }}>PDF</button>
-        </div>
-      {/if}
-    </div>
   </div>
-  {#if workspaces.length > 0}
-    <div class="workspace-list">
-      <span class="workspace-label">مساحات العمل الأخيرة</span>
-      {#each workspaces as ws}
+  {#if otherWorkspaces.length > 0}
+    <!-- other workspaces: folded away; the tree below is the current one -->
+    <details class="workspace-list">
+      <summary class="workspace-label">{t('navigator.otherWorkspaces', { count: otherWorkspaces.length })}</summary>
+      {#each otherWorkspaces as ws}
         <button class="workspace-item" on:click={() => switchWorkspace(ws.path)} title={ws.path}>
           <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" /></svg>
           <span>{ws.label}</span>
         </button>
       {/each}
-    </div>
+    </details>
   {/if}
   {#each nodes as node (node.id)}
     <TreeItem {node} {selectNote} {renameNode} {deleteNode} {addNote} {moveNode} />
@@ -528,8 +535,6 @@ html, body { overflow: visible !important; height: auto !important; background: 
   }
   .tree-action-btn:hover { background: var(--bg-hover); color: var(--fg); }
   .tree-action-btn svg { width: 18px; height: 18px; }
-  .search-btn { margin-inline-end: auto; }
-  .project-btn { margin-inline-start: auto; }
   .empty-msg { color: var(--fg-muted); font-size: 0.9rem; padding: 1rem; text-align: center; }
   .workspace-list {
     display: flex; flex-direction: column; gap: 2px;
@@ -548,18 +553,4 @@ html, body { overflow: visible !important; height: auto !important; background: 
   }
   .workspace-item:hover { background: var(--bg-hover); color: var(--fg); }
   .workspace-item svg { width: 14px; height: 14px; flex-shrink: 0; }
-  .export-wrapper { position: relative; }
-  .export-dropdown {
-    position: absolute; top: 100%; left: 0; z-index: 50;
-    background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-    padding: 4px; display: flex; flex-direction: column; gap: 2px;
-    min-width: 90px; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-  }
-  .export-item {
-    background: none; border: none; color: var(--fg); cursor: pointer;
-    padding: 6px 12px; border-radius: 4px; text-align: start;
-    font-size: 0.85rem; font-family: inherit;
-    transition: background 0.15s;
-  }
-  .export-item:hover { background: var(--bg-hover); }
 </style>

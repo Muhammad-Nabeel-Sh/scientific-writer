@@ -107,8 +107,8 @@
     position: absolute;
     inset-inline: 0;
     padding: 8px 10px;
-    border: 1px solid #e3e3e0;
-    border-inline-start: 3px solid #ffb300;
+    border: 1px solid var(--hairline);
+    border-inline-start: 3px solid var(--warn);
     border-radius: 6px;
     background: #fff;
     color: #1a1a1a;
@@ -118,13 +118,13 @@
     cursor: pointer;
     transition: top 0.15s;
   }
-  .card.active { border-inline-start-color: #fb8c00; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.16); }
-  q { display: block; color: #888; font-size: 0.72rem; }
+  .card.active { border-inline-start-color: var(--warn); box-shadow: 0 3px 12px rgba(0, 0, 0, 0.16); }
+  q { display: block; color: var(--fg-muted); font-size: 0.72rem; }
   .text { margin: 4px 0 2px; }
-  time { font-size: 0.66rem; color: #aaa; }
-  .reply { margin-top: 6px; padding-top: 6px; border-top: 1px solid #f0f0ee; }
+  time { font-size: 0.66rem; color: var(--fg-muted); }
+  .reply { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--hairline); }
   .reply p { margin: 0 0 2px; }
-  .reply-input { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 4px 6px; border: 1px solid #ddd; border-radius: 4px; font: inherit; }
+  .reply-input { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 4px 6px; border: 1px solid var(--hairline); border-radius: 4px; font: inherit; }
   .actions { display: flex; gap: 6px; margin-top: 6px; }
-  .actions button { flex: 1; padding: 2px 6px; border: 1px solid #ddd; border-radius: 4px; background: #fafafa; font: inherit; font-size: 0.72rem; cursor: pointer; }
+  .actions button { flex: 1; padding: 2px 6px; border: 1px solid var(--hairline); border-radius: 4px; background: #fafafa; font: inherit; font-size: 0.72rem; cursor: pointer; }
 </style>

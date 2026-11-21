@@ -135,5 +135,5 @@
     cursor: pointer;
     text-align: start;
   }
-  .problem { font-size: 0.75rem; color: #e37400; margin-top: 6px; }
+  .problem { font-size: 0.75rem; color: var(--warn); margin-top: 6px; }
 </style>

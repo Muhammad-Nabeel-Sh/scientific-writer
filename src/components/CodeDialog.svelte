@@ -275,7 +275,7 @@
     padding: 5px 8px;
     border: 1px solid var(--border);
     border-radius: 5px;
-    background: #2a2a2a;
+    background: var(--btn-bg);
     color: var(--fg);
     font-family: inherit;
   }
@@ -284,7 +284,7 @@
     padding: 5px 8px;
     border: 1px solid var(--border);
     border-radius: 5px;
-    background: #2a2a2a;
+    background: var(--btn-bg);
     color: var(--fg);
     font-family: var(--font-mono);
   }
@@ -305,7 +305,7 @@
   }
   .code-textarea {
     width: 100%;
-    background: #1a1a1a;
+    background: var(--field);
     border: 1px solid var(--border);
     color: var(--fg);
     padding: 0.6rem;
@@ -324,7 +324,7 @@
     min-height: 80px;
     max-height: 250px;
     padding: 0.6rem;
-    background: #1a1a1a;
+    background: var(--field);
     border-radius: 6px;
     border: 1px solid var(--border);
     overflow: auto;

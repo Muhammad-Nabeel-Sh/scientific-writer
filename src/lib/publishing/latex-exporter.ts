@@ -363,13 +363,26 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         break;
       }
       case 'imageFigure':
-        out += `\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{${block.src}}\n`;
-        if (block.caption) out += `  \\caption{${textRuns(block.caption, ctx)}}\n`;
-        if (block.id) out += `  \\label{${latexLabel(block.id)}}\n`;
-        out += `\\end{figure}\n\n`;
+        {
+          // size, placement and wrapping (wrapfig) as set
+          const w = ((block.look?.width ?? 80) / 100).toFixed(2);
+          const wrapSide = block.look?.place === 'end' ? (ctx.rtl ? 'l' : 'r') : ctx.rtl ? 'r' : 'l';
+          const wrap = !!block.look?.wrap;
+          const env = wrap ? 'wrapfigure' : 'figure';
+          out += wrap ? `\\begin{wrapfigure}{${wrapSide}}{${w}\\linewidth}\n  \\centering\n` : `\\begin{figure}[htbp]\n  ${block.look?.place === 'start' ? (ctx.rtl ? '\\raggedleft' : '\\raggedright') : block.look?.place === 'end' ? (ctx.rtl ? '\\raggedright' : '\\raggedleft') : '\\centering'}\n`;
+          const crop = block.look?.crop;
+          const trim = crop && crop.some((x) => x > 0)
+            ? `, trim={{${(crop[3] / 100).toFixed(2)}\\width} {${(crop[2] / 100).toFixed(2)}\\height} {${(crop[1] / 100).toFixed(2)}\\width} {${(crop[0] / 100).toFixed(2)}\\height}}, clip`
+            : '';
+          const graphic = `\\${trim ? 'adjincludegraphics' : 'includegraphics'}[width=${wrap ? '\\linewidth' : `${w}\\linewidth`}${trim}]{${block.src}}`;
+          out += `  ${block.look?.frame ? `\\fbox{${graphic}}` : graphic}\n`;
+          if (block.caption) out += `  \\caption{${textRuns(block.caption, ctx)}}\n`;
+          if (block.id) out += `  \\label{${latexLabel(block.id)}}\n`;
+          out += `\\end{${env}}\n\n`;
+        }
         break;
       case 'table':
-        out += `\\begin{table}[htbp]\n  \\centering\n${renderTable(block.header, block.body, ctx)}\n`;
+        out += `\\begin{table}[htbp]\n  \\centering\n${renderTable(block.header, block.body, ctx, block.widths)}\n`;
         if (block.caption) out += `  \\caption{${textRuns(block.caption, ctx)}}\n`;
         out += `\\end{table}\n\n`;
         break;
@@ -390,6 +403,9 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         out += `\\par\\medskip\\noindent\\textbf{${escapeLatex(label)}.}~${renderBlocks(block.children, ctx).trim()}\\par\\medskip\n\n`;
         break;
       }
+      case 'columns':
+        out += `\\begin{multicols}{${block.count}}\n${renderBlocks(block.children, ctx).trim()}\n\\end{multicols}\n\n`;
+        break;
       case 'matn':
         out += `\\begin{center}\n${renderBlocks(block.children, ctx).trim()}\n\\end{center}\n\n`;
         break;
@@ -410,13 +426,16 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
   return out;
 }
 
-function renderTable(header: TableRowNode[], body: TableRowNode[], ctx: Ctx): string {
+function renderTable(header: TableRowNode[], body: TableRowNode[], ctx: Ctx, widths?: number[]): string {
   if (!header.length && !body.length) return '';
   const all = [...header, ...body];
   const grid = tableGrid(all);
   const letter = (a?: string) => (a === 'center' ? 'c' : a === 'right' ? 'r' : 'l');
   const colAlign = Array.from({ length: grid.cols }, (_, c) => letter(grid.slots[0][c]?.cell.align));
-  const align = colAlign.join('|');
+  // column widths: paragraph columns of the set fractions of the line
+  const align = widths && widths.length === grid.cols
+    ? widths.map((w) => `p{${(w * 0.92).toFixed(3)}\\linewidth}`).join('|')
+    : colAlign.join('|');
   // merged cells (M2): \multicolumn across columns, \multirow down rows (an empty cell below)
   const row = (r: number) => {
     const parts: string[] = [];
@@ -536,7 +555,13 @@ export class LatexExporter implements Exporter {
       // relsize for direct font sizes ([text]{style="font-size: 1.2em"})
       packages: [...symbols.packages, ...styleSetup.packages, ...(JSON.stringify(model.blocks).includes('font-size') ? ['relsize'] : []),
         // merged table cells down rows (M2)
-        ...(JSON.stringify(model.blocks).includes('"rowspan"') ? ['multirow'] : [])],
+        ...(JSON.stringify(model.blocks).includes('"rowspan"') ? ['multirow'] : []),
+        // cropped pictures
+        ...(JSON.stringify(model.blocks).includes('"crop":[') ? ['adjustbox'] : []),
+        // pictures with text around them
+        ...(JSON.stringify(model.blocks).includes('"wrap":true') ? ['wrapfig'] : []),
+        // sections in columns
+        ...(JSON.stringify(model.blocks).includes('"type":"columns"') ? ['multicol'] : [])],
       definitions: symbols.definitions,
       page,
       styleDefinitions: styleSetup.definitions,

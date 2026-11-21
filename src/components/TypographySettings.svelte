@@ -180,7 +180,7 @@
     justify-content: space-between;
     align-items: center;
     padding: 1rem 1.25rem;
-    border-bottom: 1px solid #eee;
+    border-bottom: 1px solid var(--hairline);
   }
   .dialog-header h2 {
     margin: 0;
@@ -191,13 +191,13 @@
     border: none;
     font-size: 1.2rem;
     cursor: pointer;
-    color: #888;
+    color: var(--fg-muted);
     padding: 4px 8px;
     border-radius: 4px;
   }
   .close-btn:hover {
     background: #f0f0f0;
-    color: #333;
+    color: var(--fg);
   }
   .dialog-body {
     padding: 1rem 1.25rem;
@@ -209,8 +209,8 @@
   .setting-group h3 {
     margin: 0 0 0.6rem;
     font-size: 0.95rem;
-    color: #555;
-    border-bottom: 1px solid #eee;
+    color: var(--fg-muted);
+    border-bottom: 1px solid var(--hairline);
     padding-bottom: 0.3rem;
   }
   .setting-row {
@@ -226,7 +226,7 @@
   .setting-row select {
     font-size: 0.85rem;
     padding: 3px 6px;
-    border: 1px solid #ccc;
+    border: 1px solid var(--hairline);
     border-radius: 4px;
     background: #fff;
   }

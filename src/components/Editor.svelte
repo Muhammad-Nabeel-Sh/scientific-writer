@@ -45,7 +45,7 @@
 </div>
 
 <style>
-  .md-note { display: flex; gap: 8px; align-items: center; padding: 4px 10px; font-size: 0.78rem; color: #b8b8b8; background: #1e1e1e; border-bottom: 1px solid #2a2a2a; }
+  .md-note { display: flex; gap: 8px; align-items: center; padding: 4px 10px; font-size: 0.78rem; color: var(--fg); background: var(--field); border-bottom: 1px solid var(--hairline); }
   .md-note span { flex: 1; }
   .md-note button { background: none; border: none; color: inherit; cursor: pointer; }
   .editor-wrapper {

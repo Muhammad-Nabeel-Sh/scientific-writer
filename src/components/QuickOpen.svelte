@@ -158,7 +158,7 @@
   }
   .key-hint { display: flex; align-items: center; gap: 4px; }
   .key-hint kbd {
-    background: #2a2a2a; border: 1px solid var(--border);
+    background: var(--btn-bg); border: 1px solid var(--border);
     border-radius: 3px; padding: 1px 5px;
     font-family: var(--font-mono); font-size: 0.7rem;
   }

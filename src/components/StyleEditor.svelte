@@ -69,6 +69,7 @@
       <label><span>{t("styleEditor.spaceAfter")}</span><input type="number" step="0.25" value={draft.spaceAfter ?? ""} on:change={num("spaceAfter")} /></label>
       <label class="check"><input type="checkbox" checked={!!draft.frame} on:change={(e) => (draft = { ...draft, frame: e.currentTarget.checked || undefined })} />{t("styleEditor.frame")}</label>
       <label class="check"><input type="checkbox" checked={!!draft.ruleAbove} on:change={(e) => (draft = { ...draft, ruleAbove: e.currentTarget.checked || undefined })} />{t("styleEditor.ruleAbove")}</label>
+      <label class="check"><input type="checkbox" checked={!!draft.keepWithNext} on:change={(e) => (draft = { ...draft, keepWithNext: e.currentTarget.checked || undefined })} />{t("styleEditor.keepWithNext")}</label>
     </div>
   {/if}
 
@@ -88,10 +89,11 @@
     gap: 6px;
     padding: 8px;
     margin: 4px 0 8px;
-    border: 1px solid var(--accent);
-    border-radius: 6px;
-    background: var(--bg);
+    border: 1px solid var(--glass-edge);
+    border-radius: 12px;
+    background: var(--glass);
     font-size: 0.8rem;
+    min-width: 0;
   }
   label { display: flex; flex-direction: column; gap: 2px; color: var(--fg-muted); }
   label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--fg); }
@@ -104,7 +106,8 @@
     font: inherit;
   }
   input[type="color"] { padding: 0; height: 26px; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+  input:not([type="checkbox"]), select { min-width: 0; width: 100%; box-sizing: border-box; }
   .aligns { display: flex; gap: 2px; }
   .aligns button, .actions button {
     flex: 1;
@@ -119,6 +122,6 @@
   .aligns button.on, .actions .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .actions .primary:disabled { opacity: 0.5; cursor: default; }
   .sample { background: #fff; color: #1a1a1a; padding: 6px 8px; border-radius: 4px; }
-  .error { color: #e37400; }
+  .error { color: var(--warn); }
   .actions { display: flex; gap: 6px; }
 </style>

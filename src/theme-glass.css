@@ -1,76 +1,93 @@
 /* ══════════════════════════════════════════════════════════════════════
-   Glass neumorphism (redesign): one layer for the whole app, loaded after
+   Glassmorphism (redesign): one layer for the whole app, loaded after
    app.css (routes/+layout.svelte).
-   Surfaces are frosted glass over a quiet graphite (or fog) backdrop;
-   controls are soft and raised at rest, pressed in when active, so state
-   reads without colour. Icons are monochrome line icons (lib/ui/icons.ts);
-   emoji still shown by older menus are drawn in grey. The page itself
-   stays white paper. Dialogs and popups from every component get the same
-   surface here — this layer overrides their own colours on purpose.
+
+   Surfaces are frosted, translucent glass with a hairline edge over a quiet
+   graphite (or fog) backdrop — flat, no embossing. The accent pink is the
+   one colour: it marks hover, selection and focus. Icons are monochrome
+   line icons (lib/ui/icons.ts). The page itself stays white paper.
+
+   Dialogs and popups from every component get the same surface here; this
+   layer overrides their own colours on purpose, so every one of them works
+   in both themes. Content previews (formulas, rendered notes) are paper:
+   always dark text on white, in either theme.
    ══════════════════════════════════════════════════════════════════════ */
 :root, :root[data-theme="dark"] {
-  --bg: #191b20;
+  --accent: #e24a7d;
+  --bg: #17191e;
   --bg-panel: transparent;
-  --bg-hover: rgba(255, 255, 255, 0.07);
-  --fg: #e7e8ec;
-  --fg-muted: #9a9ea8;
-  --border: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.09);
+  --fg: #eceef2;
+  --fg-muted: #a0a5b0;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.1);
   --bg-chrome: transparent;
-  --bg-popup: rgba(36, 39, 46, 0.86);
-  --backdrop: radial-gradient(1200px 700px at 85% -10%, #2a2f3a 0%, transparent 60%), radial-gradient(900px 600px at 0% 110%, #262a33 0%, transparent 55%), #191b20;
-  --glass: rgba(255, 255, 255, 0.045);
-  --glass-strong: rgba(40, 43, 51, 0.82);
-  --glass-edge: rgba(255, 255, 255, 0.09);
-  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-  --btn-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
-  --well: rgba(0, 0, 0, 0.16);
-  --hairline: rgba(255, 255, 255, 0.08);
-  --raise-sm: -2px -2px 5px rgba(255, 255, 255, 0.035), 3px 3px 7px rgba(0, 0, 0, 0.45);
-  --raise: -3px -3px 8px rgba(255, 255, 255, 0.05), 4px 4px 10px rgba(0, 0, 0, 0.55);
-  --press: inset 2px 2px 5px rgba(0, 0, 0, 0.55), inset -2px -2px 5px rgba(255, 255, 255, 0.04);
-  --inset-soft: inset 1px 1px 3px rgba(0, 0, 0, 0.35), inset -1px -1px 2px rgba(255, 255, 255, 0.03);
-  --paper-shadow: 0 2px 4px rgba(0, 0, 0, 0.25), 0 18px 40px rgba(0, 0, 0, 0.35);
+  --backdrop:
+    radial-gradient(1100px 650px at 88% -12%, rgba(226, 74, 125, 0.16) 0%, transparent 60%),
+    radial-gradient(900px 600px at -5% 110%, rgba(90, 110, 170, 0.18) 0%, transparent 55%),
+    #17191e;
+  --glass: rgba(255, 255, 255, 0.05);
+  --glass-strong: rgba(32, 35, 43, 0.72);
+  --glass-edge: rgba(255, 255, 255, 0.11);
+  --glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.32);
+  --field: rgba(255, 255, 255, 0.06);
+  --btn-bg: rgba(255, 255, 255, 0.06);
+  --hairline: rgba(255, 255, 255, 0.09);
+  --paper-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 36px rgba(0, 0, 0, 0.32);
 }
 :root[data-theme="light"] {
-  --bg: #e6e9ef;
-  --bg-panel: transparent;
-  --bg-hover: rgba(0, 0, 0, 0.05);
-  --fg: #23262d;
-  --fg-muted: #6a707c;
-  --border: rgba(0, 0, 0, 0.07);
-  --border-strong: rgba(0, 0, 0, 0.08);
-  --bg-popup: rgba(244, 246, 250, 0.9);
-  --backdrop: radial-gradient(1200px 700px at 85% -10%, #f4f6fa 0%, transparent 60%), radial-gradient(900px 600px at 0% 110%, #d9dde6 0%, transparent 55%), #e6e9ef;
-  --glass: rgba(255, 255, 255, 0.42);
-  --glass-strong: rgba(240, 242, 247, 0.86);
-  --glass-edge: rgba(255, 255, 255, 0.75);
-  --glass-shadow: 0 10px 30px rgba(80, 90, 110, 0.18);
-  --btn-bg: linear-gradient(145deg, #f1f3f7, #dde1e8);
-  --well: rgba(0, 0, 0, 0.035);
-  --hairline: rgba(0, 0, 0, 0.08);
-  --raise-sm: -3px -3px 6px #ffffff, 3px 3px 7px #c3c8d2;
-  --raise: -4px -4px 9px #ffffff, 5px 5px 11px #bec3ce;
-  --press: inset 2px 2px 5px #c3c8d2, inset -2px -2px 5px #ffffff;
-  --inset-soft: inset 1px 1px 3px #c9ced8, inset -1px -1px 3px #ffffff;
-  --paper-shadow: 0 2px 4px rgba(80, 90, 110, 0.15), 0 18px 40px rgba(80, 90, 110, 0.22);
+  --bg: #eef0f5;
+  --fg: #1f2229;
+  --fg-muted: #5d6370;
+  --border: rgba(20, 24, 35, 0.08);
+  --border-strong: rgba(20, 24, 35, 0.1);
+  --backdrop:
+    radial-gradient(1100px 650px at 88% -12%, rgba(226, 74, 125, 0.12) 0%, transparent 60%),
+    radial-gradient(900px 600px at -5% 110%, rgba(110, 140, 210, 0.16) 0%, transparent 55%),
+    #eef0f5;
+  --glass: rgba(255, 255, 255, 0.55);
+  --glass-strong: rgba(255, 255, 255, 0.78);
+  --glass-edge: rgba(255, 255, 255, 0.9);
+  --glass-shadow: 0 12px 34px rgba(60, 70, 100, 0.14);
+  --field: rgba(255, 255, 255, 0.7);
+  --btn-bg: rgba(255, 255, 255, 0.6);
+  --hairline: rgba(20, 24, 35, 0.09);
+  --paper-shadow: 0 1px 2px rgba(60, 70, 100, 0.12), 0 16px 36px rgba(60, 70, 100, 0.16);
+  color-scheme: light;
+}
+:root {
+  /* the accent's states: hover and selection are pink, never an emboss */
+  --hover-tint: color-mix(in srgb, var(--accent) 12%, transparent);
+  --hover-edge: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+  --sel: color-mix(in srgb, var(--accent) 22%, transparent);
+  --sel-edge: inset 0 0 0 1px color-mix(in srgb, var(--accent) 65%, transparent);
+  --sel-fg: var(--fg);
+  --bg-hover: var(--hover-tint);
+  --bg-popup: var(--glass-strong);
+  /* older names, now flat glass: an edge, nothing raised or sunken */
+  --raise-sm: inset 0 0 0 1px var(--glass-edge);
+  --raise: var(--hover-edge);
+  --press: var(--sel-edge);
+  --inset-soft: inset 0 0 0 1px var(--glass-edge);
+  --well: var(--field);
 }
 
 html, body { background: var(--backdrop); background-attachment: fixed; }
+::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .glass {
   background: var(--glass);
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(18px) saturate(130%);
-  backdrop-filter: blur(18px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(150%);
 }
 .glass-pop {
   background: var(--glass-strong);
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
-  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
   border-radius: 14px;
 }
 
@@ -81,63 +98,136 @@ html, body { background: var(--backdrop); background-attachment: fixed; }
 .panel.center { background: transparent; }
 .workspace { overflow: hidden; }
 .handle { width: 4px; border-radius: 4px; background: transparent; }
-.handle:hover, .handle:active { background: var(--hairline); }
-.app-status { margin: 0 8px 8px; border-radius: 14px; background: var(--glass) !important; border: 1px solid var(--glass-edge) !important; height: 28px !important; }
-.app-status button.on { color: var(--fg) !important; text-decoration: underline; text-underline-offset: 4px; }
+.handle:hover, .handle:active { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+.app-status { margin: 0 8px 8px; border-radius: 14px; background: var(--glass) !important; border: 1px solid var(--glass-edge) !important; height: 28px !important; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 .workspace.mode-publish .panel.right { background: transparent; }
 .nav-tabs { border-bottom: none !important; gap: 4px !important; padding: 2px 2px 8px !important; }
 .nav-tabs button { border: none !important; border-radius: 10px; padding: 5px 10px !important; }
-.nav-tabs button.on { background: var(--btn-bg); box-shadow: var(--press); }
+.nav-tabs button:hover { background: var(--hover-tint); color: var(--fg) !important; }
+.nav-tabs button.on { background: var(--sel); box-shadow: var(--sel-edge); color: var(--fg) !important; }
 .refs-row { border-top: 1px solid var(--hairline) !important; }
 
 /* every dialog, sheet and popup: the same frosted surface */
-.overlay { background: rgba(10, 12, 16, 0.38) !important; -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.overlay { background: rgba(8, 10, 16, 0.32) !important; -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+:root[data-theme="light"] .overlay { background: rgba(40, 46, 60, 0.18) !important; }
 [role="dialog"], .wp-menu, .wp-bubble, .wp-popover, .file-menu {
   background: var(--glass-strong) !important;
   color: var(--fg) !important;
   border: 1px solid var(--glass-edge) !important;
   border-radius: 18px !important;
   box-shadow: var(--glass-shadow) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
-  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
 }
 .wp-menu, .wp-bubble, .wp-popover, .file-menu { border-radius: 14px !important; }
 [role="dialog"] :is(h1, h2, h3, h4, p, label, li, small) { color: inherit !important; }
 [role="dialog"] :is([class*="header"], [class*="footer"]) { border-color: var(--hairline) !important; background: transparent !important; }
+[role="dialog"] h3, [role="dialog"] h4 { border-color: var(--hairline) !important; }
 
-/* controls inside dialogs, panels and popups: raised buttons, sunken fields */
-:is([role="dialog"], .side-panel, .panel.left, .wp-bubble, .wp-popover) button:not(.cmd):not(.mini):not(.tab):not(.wp-menu-item):not(:disabled) {
+/* controls inside dialogs, panels and popups: translucent buttons, glass fields */
+:is([role="dialog"], .side-panel, .panel.left, .wp-bubble, .wp-popover) button:not(.cmd):not(.mini):not(.tab):not(.wp-menu-item):not(.tree-item):not(:disabled) {
   background: var(--btn-bg) !important;
   color: var(--fg) !important;
   border: none !important;
   border-radius: 10px !important;
-  box-shadow: var(--raise-sm) !important;
+  box-shadow: inset 0 0 0 1px var(--glass-edge) !important;
 }
-:is([role="dialog"], .side-panel, .panel.left, .wp-bubble, .wp-popover) button:not(.cmd):not(.mini):not(.tab):not(.wp-menu-item):hover { box-shadow: var(--raise) !important; }
-:is([role="dialog"], .side-panel, .panel.left, .wp-bubble) button:is(.on, .active, .selected, [aria-pressed="true"], [aria-selected="true"]) { box-shadow: var(--press) !important; }
-:is([role="dialog"], .side-panel, .panel.left) button:is(.primary, [class*="primary"], [class*="apply"], [class*="confirm"]) { font-weight: 600; outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+:is([role="dialog"], .side-panel, .panel.left, .wp-bubble, .wp-popover) button:not(.cmd):not(.mini):not(.tab):not(.wp-menu-item):not(.tree-item):not(:disabled):hover {
+  background: var(--hover-tint) !important;
+  box-shadow: var(--hover-edge) !important;
+}
+:is([role="dialog"], .side-panel, .panel.left, .wp-bubble, .wp-popover) button:not(.cmd):not(.mini):not(.tab):not(.wp-menu-item):not(.tree-item):not(:disabled):is(.on, .active, .selected, [aria-pressed="true"], [aria-selected="true"]),
+:is([role="dialog"], .side-panel, .panel.left, .wp-bubble, .wp-popover) button:not(.cmd):not(.mini):not(.tab):not(.wp-menu-item):not(.tree-item):not(:disabled):is(.on, .active, .selected, [aria-pressed="true"], [aria-selected="true"]):hover {
+  background: var(--sel) !important;
+  box-shadow: var(--sel-edge) !important;
+}
+:is([role="dialog"], .side-panel, .panel.left) button:not(.cmd):not(.mini):not(.tab):not(.wp-menu-item):not(.tree-item):is(.primary, [class*="primary"], [class*="apply"], [class*="confirm"], [class*="insert"]):not(:disabled) {
+  background: var(--accent) !important;
+  color: #fff !important;
+  box-shadow: none !important;
+  font-weight: 600;
+}
+:is([role="dialog"], .side-panel, .panel.left) button:not(.cmd):not(.mini):not(.tab):not(.wp-menu-item):not(.tree-item):is(.primary, [class*="primary"], [class*="apply"], [class*="confirm"], [class*="insert"]):not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 85%, #fff) !important;
+}
 :is([role="dialog"], .side-panel, .panel.left, .wp-bubble, .wp-popover) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
-  background: var(--well) !important;
+  background: var(--field) !important;
   color: var(--fg) !important;
   border: none !important;
   border-radius: 10px !important;
-  box-shadow: var(--inset-soft) !important;
+  box-shadow: inset 0 0 0 1px var(--glass-edge) !important;
 }
-:is([role="dialog"], .side-panel) [class*="card"] { background: var(--btn-bg) !important; color: var(--fg) !important; border: none !important; border-radius: 14px !important; box-shadow: var(--raise-sm) !important; }
-:is([role="dialog"], .side-panel) [class*="card"]:is(.selected, .active, .on) { box-shadow: var(--press) !important; outline: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); }
-input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--fg-muted); }
+:is([role="dialog"], .side-panel, .panel.left, .wp-bubble, .wp-popover) :is(input, select, textarea):focus { box-shadow: inset 0 0 0 1px var(--accent) !important; outline: none; }
+:is([role="dialog"], .side-panel) [class*="card"] { background: var(--btn-bg) !important; color: var(--fg) !important; border: none !important; border-radius: 14px !important; box-shadow: inset 0 0 0 1px var(--glass-edge) !important; }
+:is([role="dialog"], .side-panel) [class*="card"]:hover { background: var(--hover-tint) !important; box-shadow: var(--hover-edge) !important; }
+:is([role="dialog"], .side-panel) [class*="card"]:is(.selected, .active, .on) { background: var(--sel) !important; box-shadow: var(--sel-edge) !important; }
+input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--accent); }
+
+/* text and icons inside dialog cards and lists: the dialog's own colour */
+[role="dialog"] [class*="card"] *, [role="dialog"] [class*="item"] * { color: inherit !important; }
+[role="dialog"] [class*="desc"], [role="dialog"] [class*="hint"], [role="dialog"] [class*="muted"] { color: var(--fg-muted) !important; opacity: 1 !important; }
+[role="dialog"] [class*="icon"], [role="dialog"] [class*="icon"] svg { color: var(--fg-muted) !important; filter: grayscale(1); }
+[role="dialog"] [class*="card"]:is(.selected, .active, .on) [class*="icon"] { color: var(--accent) !important; filter: none; }
+
+/* lists and menus: pink hover and selection */
+.wp-menu-item:hover, .wp-menu-item.active { background: var(--sel) !important; color: var(--fg) !important; }
+.wp-bubble-btn.on { background: var(--sel) !important; box-shadow: var(--sel-edge) !important; }
+
+/*
+ * Content previews (the formula being written, a symbol, a footnote or a
+ * citation in its editor) are paper in both themes: they show what the page
+ * will show. Gallery chips stay glass; their formulas take the text colour.
+ */
+:is(.eq-preview, .se-preview, .wp-popover-preview, .preview-box) {
+  background: #ffffff !important;
+  color: #1a1a1a !important;
+  border: 1px solid var(--hairline) !important;
+  border-radius: 12px !important;
+}
+:is(.eq-preview, .se-preview, .wp-popover-preview, .preview-box) :not(.katex-error) { color: inherit !important; }
+:is(.eq-preview, .se-preview) .placeholder, .eq-preview > span[style] { color: #6a707c !important; }
+:root { --warn: #f0c674; }
+:root[data-theme="light"] { --warn: #9a6400; }
 
 /* the inspector and the Publish layout panel: glass side slabs */
 .side-panel { background: var(--glass) !important; border: 1px solid var(--glass-edge) !important; border-radius: 16px !important; margin: 8px; color: var(--fg) !important; }
 
 /* icons have no colour: emoji and coloured glyphs left in older menus are drawn in grey */
-.wp-menu-icon, .page-icon, .wp-bubble-btn, .tree-action-btn, .refs-btn svg, [role="dialog"] .icon, .start .ic { filter: grayscale(1); }
-.wp-menu-item.active { background: var(--hairline) !important; }
+.wp-menu-icon, .page-icon, .tree-action-btn, .refs-btn svg { filter: grayscale(1); }
 
 /* scrollbars to match */
 * { scrollbar-width: thin; scrollbar-color: var(--hairline) transparent; }
-/* text and icons inside dialog cards: the dialog's own colour (some dialogs set dark-on-white) */
-[role="dialog"] [class*="card"] *, [role="dialog"] [class*="item"] * { color: inherit !important; }
-[role="dialog"] [class*="desc"], [role="dialog"] [class*="hint"], [role="dialog"] [class*="muted"] { color: var(--fg-muted) !important; opacity: 1 !important; }
-[role="dialog"] [class*="icon"], [role="dialog"] [class*="icon"] svg { color: var(--fg-muted) !important; filter: grayscale(1); }
-[role="dialog"] h3, [role="dialog"] h4 { border-color: var(--hairline) !important; }
+
+/* the flip book (Publish): a page curl (lib/publish/flipbook.ts) */
+.paged.book .paged-page, .paged.book .paged-spacer, .flip-layer .paged-page { zoom: calc(var(--doc-zoom, 1) * var(--book-fit, 1)) !important; }
+.flip-layer { position: fixed !important; inset: 0; z-index: 1100; pointer-events: none; display: block !important; width: auto !important; margin: 0 !important; gap: 0 !important; padding: 0 !important; }
+.flip-slot { position: fixed; overflow: hidden; }
+.flip-slot > .flip-copy, .flip-back-slot > .flip-copy { position: absolute !important; inset: 0; margin: 0 !important; box-shadow: none !important; }
+.flip-under { position: fixed; overflow: hidden; }
+.flip-back-wrap { position: fixed; inset: 0; filter: drop-shadow(0 0 12px rgba(0, 0, 0, 0.45)); }
+.flip-back-slot { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #fff; }
+.flip-shade { position: absolute; left: 0; top: 0; width: 140px; height: 4000px; transform-origin: 0 50%; pointer-events: none; opacity: 0; }
+.flip-shade-front { background: linear-gradient(to right, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0) 100%); width: 60px; }
+.flip-shade-under { background: linear-gradient(to right, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.12) 45%, rgba(0, 0, 0, 0)); }
+.flip-shade-back { background: linear-gradient(to right, rgba(0, 0, 0, 0.35), rgba(255, 255, 255, 0.25) 18%, rgba(0, 0, 0, 0.06) 55%, rgba(0, 0, 0, 0)); }
+/* the flip book's stage: the whole screen, a dark room for the book */
+.book-stage { position: fixed !important; inset: 0 !important; z-index: 1000 !important; overflow: hidden !important; padding: 60px 40px 30px !important; border-radius: 0 !important; background: radial-gradient(ellipse at 50% 40%, #2b2f38 0%, #121318 70%) !important; }
+/* the empty half of the first spread stays empty while the first leaf turns */
+.flip-copy.paged-spacer { background: radial-gradient(ellipse at 50% 40%, #2b2f38 0%, #121318 70%) fixed !important; }
+
+/* dropdowns: the open list follows the theme (native lists take color-scheme), options in the glass colours */
+:root, :root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+select option, select optgroup { background-color: #23262e; color: #eceef2; }
+:root[data-theme="light"] select option, :root[data-theme="light"] select optgroup { background-color: #ffffff; color: #1f2229; }
+select option:checked { background-color: #6b2d45; color: #ffffff; }
+:root[data-theme="light"] select option:checked { background-color: #f4c9d8; color: #1f2229; }
+select { accent-color: var(--accent); }
+
+/* the formulas panel's list of the document's equations: glass cards, the maths in the text colour */
+.eq-list-item { background: var(--btn-bg) !important; border: none !important; border-radius: 12px !important; box-shadow: inset 0 0 0 1px var(--glass-edge) !important; align-items: center !important; padding: 10px 12px !important; }
+.eq-list-item:hover { background: var(--hover-tint) !important; box-shadow: var(--hover-edge) !important; }
+.eq-item-preview { background: transparent !important; color: var(--fg) !important; overflow-x: auto; }
+.eq-item-preview .katex { color: var(--fg); }
+.eq-item-number { color: var(--fg-muted) !important; font-variant-numeric: tabular-nums; min-width: 2.2em; }
+.eq-item-label { color: var(--accent) !important; font-family: var(--font-mono); font-size: 0.72rem !important; }

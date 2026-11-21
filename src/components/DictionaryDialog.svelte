@@ -260,7 +260,7 @@
     padding: 0.6rem 0.8rem;
     border-radius: 6px;
     border: 1px solid var(--border);
-    background: #2a2a2a;
+    background: var(--btn-bg);
     color: var(--fg);
     font-family: var(--font-serif);
     font-size: 1rem;
@@ -274,7 +274,7 @@
     padding: 0.6rem 0.8rem;
     border-radius: 6px;
     border: 1px solid var(--border);
-    background: #2a2a2a;
+    background: var(--btn-bg);
     color: var(--fg-muted);
     cursor: pointer;
     font-size: 0.8rem;
@@ -287,7 +287,7 @@
     border-color: var(--accent);
   }
   .mode-btn:hover:not(.active) {
-    background: #3a3a3a;
+    background: var(--btn-bg);
   }
   .filter-row {
     display: flex;
@@ -300,7 +300,7 @@
     padding: 0.5rem;
     border-radius: 6px;
     border: 1px solid var(--border);
-    background: #2a2a2a;
+    background: var(--btn-bg);
     color: var(--fg);
     font-size: 0.85rem;
   }
@@ -312,7 +312,7 @@
     padding: 0.5rem;
     border-radius: 6px;
     border: 1px solid var(--border);
-    background: #2a2a2a;
+    background: var(--btn-bg);
     color: var(--fg);
     font-size: 0.85rem;
     min-width: 130px;
@@ -365,7 +365,7 @@
   }
   .result-item:hover {
     border-color: var(--border);
-    background: #1a1a1a;
+    background: var(--field);
   }
   .result-header {
     display: flex;
@@ -381,7 +381,7 @@
   }
   .dict-badge {
     font-size: 0.7rem;
-    background: #333;
+    background: var(--btn-bg);
     color: var(--fg-muted);
     padding: 2px 8px;
     border-radius: 4px;
@@ -408,7 +408,7 @@
     gap: 6px;
     margin-top: 8px;
     padding-top: 6px;
-    border-top: 1px solid #2a2a2a;
+    border-top: 1px solid var(--hairline);
     opacity: 0;
     transition: opacity 0.15s;
   }
@@ -418,7 +418,7 @@
   .ins-btn {
     padding: 3px 10px;
     border-radius: 4px;
-    border: 1px solid #444;
+    border: 1px solid var(--hairline);
     background: transparent;
     color: var(--fg-muted);
     cursor: pointer;
@@ -426,7 +426,7 @@
     transition: 0.1s;
   }
   .ins-btn:hover {
-    background: #333;
+    background: var(--btn-bg);
     color: var(--fg);
   }
   .ins-primary {

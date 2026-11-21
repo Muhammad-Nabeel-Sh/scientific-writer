@@ -153,5 +153,5 @@
     font: inherit;
     font-size: 0.78rem;
   }
-  .problem { font-size: 0.75rem; color: #e37400; }
+  .problem { font-size: 0.75rem; color: var(--warn); }
 </style>

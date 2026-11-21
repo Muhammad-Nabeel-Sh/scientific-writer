@@ -41,6 +41,8 @@ export interface FigureInfo {
   number: number;
   src: string;
   caption: string;
+  /** The name given in the image's options (`#label`). */
+  label?: string;
 }
 
 export interface TableInfo {

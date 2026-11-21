@@ -9,14 +9,16 @@
    */
   import { onDestroy, tick } from "svelte";
   import { t } from "$lib/i18n";
-  import { previewRef, noteContent, kashidaConfig } from "$lib/stores";
+  import { previewRef, noteContent, kashidaConfig, activeNoteId } from "$lib/stores";
   import { previewRendered } from "$lib/modes";
   import { projectLayout } from "$lib/layout-workspace";
   import { resolveLayout, formatPageNumber, paperSize } from "$lib/layout";
   import { parseFrontMatter } from "$lib/frontmatter";
   import { applyKashida } from "$lib/kashida";
   import { paginate, pageOfBlock, type BlockBox, type Page } from "$lib/publish/paginate";
-  import { paged, pagedMode, pagedReveal } from "$lib/publish/store";
+  import { paged, pagedMode, pagedReveal, openLayout } from "$lib/publish/store";
+  import { currentBook } from "$lib/publish/book";
+  import { FlipBook } from "$lib/publish/flipbook";
   import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
   import { getWorkspaceDir } from "$lib/fs";
 
@@ -24,7 +26,8 @@
 
   // single pages / spreads / thumbnails: the ribbon's Publish tab sets it
   $: mode = $pagedMode;
-  $: meta = parseFrontMatter($noteContent).meta;
+  // the whole book takes its title page, contents and cover settings from its first page
+  $: meta = parseFrontMatter($currentBook?.markdown ?? $noteContent).meta;
   $: layout = resolveLayout($projectLayout, typeof meta.layout === "string" ? meta.layout : undefined).page;
   $: size = paperSize(layout);
   $: pageW = size.width * MM;
@@ -40,7 +43,7 @@
    */
   function cutPoints(w: HTMLElement): number[] {
     const first = w.firstElementChild;
-    if (!first || /^H[1-6]$/.test(first.tagName) || first.matches(".katex-display, figure:not(.academic-block), img, .math-block")) return [];
+    if (!first || /^H[1-6]$/.test(first.tagName) || first.matches(".katex-display, figure:not(.academic-block):not(.table-figure), img, .math-block") || w.querySelector(".sw-columns")) return [];
     const top = w.getBoundingClientRect().top;
     const rows = w.querySelectorAll("tr");
     if (rows.length) return [...rows].slice(0, -1).map((r) => r.getBoundingClientRect().bottom - top);
@@ -78,9 +81,11 @@
 
   /** Scroll the panel (only it) to the page holding the source position a view switch left. */
   function reveal() {
-    const pos = $pagedReveal;
+    let pos = $pagedReveal;
     if (pos === null || !container) return;
     pagedReveal.set(null);
+    // in the whole book, the open page starts further down
+    if ($currentBook && $activeNoteId) pos += $currentBook.starts.get($activeNoteId) ?? 0;
     const index = blocks.findIndex((b) => pos >= Number(b.dataset.srcFrom) && pos <= Number(b.dataset.srcTo));
     if (index < 0) return;
     const page = container.querySelectorAll<HTMLElement>(".paged-page:not(.cover):not(.toc)")[pageOfBlock(pages, index)];
@@ -148,7 +153,13 @@
       }
       const height = w.getBoundingClientRect().height;
       if (first?.classList.contains("page-break")) return { height: 0, pageBreak: true };
-      return { height, heading: level, notes: h, breaks: () => cutPoints(w) };
+      // a style kept with the next paragraph travels with it, like a heading
+      const keep = !level && first instanceof HTMLElement && getComputedStyle(first).breakAfter === "avoid-page";
+      if (keep) return { height, heading: 6, notes: h };
+      // a table repeats its header row on the pages it continues on
+      const thead = w.querySelector("thead");
+      const repeatHeader = thead ? thead.getBoundingClientRect().height : undefined;
+      return { height, heading: level, notes: h, breaks: () => cutPoints(w), ...(repeatHeader ? { repeatHeader } : {}) };
     });
     heights = boxes.map((b) => b.height);
     const contentH = pageH - (layout.margins.top + layout.margins.bottom) * MM;
@@ -206,8 +217,20 @@
         }
         const slice = document.createElement("div");
         slice.className = "pp-slice";
-        slice.style.height = `${to - from}px`;
-        copy.style.marginTop = `${-from}px`;
+        // a table continued from the page before: its header row again, at the top
+        const thead = from > 0 ? copy.querySelector("thead") : null;
+        const hh = thead ? (blocks[k].querySelector("thead")?.getBoundingClientRect().height ?? 0) : 0;
+        slice.style.height = `${to - from + hh}px`;
+        copy.style.marginTop = `${-from + hh}px`;
+        if (thead && hh) {
+          const table = copy.querySelector("table");
+          const head = document.createElement("table");
+          head.className = (table?.className ?? "") + " pp-repeat-head";
+          head.setAttribute("dir", table?.getAttribute("dir") ?? "auto");
+          head.style.width = `${table?.getBoundingClientRect().width || blocks[k].querySelector("table")?.getBoundingClientRect().width || 0}px`;
+          head.appendChild(thead.cloneNode(true));
+          slice.appendChild(head);
+        }
         slice.appendChild(copy);
         copies.push(slice);
       }
@@ -258,6 +281,14 @@
   }
 
   /** Header / footer text for page `n` (1-based number shown), with {title}, {chapter}, {page}. */
+  /** Facing pages (mirrored layouts): the outer side of a left-hand page is its other side. */
+  function side(r: { start?: string; end?: string } | undefined, n: number, which: "start" | "end"): string | undefined {
+    const verso = layout.mirrored && n % 2 === 0;
+    return verso ? r?.[which === "start" ? "end" : "start"] : r?.[which];
+  }
+  function editRunning(part: "header" | "footer") {
+    openLayout(part === "header" ? "headers" : "footers");
+  }
   function running(tpl: string | undefined, n: number, chapter: string): string {
     if (!tpl) return "";
     return tpl
@@ -297,6 +328,123 @@
     printStyle.textContent = `@media print { @page { size: ${size.width}mm ${size.height}mm; margin: 0; } body * { visibility: hidden; } .paged, .paged * { visibility: visible; } .paged { position: absolute; inset: 0 auto auto 0; } }`;
   }
   onDestroy(() => printStyle?.remove());
+
+  /*
+   * ── the flip book, full screen: one spread at a time, turned with a page
+   * curl — drag a page by its corner, or the wheel, the arrows, a click ──
+   */
+  let flip: FlipBook | null = null;
+  let wheelSum = 0;
+  let scroller: HTMLElement | null = null;
+  let previousMode: "pages" | "spreads" | "thumbs" = "pages";
+  $: if (mode !== "book") previousMode = mode;
+  const bookItems = () => [...container.children].filter((c) => c.classList.contains("paged-page") || c.classList.contains("paged-spacer")) as HTMLElement[];
+  $: void setBook(mode === "book" && !!container);
+  async function setBook(on: boolean) {
+    await tick();
+    if (on && container && !flip) {
+      scroller = container.closest(".panel") as HTMLElement | null;
+      if (!scroller) return;
+      scroller.classList.add("book-stage");
+      // the whole screen (the window's own full screen where the system allows it)
+      try {
+        if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.();
+      } catch {
+        /* not allowed: the stage still fills the window */
+      }
+      await tick();
+      fitBook();
+      window.addEventListener("resize", fitBook);
+      document.addEventListener("fullscreenchange", onFullscreen);
+      flip = new FlipBook({ items: bookItems, scroller, fill: (p) => fillers.get(p)?.() });
+      await tick();
+      flip.sync();
+      scroller.addEventListener("wheel", onWheel, { passive: false });
+    } else if (!on && flip) {
+      window.removeEventListener("resize", fitBook);
+      document.removeEventListener("fullscreenchange", onFullscreen);
+      container?.style.removeProperty("--book-fit");
+      scroller?.removeEventListener("wheel", onWheel);
+      scroller?.classList.remove("book-stage");
+      flip = null;
+      if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
+    }
+  }
+  /** Leaving full screen (Esc) closes the book. */
+  function onFullscreen() {
+    if (!document.fullscreenElement && mode === "book") closeBook();
+  }
+  function closeBook() {
+    pagedMode.set(previousMode);
+  }
+  /** The whole spread fits the screen (both pages side by side), at any zoom. */
+  function fitBook() {
+    if (!container || !scroller) return;
+    const zoom = Number(getComputedStyle(document.documentElement).getPropertyValue("--doc-zoom")) || 1;
+    const fit = Math.min(1.6, (scroller.clientWidth - 120) / (2 * pageW * zoom), (scroller.clientHeight - 150) / (pageH * zoom));
+    container.style.setProperty("--book-fit", String(Math.max(0.2, fit)));
+    flip?.align();
+  }
+  function onWheel(e: WheelEvent) {
+    if (!flip || e.ctrlKey) return;
+    e.preventDefault();
+    wheelSum += e.deltaY;
+    if (Math.abs(wheelSum) < 40) return;
+    void flip.turn(wheelSum > 0 ? 1 : -1);
+    wheelSum = 0;
+  }
+  function bookKeys(e: KeyboardEvent) {
+    if (!flip || e.defaultPrevented || (e.target as HTMLElement)?.closest?.("input, textarea, [contenteditable]")) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeBook();
+      return;
+    }
+    // a right-to-left book: the next page is to the left
+    const dir = ({ ArrowLeft: 1, PageDown: 1, " ": 1, ArrowRight: -1, PageUp: -1 } as Record<string, 1 | -1>)[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    void flip.turn(dir);
+  }
+  /* a press on a page grabs its corner; a press without a drag turns the page */
+  let pressAt: { x: number; y: number } | null = null;
+  let dragging = false;
+  function bookDown(e: PointerEvent) {
+    if (!flip || e.button !== 0) return;
+    const page = (e.target as HTMLElement).closest(".paged-page, .paged-spacer") as HTMLElement | null;
+    if (!page) return;
+    e.preventDefault();
+    pressAt = { x: e.clientX, y: e.clientY };
+    dragging = false;
+    const start = { page, x: e.clientX, y: e.clientY };
+    const move = (ev: PointerEvent) => {
+      if (!flip) return;
+      if (!dragging && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 6) {
+        dragging = flip.grab(start.page, ev.clientX, ev.clientY);
+      }
+      if (dragging) flip.drag(ev.clientX, ev.clientY);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      if (!flip) return;
+      if (dragging) void flip.release();
+      else {
+        const i = bookItems().indexOf(start.page);
+        // the left page of a spread (odd place) turns forward, the right one back
+        void flip.turn(i % 2 === 1 ? 1 : -1);
+      }
+      dragging = false;
+      pressAt = null;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+  onDestroy(() => {
+    scroller?.removeEventListener("wheel", onWheel);
+    scroller?.classList.remove("book-stage");
+    document.removeEventListener("fullscreenchange", onFullscreen);
+  });
   // the ribbon's Print (Publish tab) prints these pages
   onMount(() => {
     const onPrint = () => print();
@@ -306,8 +454,18 @@
 </script>
 
 
-<div class="paged {mode}" dir="rtl" bind:this={container} style="--pw: {pageW}px; --ph: {pageH}px;">
-  {#if mode === "spreads"}<div class="paged-spacer"></div>{/if}
+<svelte:window on:keydown={bookKeys} />
+
+{#if mode === "book"}
+  <div class="book-bar glass" dir="rtl">
+    <span>{t("publish.bookHint")}</span>
+    <button on:click={closeBook} aria-label={t("publish.closeBook")} title={t("publish.closeBook")}>✕ {t("publish.closeBook")}</button>
+  </div>
+{/if}
+
+<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+<div class="paged {mode === 'book' ? 'spreads book' : mode}" dir="rtl" bind:this={container} style="--pw: {pageW}px; --ph: {pageH}px;" on:pointerdown={bookDown}>
+  {#if mode === "spreads" || mode === "book"}<div class="paged-spacer"></div>{/if}
   {#if withCover}
     <!-- the title page, from the front matter (PB8) -->
     <section class="paged-page cover" style={margins(0)}>
@@ -338,19 +496,22 @@
     {@const opening = !p.blank && p.first < blocks.length && blocks[p.first].firstElementChild?.tagName === "H1"}
     <section class="paged-page" class:blank={p.blank} style={margins(n - 1)} use:pageBody={i}>
       {#if !p.blank && !(opening && layout.plainChapterOpenings)}
-        <header class="pp-head">
-          <span>{running(layout.header?.start, n, chapter)}</span>
+        <!-- a double click edits the header (the layout panel's Headers & footers) -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <header class="pp-head" title={t("headers.editHint")} on:dblclick={() => editRunning("header")}>
+          <span>{running(side(layout.header, n, "start"), n, chapter)}</span>
           <span>{running(layout.header?.center, n, chapter)}</span>
-          <span>{running(layout.header?.end, n, chapter)}</span>
+          <span>{running(side(layout.header, n, "end"), n, chapter)}</span>
         </header>
       {/if}
       <div class="pp-body preview" style={typeset}></div>
       <ol class="pp-notes preview" style={typeset} hidden></ol>
       {#if !p.blank}
-        <footer class="pp-foot">
-          <span>{running(layout.footer?.start, n, chapter)}</span>
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <footer class="pp-foot" title={t("headers.editHint")} on:dblclick={() => editRunning("footer")}>
+          <span>{running(side(layout.footer, n, "start"), n, chapter)}</span>
           <span>{running(layout.footer?.center ?? "{page}", n, chapter)}</span>
-          <span>{running(layout.footer?.end, n, chapter)}</span>
+          <span>{running(side(layout.footer, n, "end"), n, chapter)}</span>
         </footer>
       {/if}
     </section>
@@ -361,14 +522,24 @@
   .paged { display: flex; flex-direction: column; align-items: center; gap: 22px; }
   .paged.spreads { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 22px 0; width: calc(var(--pw) * 2 + 2px); margin: 0 auto; }
   .paged-spacer { width: var(--pw); height: var(--ph); }
+  /* the flip book: a little more room between spreads, a spine shadow, a hand cursor */
+  .paged.book { gap: 80px 0; padding-bottom: 60vh; width: calc(var(--pw) * 2 * var(--doc-zoom, 1) * var(--book-fit, 1) + 2px); }
+  .paged.book .paged-page { cursor: grab; touch-action: none; user-select: none; }
+  .paged.book .paged-page:active { cursor: grabbing; }
+  .book-bar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1200; display: flex; align-items: center; gap: 14px; padding: 6px 8px 6px 14px; border-radius: 999px; color: #e9e9ee; font-size: 0.82rem; font-family: var(--font-sans); }
+  .book-bar button { border: none; border-radius: 999px; padding: 5px 12px; background: var(--accent); color: #fff; cursor: pointer; font: inherit; }
+  .paged.book .paged-page:nth-child(even) { box-shadow: inset -18px 0 24px -18px rgba(0, 0, 0, 0.35), 0 2px 12px rgba(0, 0, 0, 0.35); }
+  .paged.book .paged-page:nth-child(odd) { box-shadow: inset 18px 0 24px -18px rgba(0, 0, 0, 0.35), 0 2px 12px rgba(0, 0, 0, 0.35); }
   .paged.thumbs { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 14px; zoom: 0.22; }
   .paged-page { position: relative; box-sizing: border-box; width: var(--pw); height: var(--ph); overflow: hidden; display: flex; flex-direction: column; background: #fff; color: #1a1a1a; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35); }
   .paged-page.blank { background: #fbfbfb; }
   .pp-head, .pp-foot { position: absolute; inset-inline: 0; display: grid; grid-template-columns: 1fr auto 1fr; padding: 0 12mm; font-size: 9pt; color: #666; }
   .pp-head { top: 8mm; }
+  :global(.pp-repeat-head) { position: absolute; top: 0; z-index: 1; margin: 0 auto; inset-inline: 0; background: #fff; }
+  .pp-head:hover, .pp-foot:hover { outline: 1px dashed rgba(226, 74, 125, 0.6); outline-offset: 3px; cursor: text; }
   .pp-foot { bottom: 8mm; }
   .pp-head span:last-child, .pp-foot span:last-child { text-align: end; }
-  .pp-body :global(.pp-slice) { overflow: hidden; }
+  .pp-body :global(.pp-slice) { overflow: hidden; position: relative; }
   .pp-body { flex: 1; min-height: 0; padding: 0 !important; overflow: hidden; }
   /* the page's footnotes: as tall as they measured in the galley (no .preview padding), under a short rule */
   .pp-notes { margin: 0; padding: 4px 0 0 !important; font-size: 0.8em; list-style: none; }

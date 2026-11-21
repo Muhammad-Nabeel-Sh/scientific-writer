@@ -72,16 +72,17 @@
   h1 { font-size: 1.7rem; margin: 0 0 6px; font-weight: 600; }
   h2 { font-size: 0.95rem; color: var(--fg-muted); margin: 30px 0 12px; font-weight: 500; }
   .cards { display: flex; flex-wrap: wrap; gap: 16px; }
-  .card { width: 150px; height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: none; border-radius: 18px; background: var(--btn-bg); color: inherit; box-shadow: var(--raise); cursor: pointer; font: inherit; font-size: 0.88rem; padding: 10px; text-align: center; transition: box-shadow 0.15s; }
-  .card:hover { box-shadow: var(--raise), 0 0 0 1px var(--hairline); }
-  .card:active { box-shadow: var(--press); }
+  .card { width: 150px; height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: none; border-radius: 18px; background: var(--btn-bg); color: inherit; box-shadow: var(--raise-sm); cursor: pointer; font: inherit; font-size: 0.88rem; padding: 10px; text-align: center; transition: box-shadow 0.15s; }
+  .card:hover { background: var(--hover-tint); box-shadow: var(--hover-edge); }
+  .card:active { background: var(--sel); color: var(--sel-fg); box-shadow: var(--sel-edge); }
   .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  .card.primary { outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+  .card.primary { box-shadow: var(--sel-edge); }
+  .card.primary .ic { color: var(--accent); }
   .ic { color: var(--fg-muted); display: inline-flex; }
   .list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
   .list button, .link { width: 100%; display: flex; align-items: center; gap: 8px; text-align: start; padding: 8px 12px; border: none; border-radius: 12px; background: var(--btn-bg); color: inherit; box-shadow: var(--raise-sm); cursor: pointer; font: inherit; font-size: 0.88rem; overflow: hidden; white-space: nowrap; }
   .list button span { overflow: hidden; text-overflow: ellipsis; }
-  .list button:hover, .link:hover { box-shadow: var(--raise); }
+  .list button:hover, .link:hover { background: var(--hover-tint); box-shadow: var(--hover-edge); }
   .link { width: auto; display: inline-flex; margin-top: 12px; }
   @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
 </style>

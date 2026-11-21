@@ -72,6 +72,6 @@
 <style>
   .run { width: 100%; padding: 5px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); font: inherit; font-size: 0.8rem; cursor: pointer; }
   .ok { font-size: 0.78rem; color: #66bb6a; }
-  .issue { margin-top: 5px; padding: 4px 8px; border-inline-start: 3px solid #ffa726; border-radius: 3px; background: var(--bg); font-size: 0.76rem; }
+  .issue { margin-top: 5px; padding: 4px 8px; border-inline-start: 3px solid var(--warn); border-radius: 3px; background: var(--bg); font-size: 0.76rem; }
   .issue.error { border-inline-start-color: #ef5350; }
 </style>
