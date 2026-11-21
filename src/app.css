@@ -10,7 +10,25 @@
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
   --font-serif: 'Amiri', 'Noto Sans Arabic', serif;
   --font-sans: 'Amiri', 'Noto Sans Arabic', system-ui, sans-serif;
+  /* the shell (U1–U6) */
+  --bg-chrome: #141414;
+  --border-strong: #2a2a2a;
+  --bg-popup: #222;
 }
+/* the light theme (U5): the app's chrome; the page stays white in both */
+:root[data-theme="light"] {
+  --bg: #f4f4f2;
+  --bg-panel: #fafaf9;
+  --bg-hover: #e4e4e2;
+  --fg: #1f1f1f;
+  --fg-muted: #6b6b6b;
+  --border: #dcdcda;
+  --bg-chrome: #ebebe9;
+  --border-strong: #d2d2d0;
+  --bg-popup: #ffffff;
+  color-scheme: light;
+}
+:root[data-theme="dark"] { color-scheme: dark; }
 
 /* Bundled fonts */
 @font-face {
@@ -23,11 +41,22 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--bg); color: var(--fg); font-family: var(--font-serif); }
 
+.app-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 .app-layout {
   display: flex;
-  height: 100vh;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
+/* the left navigator (U3): pages, outline, links — one panel, tabbed */
+.nav-tabs { display: flex; align-items: center; gap: 2px; padding: 4px 6px 0; border-bottom: 1px solid var(--border-strong, #2a2a2a); flex-shrink: 0; font-family: var(--font-sans); }
+.nav-tabs button { padding: 4px 8px; border: none; border-bottom: 2px solid transparent; background: none; color: var(--fg-muted); cursor: pointer; font: inherit; font-size: 0.8rem; }
+.nav-tabs button.on { color: var(--fg); border-bottom-color: var(--accent); }
+.nav-tabs .nav-search { margin-inline-start: auto; }
+.nav-pane { display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: auto; }
+.nav-pane.hidden, .workspace-body.hidden { display: none !important; }
+/* the page zoom also applies to the pages of the paged view (U5) */
+.paged .paged-page { zoom: var(--doc-zoom, 1); }
 
 .panel {
   overflow-y: auto;
@@ -167,6 +196,7 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
   cursor: pointer;
 }
 .wp-bubble-btn:hover { background: #444; }
+.wp-bubble-btn.fmt { font-family: "Times New Roman", Georgia, serif; font-size: 0.95rem; }
 .wp-bubble-btn.on { background: var(--accent); color: #fff; }
 .wp-bubble-btn[hidden] { display: none; }
 .wp-bubble-link { width: 220px; height: 26px; margin-inline-start: 4px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 5px; background: #1e1e1e; color: #eee; font: inherit; }
@@ -222,7 +252,7 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 .wp-doc .wp-atom-math:empty::before { content: "∎"; color: #1565c0; }
 .wp-doc .wp-atom-footnote { color: #1565c0; font-size: 0.75em; padding: 0 1px; }
 /* UE6: ::: containers — theorem boxes, matn/sharh, pages */
-.wp-doc .wp-container { position: relative; margin: 0.8em 0; padding: 1.6em 0.9em 0.4em; border: 1px solid #d9d9d6; border-inline-start: 3px solid #7c4dff; border-radius: 4px; background: #fbfaff; }
+.wp-doc div.wp-container { position: relative; margin: 0.8em 0; padding: 1.6em 0.9em 0.4em; border: 1px solid #d9d9d6; border-inline-start: 3px solid #7c4dff; border-radius: 4px; background: #fbfaff; }
 .wp-doc .wp-container::before { content: attr(data-label); position: absolute; top: 0.25em; inset-inline-start: 0.9em; font-size: 0.78em; font-weight: 600; color: #7c4dff; }
 .wp-doc .wp-container-matn { border-inline-start-color: #b71c1c; background: #fffafa; }
 .wp-doc .wp-container-matn::before { color: #b71c1c; }
@@ -232,9 +262,27 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 .wp-doc .wp-container > :last-child { margin-bottom: 0.4em; }
 
 /* UE5: code, dividers, block source editor */
-.wp-doc pre.wp-code { direction: ltr; text-align: left; background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 5px; padding: 10px 12px; font: 0.85em/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
-.wp-doc pre.wp-code[data-lang]::before { content: attr(data-lang); float: right; font-size: 0.75em; color: #888; }
+/* code looks as in the preview: the chosen highlight.js theme colours code.hljs */
+.wp-doc pre.wp-code { position: relative; direction: ltr; text-align: left; margin: 0 0 0.9em; font: 0.85em/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
+.wp-doc pre.wp-code > code.hljs { display: block; padding: 1rem; border-radius: 5px; }
+.wp-doc pre.wp-code[data-lang]::before { content: attr(data-lang); position: absolute; top: 4px; right: 8px; font-size: 0.75em; color: #888; }
 .wp-doc hr.wp-hr { border: none; border-top: 1px solid #ccc; margin: 1.2em 0; }
+/* Quran and hadith quotations in the editor (M2): protected; a Quran text that differs from Tanzil is marked */
+.wp-doc blockquote.wp-quran, .wp-doc blockquote.wp-hadith { cursor: default; user-select: none; }
+.wp-doc blockquote.ProseMirror-selectednode { outline: 2px solid var(--accent, #4a90d9); outline-offset: 2px; }
+.wp-doc blockquote.wp-quran-differs { border-inline-start-color: #d9822b; }
+.wp-doc blockquote.wp-quran-differs::after { content: "⚠"; color: #d9822b; float: inline-end; }
+/* poems in the editor (M2): the preview's grid, each hemistich editable */
+.wp-doc .wp-poem .poem-verse > .wp-hemistich:first-child { grid-column: 1; text-align-last: justify; min-height: 1.2em; }
+.wp-doc .wp-poem .poem-verse > .wp-hemistich:nth-child(2) { grid-column: 3; text-align-last: justify; min-height: 1.2em; }
+.wp-doc .wp-poem .poem-verse.single > .wp-hemistich { text-align-last: auto; }
+.wp-doc .wp-poem .wp-hemistich:empty::before, .wp-doc .wp-poem .wp-hemistich > br:only-child { content: "…"; color: #666; }
+/* page breaks (M2): a labelled dashed rule on screen, a new page in print and in the paged view */
+.page-break { position: relative; height: 0; margin: 1.6em 0; border-top: 1px dashed #8a8a8a; break-after: page; page-break-after: always; }
+.page-break::after { content: attr(data-label); position: absolute; top: -0.7em; inset-inline-start: 50%; transform: translateX(50%); padding: 0 0.6em; font-size: 0.72em; color: #8a8a8a; background: var(--paper, #fff); }
+.wp-doc .wp-page-break.ProseMirror-selectednode { border-top-color: var(--accent, #4a90d9); }
+.pp-body .page-break, .preview.page-sheet .page-break { visibility: hidden; margin: 0; }
+@media print { .page-break { border: none; margin: 0; } .page-break::after { content: none; } }
 .wp-doc .wp-raw:not(.wp-raw-hidden) { cursor: pointer; }
 .wp-popover.wp-popover-wide { width: min(620px, calc(100vw - 16px)); }
 .wp-popover-block .wp-popover-input { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.8rem; }
@@ -561,10 +609,11 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
   background: #f8f9fa;
   overflow: hidden;
 }
-.preview .academic-block details {
+.preview .academic-block details,
+.wp-doc figure.academic-block { /* the editor has no <details>: the same inner space */
   padding: 0.6rem 1rem;
 }
-.preview .academic-block summary {
+.preview .academic-block summary, .preview .academic-block .wp-summary {
   cursor: pointer;
   padding: 0.25rem 0;
   font-weight: 700;
@@ -577,7 +626,7 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 .preview .academic-block summary::-webkit-details-marker {
   color: #999;
 }
-.preview .academic-block details[open] summary {
+.preview .academic-block details[open] summary, .preview .academic-block .wp-summary {
   margin-bottom: 0.75rem;
   border-bottom: 1px solid #e0e0e0;
   padding-bottom: 0.5rem;

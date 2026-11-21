@@ -9,8 +9,12 @@ import { t } from '$lib/i18n';
 import { openMenu, type PopupItem } from './popup-list';
 import { wpSchema as S } from './schema';
 
+/** The character style the U button toggles (layout/styles.ts). */
+export const UNDERLINE_STYLE = 'تسطير';
+
 export interface BubbleHooks {
   toggleMark(name: 'strong' | 'em' | 'strike'): void;
+  toggleUnderline(): void;
   /** Named character styles of the layout. */
   characterStyles(): { name: string; label: string }[];
   toggleCharStyle(name: string): void;
@@ -42,9 +46,11 @@ export function bubblePlugin(hooks: BubbleHooks): Plugin {
       bar.hidden = true;
       bar.setAttribute('role', 'toolbar');
 
-      const bold = button('<b>ع</b>', t('wp.bold'));
-      const italic = button('<i>م</i>', t('wp.italic'));
-      const strike = button('<s>ش</s>', t('wp.strike'));
+      // the familiar B I U S
+      const bold = button('<b>B</b>', t('wp.bold'), 'fmt');
+      const italic = button('<i>I</i>', t('wp.italic'), 'fmt');
+      const underline = button('<u>U</u>', t('wp.underline'), 'fmt');
+      const strike = button('<s>S</s>', t('wp.strike'), 'fmt');
       const style = button('Aa ▾', t('wp.charStyle'));
       const link = button('🔗', t('wp.link'));
       const formula = button('∑', t('wp.toFormula'));
@@ -56,7 +62,7 @@ export function bubblePlugin(hooks: BubbleHooks): Plugin {
       linkInput.dir = 'ltr';
       linkInput.placeholder = 'https://';
       linkInput.hidden = true;
-       bar.append(bold, italic, strike, style, link, formula, digits, clear, ...(hooks.comment ? [comment] : []), linkInput);
+       bar.append(bold, italic, underline, strike, style, link, formula, digits, clear, ...(hooks.comment ? [comment] : []), linkInput);
       document.body.appendChild(bar);
 
       let mouseDown = false;
@@ -70,6 +76,7 @@ export function bubblePlugin(hooks: BubbleHooks): Plugin {
       bold.addEventListener('click', () => hooks.toggleMark('strong'));
       italic.addEventListener('click', () => hooks.toggleMark('em'));
       strike.addEventListener('click', () => hooks.toggleMark('strike'));
+      underline.addEventListener('click', () => hooks.toggleUnderline());
       formula.addEventListener('click', () => hooks.toFormula());
       clear.addEventListener('click', () => hooks.clearFormatting());
       digits.addEventListener('click', () => hooks.convertDigits());
@@ -78,7 +85,7 @@ export function bubblePlugin(hooks: BubbleHooks): Plugin {
         const items: PopupItem[] = hooks.characterStyles().map((s) => ({
           id: s.name,
           label: s.label,
-          checked: activeCharStyle(view) === s.name,
+          checked: activeCharStyles(view).includes(s.name),
           run: () => hooks.toggleCharStyle(s.name),
         }));
         menu = openMenu(items, style.getBoundingClientRect(), () => (menu = null));
@@ -143,6 +150,7 @@ export function bubblePlugin(hooks: BubbleHooks): Plugin {
         bold.classList.toggle('on', view.state.doc.rangeHasMark(sel.from, sel.to, S.marks.strong));
         italic.classList.toggle('on', view.state.doc.rangeHasMark(sel.from, sel.to, S.marks.em));
         strike.classList.toggle('on', view.state.doc.rangeHasMark(sel.from, sel.to, S.marks.strike));
+        underline.classList.toggle('on', view.state.doc.rangeHasMark(sel.from, sel.to, S.marks.underline));
         link.classList.toggle('on', !!activeLink(view));
         style.hidden = hooks.characterStyles().length === 0;
         bar.hidden = false;
@@ -181,12 +189,13 @@ function activeLink(view: EditorView): string | null {
   return href;
 }
 
-function activeCharStyle(view: EditorView): string | null {
+/** Character styles on the selection (several can apply at once, M2). */
+function activeCharStyles(view: EditorView): string[] {
   const { from, to } = view.state.selection;
-  let name: string | null = null;
+  let names: string[] = [];
   view.state.doc.nodesBetween(from, to, (n) => {
     const m = S.marks.char_style.isInSet(n.marks);
-    if (m) name = m.attrs.name;
+    if (m) names = [m.attrs.name, ...(m.attrs.extra?.classes ?? [])];
   });
-  return name;
+  return names;
 }

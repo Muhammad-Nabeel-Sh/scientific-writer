@@ -201,7 +201,15 @@ function table(c: Cursor, open: Token): TableNode {
       row = { type: 'tableRow', cells: [] };
       section.push(row);
     } else if ((t.type === 'th_open' || t.type === 'td_open') && row) {
-      row.cells.push({ type: 'tableCell', children: inlineOf(c.next()), align: align(t) });
+      const cs = Number(t.attrGet('colspan') ?? 1);
+      const rs = Number(t.attrGet('rowspan') ?? 1);
+      row.cells.push({
+        type: 'tableCell',
+        children: inlineOf(c.next()),
+        align: align(t),
+        ...(cs > 1 ? { colspan: cs } : {}),
+        ...(rs > 1 ? { rowspan: rs } : {}),
+      });
     }
   }
   const meta = open.meta?.table as { id: string; number: number; caption: string } | undefined;
@@ -251,6 +259,10 @@ function blocks(c: Cursor, close?: string): BlockNode[] {
 
       case 'hr':
         out.push({ type: 'thematicBreak' });
+        break;
+
+      case 'page_break':
+        out.push({ type: 'pageBreak' });
         break;
 
       case 'fence':

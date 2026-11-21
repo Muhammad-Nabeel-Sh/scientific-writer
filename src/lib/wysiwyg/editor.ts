@@ -11,7 +11,7 @@
  */
 import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection, type Transaction, type Command } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet, type NodeView } from 'prosemirror-view';
-import type { Node as PMNode, MarkType } from 'prosemirror-model';
+import type { Node as PMNode, MarkType, Mark } from 'prosemirror-model';
 import { history, undo, redo, undoDepth, redoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark, chainCommands, splitBlockAs, newlineInCode, createParagraphNear, liftEmptyBlock } from 'prosemirror-commands';
@@ -30,6 +30,8 @@ import {
   deleteColumn,
   deleteTable,
   isInTable,
+  mergeCells,
+  splitCell,
 } from 'prosemirror-tables';
 import { renderMath } from '$lib/math';
 import { cachedHtml, isCached, whenNear, forget } from './lazy-render';
@@ -39,6 +41,7 @@ import { footnotePlugin, joinOverHiddenDefs, isHidden } from './footnote-plugin'
 import { foldPlugin, toggleFoldAtCaret } from './fold-plugin';
 import { focusModePlugin, focusKey, spellingPlugin, spellKey } from './write-view';
 import { cleanPastedHtml } from './paste';
+import { codeHighlightPlugin } from './code-highlight';
 import { mathSource, MATH_TYPED, parseDisplayMath, displayMathSource } from './math-source';
 import { wpSchema as S } from './schema';
 import { markdownToDoc } from './from-markdown';
@@ -48,7 +51,12 @@ import { blockHandlePlugin } from './block-handle';
 import { slashMenuPlugin, openSlashMenu, type SlashItem } from './slash-menu';
 import { triggerMenuPlugin, openTriggerMenu, type TriggerState } from './trigger-menu';
 import { citationChoices, noteChoices, refTargets } from './references';
-import { bubblePlugin } from './bubble';
+import { bubblePlugin, UNDERLINE_STYLE } from './bubble';
+import { poemKeymap, newPoem } from './poem';
+import { SacredView } from './sacred';
+
+/** The character style the U button and Ctrl+U toggle: Markdown has no underline, a named style does. */
+export const UNDERLINE = UNDERLINE_STYLE;
 import { openMenu, type PopupItem } from './popup-list';
 import { t } from '$lib/i18n';
 import { renderDocument, type DigitStyle } from '$lib/markdown';
@@ -66,6 +74,9 @@ export interface WpInfo {
   /** 0 = paragraph, 1–6 = heading level */
   headingLevel: number;
   charStyle: string | null;
+  /** Every character style on the caret's text (styles add up, M2). */
+  charStyles: string[];
+  underline: boolean;
   strong: boolean;
   em: boolean;
   strike: boolean;
@@ -83,6 +94,8 @@ export interface WpOptions {
   digitStyle?(): DigitStyle;
   /** Called (debounced) with the note's new Markdown after edits. */
   onMarkdown(markdown: string): void;
+  /** The note's document for this Markdown, when one is open (document/cache.ts). */
+  documentFor?: (markdown: string) => { doc: PMNode; sources?: WeakMap<PMNode, string> } | null;
   /** Toolbar state after every transaction. */
   onInfo?(info: WpInfo): void;
   /** Double-click on a protected item: open the source at this position in Writer mode. */
@@ -347,6 +360,9 @@ export class WordProcessor {
       nodeViews: {
         raw_block: (node, view, getPos) => new RawBlockView(node, () => self.openSourceAt(getPos())),
         raw_inline: (node, view, getPos) => new RawInlineView(node, () => self.openSourceAt(getPos()), self.arabicNumbers),
+        // Quran and hadith quotations (M2): protected, the Quran text checked
+        quran: (node) => new SacredView(node, self.arabicNumbers),
+        hadith: (node) => new SacredView(node, self.arabicNumbers),
         // checklist items (UE7): a box to click; the text stays editable
         list_item: (node, view, getPos) => {
           const dom = document.createElement('li');
@@ -370,13 +386,35 @@ export class WordProcessor {
           return { dom, contentDOM: content };
         },
         // a ::: container (UE6): its heading in the note's digits; the content is editable
+        // drawn with the preview's own markup and classes, so it looks the same in every view
         container: (node) => {
-          const dom = document.createElement('div');
-          dom.className = `wp-container wp-container-${node.attrs.kind}`;
-          dom.dir = 'auto';
-          const label = String(node.attrs.label);
-          dom.dataset.label = self.arabicNumbers ? label.replace(/[0-9]/g, (d) => ARABIC_INDIC[+d]) : label;
-          return { dom, contentDOM: dom };
+          const digits = (x: string) => (self.arabicNumbers ? x.replace(/[0-9]/g, (d) => ARABIC_INDIC[+d]) : x);
+          const academic = String(node.attrs.cls).startsWith('academic-block');
+          const dom = document.createElement(academic ? 'figure' : 'div');
+          dom.className = node.attrs.cls || `wp-container wp-container-${node.attrs.kind}`;
+          dom.dir = node.attrs.dir ?? 'auto';
+          if (!academic) {
+            if (!node.attrs.cls) dom.dataset.label = digits(String(node.attrs.label));
+            return { dom, contentDOM: dom };
+          }
+          // the preview's <summary>: the block's label in its colour, then its title
+          const head = document.createElement('div');
+          head.className = 'wp-summary';
+          head.contentEditable = 'false';
+          const label = document.createElement('span');
+          label.className = 'block-label';
+          label.textContent = digits(String(node.attrs.label));
+          head.appendChild(label);
+          if (node.attrs.title) {
+            const title = document.createElement('span');
+            title.className = 'block-title';
+            title.textContent = ' ' + node.attrs.title;
+            head.appendChild(title);
+          }
+          const body = document.createElement('div');
+          body.className = 'wp-block-body';
+          dom.append(head, body);
+          return { dom, contentDOM: body };
         },
       },
       handleKeyDown: (_view, e) => opts.onKeydown?.(e) ?? false,
@@ -413,7 +451,11 @@ export class WordProcessor {
   }
 
   private createState(markdown: string): EditorState {
-    const { doc, sources } = markdownToDoc(markdown, { bibEntries: this.opts.bibEntries, renderBlocks: false });
+    // the note's open document when it has one (M1): no Markdown parse
+    const open = this.opts.documentFor?.(markdown);
+    const { doc, sources } = open
+      ? { doc: open.doc, sources: open.sources ?? new WeakMap<PMNode, string>() }
+      : markdownToDoc(markdown, { bibEntries: this.opts.bibEntries, renderBlocks: false });
     this.arabicNumbers = usesArabicNumbers(markdown, { digitStyle: this.opts.digitStyle?.() });
     this.abjadLists = /^(abjad|أبجد|ابجد)$/i.test(String(parseFrontMatter(markdown).meta['list-numbering'] ?? '').trim());
     this.sources = sources;
@@ -438,6 +480,8 @@ export class WordProcessor {
         }),
         // before the keymaps: while open, the slash menu owns the arrows, Enter, Tab and Esc
         slashMenuPlugin(() => this.slashItems()),
+        // poems (M2): Enter / Tab between hemistichs and verses
+        poemKeymap(),
         triggerMenuPlugin({
           key: citeKey,
           trigger: '@',
@@ -485,6 +529,15 @@ export class WordProcessor {
           'Mod-d': duplicateBlock(),
           // fold / unfold the caret's section (UE8)
           'Mod-.': toggleFoldAtCaret,
+          // a page break, as in Word (M2)
+          'Mod-Enter': () => {
+            this.insertPageBreak();
+            return true;
+          },
+          'Mod-u': () => {
+            this.toggleUnderline();
+            return true;
+          },
           'Mod-m': () => {
             this.insertMath();
             return true;
@@ -520,6 +573,7 @@ export class WordProcessor {
         dropCursor(),
         commentPlugin,
         pageLinkPlugin,
+        codeHighlightPlugin(),
         focusModePlugin(),
         spellingPlugin(),
         foldPlugin(
@@ -536,6 +590,7 @@ export class WordProcessor {
         }),
         bubblePlugin({
           toggleMark: (name) => this.toggleMark(name),
+          toggleUnderline: () => this.toggleUnderline(),
           characterStyles: () => opts.characterStyles?.() ?? [],
           toggleCharStyle: (name) => this.toggleCharStyle(name),
           setLink: (href) => this.setLink(href),
@@ -606,6 +661,11 @@ export class WordProcessor {
   private scheduleWrite() {
     clearTimeout(this.writeTimer);
     this.writeTimer = setTimeout(() => this.flush(), 120);
+  }
+
+  /** The document as it is now, with the original Markdown of untouched imported blocks. */
+  currentDocument(): { doc: PMNode; sources: WeakMap<PMNode, string> } {
+    return { doc: this.view.state.doc, sources: this.sources };
   }
 
   /** Write pending changes now (before a mode switch, a save …). */
@@ -734,13 +794,40 @@ export class WordProcessor {
     else this.run(chainCommands(wrapInList(type), liftListItem(S.nodes.list_item)));
   }
 
-  /** Toggle a named character style on the selection. */
+  /** Underline (U, Ctrl+U): the "تسطير" character style, stored as [text]{.تسطير}. */
+  toggleUnderline() {
+    this.run(toggleMark(S.marks.underline));
+  }
+
+  /**
+   * Toggle a named character style on the selection (M2: styles add up —
+   * a word can be both a term and a foreign word). Removed when every
+   * selected character already has it.
+   */
   toggleCharStyle(name: string) {
+    if (name === UNDERLINE) return this.toggleUnderline();
     this.run((state, dispatch) => {
       const { from, to, empty } = state.selection;
       if (empty) return false;
-      const has = state.doc.rangeHasMark(from, to, S.marks.char_style) && this.info().charStyle === name;
-      const tr = has ? state.tr.removeMark(from, to, S.marks.char_style) : state.tr.addMark(from, to, S.marks.char_style.create({ name }));
+      const type = S.marks.char_style;
+      const names = (m: Mark | undefined) => (m ? [String(m.attrs.name), ...((m.attrs.extra?.classes as string[] | undefined) ?? [])] : []);
+      let all = true;
+      state.doc.nodesBetween(from, to, (n) => {
+        if (n.isText && !names(type.isInSet(n.marks)).includes(name)) all = false;
+      });
+      const tr = state.tr;
+      state.doc.nodesBetween(from, to, (n, pos) => {
+        if (!n.isText) return;
+        const a = Math.max(from, pos);
+        const b = Math.min(to, pos + n.nodeSize);
+        const m = type.isInSet(n.marks);
+        const style = m?.attrs.extra?.style as string | undefined;
+        let list = names(m);
+        list = all ? list.filter((x) => x !== name) : list.includes(name) ? list : [...list, name];
+        tr.removeMark(a, b, type);
+        if (list.length)
+          tr.addMark(a, b, type.create({ name: list[0], extra: list.length > 1 || style ? { classes: list.slice(1), ...(style ? { style } : {}) } : null }));
+      });
       if (dispatch) dispatch(tr);
       return true;
     });
@@ -750,7 +837,7 @@ export class WordProcessor {
     const { from, to, empty } = state.selection;
     if (empty) return false;
     let tr = state.tr;
-    for (const m of [S.marks.strong, S.marks.em, S.marks.strike, S.marks.char_style, S.marks.code]) tr = tr.removeMark(from, to, m);
+    for (const m of [S.marks.strong, S.marks.em, S.marks.strike, S.marks.underline, S.marks.char_style, S.marks.code]) tr = tr.removeMark(from, to, m);
     if (dispatch) dispatch(tr);
     return true;
   }
@@ -889,6 +976,7 @@ export class WordProcessor {
       { id: 'xref', label: t('slash.xref'), icon: '↗', group: refs, keywords: 'cross reference ref equation theorem label إحالة مرجع داخلي معادلة نظرية', run: () => this.pickRef() },
       { id: 'wikilink', label: t('slash.wikilink'), icon: '🔗', hint: '[[', group: refs, keywords: 'link note page wiki رابط ملاحظة صفحة', run: () => openTriggerMenu(this.view, wikiKey, '[[') },
       { id: 'code', label: t('slash.code'), icon: '</>', hint: '```', group: tools, keywords: 'code program شيفرة برمجة', run: block('code') },
+      { id: 'pagebreak', label: t('document.pageBreak'), icon: '⤓', hint: 'Ctrl+Enter', group: basic, keywords: 'page break new page فاصل صفحة جديدة', run: () => this.insertPageBreak() },
       { id: 'divider', label: t('slash.divider'), icon: '—', hint: '---', group: basic, keywords: 'divider rule line separator فاصل خط', run: () => this.insertDivider() },
       { id: 'date', label: t('slash.date'), icon: '📅', group: tools, keywords: 'date hijri gregorian تاريخ هجري ميلادي', run: dialog('date') },
       { id: 'tafqit', label: t('slash.tafqit'), icon: '١٢٣', group: tools, keywords: 'number words tafqit تفقيط رقم كتابة', run: dialog('tafqit') },
@@ -900,7 +988,7 @@ export class WordProcessor {
         icon: '❦',
         group: sources,
         keywords: 'poetry verse poem shi3r شعر بيت قصيدة',
-        run: () => this.insertMarkdown('\n```poetry\n|| \n|| \n```\n'),
+        run: () => this.insertPoem(),
       },
     ];
     if (this.opts.onNewSymbol) {
@@ -1103,6 +1191,22 @@ export class WordProcessor {
     this.editBlock(pos, true);
   }
 
+  /** A new poem (M2), the caret in its first hemistich. */
+  insertPoem() {
+    const pos = this.insertBlockNode(newPoem());
+    this.view.dispatch(this.view.state.tr.setSelection(TextSelection.create(this.view.state.doc, pos + 3)));
+    this.view.focus();
+  }
+
+  /** A page break below the caret's block; the caret goes to a new paragraph after it (M2). */
+  insertPageBreak() {
+    const pos = this.insertBlockNode(S.nodes.page_break.create({ gap: '\n\n' }));
+    const tr = this.view.state.tr.insert(pos + 1, S.nodes.paragraph.create({ gap: '\n\n' }));
+    tr.setSelection(TextSelection.create(tr.doc, pos + 2));
+    this.view.dispatch(tr);
+    this.view.focus();
+  }
+
   insertDivider() {
     const pos = this.insertBlockNode(S.nodes.horizontal_rule.create({ gap: '\n\n' }));
     const tr = this.view.state.tr.insert(pos + 1, S.nodes.paragraph.create({ gap: '\n\n' }));
@@ -1148,8 +1252,11 @@ export class WordProcessor {
     });
   }
 
-  tableCommand(name: 'addRowAfter' | 'addRowBefore' | 'addColumnAfter' | 'addColumnBefore' | 'deleteRow' | 'deleteColumn' | 'deleteTable') {
-    const cmds = { addRowAfter, addRowBefore, addColumnAfter, addColumnBefore, deleteRow, deleteColumn, deleteTable };
+  tableCommand(
+    name: 'addRowAfter' | 'addRowBefore' | 'addColumnAfter' | 'addColumnBefore' | 'deleteRow' | 'deleteColumn' | 'deleteTable' | 'mergeCells' | 'splitCell',
+  ) {
+    // merging / splitting cells (M2): select cells by dragging across them, then merge
+    const cmds = { addRowAfter, addRowBefore, addColumnAfter, addColumnBefore, deleteRow, deleteColumn, deleteTable, mergeCells, splitCell };
     this.run(cmds[name]);
   }
 
@@ -1422,8 +1529,13 @@ export class WordProcessor {
     const has = (name: string) =>
       empty ? marks.some((m) => m.type.name === name) : state.doc.rangeHasMark(from, to, S.marks[name] as MarkType);
     let charStyle: string | null = null;
+    let charStyles: string[] = [];
     const csMarks = empty ? marks : (state.doc.nodeAt(from)?.marks ?? []);
-    for (const m of csMarks) if (m.type.name === 'char_style') charStyle = m.attrs.name;
+    for (const m of csMarks)
+      if (m.type.name === 'char_style') {
+        charStyle = m.attrs.name;
+        charStyles = [m.attrs.name, ...((m.attrs.extra?.classes as string[] | undefined) ?? [])];
+      }
     let list: WpInfo['list'] = null;
     for (let d = $from.depth; d > 0; d--) {
       const n = $from.node(d).type.name;
@@ -1440,6 +1552,8 @@ export class WordProcessor {
       paragraphStyle: block.isTextblock ? block.attrs.style ?? null : null,
       headingLevel: block.type.name === 'heading' ? block.attrs.level : 0,
       charStyle,
+      charStyles,
+      underline: has('underline'),
       strong: has('strong'),
       em: has('em'),
       strike: has('strike'),

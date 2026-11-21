@@ -69,8 +69,17 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 - **CodeMirror 6** (`src/lib/editor/cm.ts`, `CodeEditor.svelte`). Components never
   touch the view: use `$editorApi` (`insertAtCursor`, `appendText`,
   `replaceRange`, `scrollToLine` …). One `EditorState` (and undo history) per note.
-- `Editor.svelte` composes `EditorToolbar`, `CodeEditor`, `EditorInsertBar` and
-  `EditorDialogs`; open a dialog with `activeDialog.set({ id })`, never a local boolean.
+- `Editor.svelte` holds `CodeEditor` and its status bar; open a dialog with
+  `activeDialog.set({ id })`, never a local boolean.
+- **The ribbon is the only toolbar** (`Ribbon.svelte`, under `TitleBar.svelte`).
+  Its commands live in `src/lib/commands/registry.ts`, which the command
+  palette also searches: add a command there, never as a button in an editor.
+  The نشر tab is the Publish view. Icons are monochrome line icons
+  (`src/lib/ui/icons.ts`, `Icon.svelte`); don't add emoji or coloured icons.
+  The look is the glass-neumorphism layer in `src/theme-glass.css` (tokens
+  `--glass`, `--raise-sm`, `--press`, `--well` …). Dialogs are hosted in
+  `App.svelte` and opened by window events (`sw-new-project`, `sw-search`,
+  `open-migration`), so a hidden panel never hides them.
 - Shared toolbar/keyboard commands live in `src/lib/editor/commands.ts`.
 - The preview patches per top-level block (`src/lib/preview-blocks.ts`,
   `renderDocument().blockHtml`); whole-document analyses (outline, stats) follow
@@ -169,7 +178,20 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 - Default workspace: `{appDataDir}/scientific-writer/workspace/`
 - Additional workspaces are opened through native trust prompts; the recent
   list lives in `localStorage`, the trusted roots in app config (backend-owned).
-- Hierarchy saved as `hierarchy.json`, notes as `{id}.md` files
+- Hierarchy saved as `hierarchy.json`. Notes are **native documents**
+  (`{id}.swdoc.json`, `src/lib/document/`): `format.ts` (versioned file, one
+  block per line, defaults left out; newer files open read-only; unknown nodes
+  kept as visible blocks), `migrations.ts` (add a step for every schema change
+  old files cannot load), `convert.ts` (Markdown import / canonical export),
+  `cache.ts` (the open document beside its Markdown), `migrate.ts` (M7).
+  `{workspace}/document-format.json` says `native`; without it the workspace is
+  Markdown (`{id}.md`) until converted from the banner in the page tree. Go
+  through `readNote` / `writeNote` (fs.ts), never write note files directly.
+- **Every schema change** must keep canonical Markdown lossless: export →
+  import gives the same document (`native-document.test.ts`, `native-render.test.ts`).
+  New native blocks need a Markdown form the reader turns back into them.
+- Comments live in the document file (`review`); `{id}.review.json` only in
+  Markdown workspaces.
 - Bibliography stored as `references.bib` in workspace
 - Saves go through `noteSaver` (`src/lib/note-saver.ts` + `save-queue.ts`): a
   per-note debounced queue, flushed before note/workspace switches and on window

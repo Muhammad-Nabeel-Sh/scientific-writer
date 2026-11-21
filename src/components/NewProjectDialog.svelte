@@ -1,11 +1,13 @@
 <script lang="ts">
   import { getAllTemplates, getTemplate } from "$lib/templates";
   import type { Template } from "$lib/templates";
-  import { hierarchy, editorApi } from "$lib/stores";
+  import { hierarchy, editorApi, activeNoteId } from "$lib/stores";
   import { writeNote, saveHierarchy } from "$lib/fs";
   import { dialogA11y } from "$lib/dialog-a11y";
   import { t } from "$lib/i18n";
   export let show = false;
+  /** A template chosen on the start screen: preselected. */
+  export let template = "";
 
   let selectedId = "";
   let projectName = "";
@@ -14,6 +16,7 @@
 
   const templates = getAllTemplates();
 
+  $: if (show && template && !selectedId) selectedId = template;
   $: selectedTemplate = selectedId ? getTemplate(selectedId) : null;
 
   $: if (selectedTemplate) {
@@ -62,7 +65,19 @@
       $hierarchy = [...$hierarchy, rootFolder];
       await saveHierarchy($hierarchy);
 
+      // open the project's first page, so the user sees what was made
+      const firstNote = (nodes: typeof tree): string | null => {
+        for (const n of nodes) {
+          if (n.type === "note") return n.id;
+          const f = n.children ? firstNote(n.children) : null;
+          if (f) return f;
+        }
+        return null;
+      };
+      const first = firstNote(tree);
+      applying = false;
       close();
+      if (first) activeNoteId.set(first);
     } catch (e) {
       error = t('newProject.error', { error: e instanceof Error ? e.message : String(e) });
     } finally {

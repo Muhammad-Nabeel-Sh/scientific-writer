@@ -72,7 +72,7 @@
     <div class="style-row">
       <button
         class="style"
-        class:current={$wpInfo?.charStyle === s.name}
+        class:current={$wpInfo?.charStyles.includes(s.name)}
         disabled={!$wpInfo?.hasSelection}
         title={$wpInfo?.hasSelection ? s.name : t("stylesPanel.noBlock")}
         on:mousedown|preventDefault={() => $wordProcessor?.toggleCharStyle(s.name)}

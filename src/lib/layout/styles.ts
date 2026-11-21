@@ -26,6 +26,8 @@ export interface TextStyle {
   size?: number;
   bold?: boolean;
   italic?: boolean;
+  /** Underlined text (the U button stores the "تسطير" character style). */
+  underline?: boolean;
   /** #rrggbb */
   color?: string;
   /** Paragraph styles only: */
@@ -88,6 +90,7 @@ export const DEFAULT_STYLES: TextStyle[] = [
   { name: 'مصطلح', kind: 'character', labelAr: 'مصطلح', bold: true, color: '#0d47a1' },
   { name: 'علم', kind: 'character', labelAr: 'علم (اسم)', bold: true },
   { name: 'تشديد', kind: 'character', labelAr: 'تشديد', italic: true },
+  { name: 'تسطير', kind: 'character', labelAr: 'تسطير', underline: true },
   { name: 'متن-ممزوج', kind: 'character', labelAr: 'متن ممزوج بالشرح', bold: true, color: '#b71c1c' },
 ];
 
@@ -111,6 +114,7 @@ export function styleToCssDeclarations(s: TextStyle): string {
   if (s.size !== undefined) d.push(`font-size: ${s.size}em`);
   if (s.bold !== undefined) d.push(`font-weight: ${s.bold ? 700 : 400}`);
   if (s.italic !== undefined) d.push(`font-style: ${s.italic ? 'italic' : 'normal'}`);
+  if (s.underline) d.push('text-decoration: underline', 'text-underline-offset: 0.2em');
   if (s.color) d.push(`color: ${s.color}`);
   if (s.kind === 'paragraph') {
     if (s.align) d.push(`text-align: ${s.align}`);
@@ -160,7 +164,7 @@ export function styleToTypst(s: TextStyle): string {
   if (s.color) text.push(`fill: rgb("${s.color}")`);
   const id = styleId(s.name);
   const setText = text.length ? `set text(${text.join(', ')}); ` : '';
-  if (s.kind === 'character') return `#let ${id}(body) = { ${setText}body }`;
+  if (s.kind === 'character') return `#let ${id}(body) = { ${setText}${s.underline ? 'underline(body)' : 'body'} }`;
   const par: string[] = [];
   if (s.align === 'justify') par.push('justify: true');
   if (s.lineHeight !== undefined) par.push(`leading: ${+(Math.max(0.2, s.lineHeight - 1) * 0.9).toFixed(2)}em`);
@@ -223,7 +227,7 @@ export function stylesToLatex(styles: TextStyle[]): LatexStyleSetup {
     const font = latexFont(s);
     if (s.kind === 'character') {
       if (s.size !== undefined) packages.add('xfp');
-      defs.push(`\\DeclareRobustCommand{\\${id}}[1]{{${font}#1}}`);
+      defs.push(`\\DeclareRobustCommand{\\${id}}[1]{{${font}${s.underline ? '\\underline{#1}' : '#1'}}}`);
       continue;
     }
     if (s.align === 'start' || s.align === 'end') packages.add('ragged2e');

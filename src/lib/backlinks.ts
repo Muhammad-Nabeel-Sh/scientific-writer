@@ -130,3 +130,15 @@ export function updateBacklinksForNote(
   }
 }
 
+
+/**
+ * Links to a renamed page, renamed with it (M5): `[[old]]` → `[[new]]`,
+ * `[[old|label]]` → `[[new|label]]`. Other text is left exactly as it is.
+ */
+export function renameWikiLinks(content: string, oldName: string, newName: string): string {
+  const old = oldName.trim();
+  if (!old || old === newName.trim()) return content;
+  return content.replace(/\[\[([^\]|]+)((?:\|[^\]]*)?)\]\]/g, (all, target: string, label: string) =>
+    target.trim() === old ? `[[${newName.trim()}${label}]]` : all,
+  );
+}

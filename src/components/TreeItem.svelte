@@ -144,7 +144,7 @@
   }
   .tree-item:active { cursor: grabbing; }
   .tree-item:hover { background: var(--bg-hover); }
-  .tree-item.active { background: var(--accent); color: #fff; }
+  .tree-item.active { background: var(--btn-bg); color: var(--fg); box-shadow: var(--press); border-radius: 10px; font-weight: 600; }
   .tree-item.drag-over.drag-before { border-top: 3px solid var(--accent); box-shadow: 0 -2px 4px rgba(100, 150, 255, 0.3); }
   .tree-item.drag-over.drag-after { border-bottom: 3px solid var(--accent); box-shadow: 0 2px 4px rgba(100, 150, 255, 0.3); }
   .tree-item.drag-over.drag-inside { outline: 3px dashed var(--accent); outline-offset: -3px; background: rgba(100, 150, 255, 0.08); }

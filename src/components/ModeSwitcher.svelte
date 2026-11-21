@@ -6,7 +6,7 @@
    * Review turns suggestion mode on and opens the review panel; leaving it
    * turns suggestion mode off again.
    */
-  import { tick } from "svelte";
+  import { tick, onMount } from "svelte";
   import { get } from "svelte/store";
   import { t } from "$lib/i18n";
   import { appMode, setMode, modeForShortcut, usesWordProcessor, type AppMode } from "$lib/modes";
@@ -16,7 +16,8 @@
   import { pagedReveal } from "$lib/publish/store";
   import { suggestMode } from "$lib/review/review-workspace";
 
-  const VIEWS: AppMode[] = ["write", "review", "publish"];
+  // Publish is the ribbon's نشر tab (redesign); Ctrl+Alt+3 still opens it
+  const VIEWS: AppMode[] = ["write", "review"];
   const LABELS = { write: "modes.write", review: "modes.review", publish: "modes.publish", source: "modes.source" } as const;
   const HINTS = { write: "modes.writeHint", review: "modes.reviewHint", publish: "modes.publishHint", source: "modes.sourceHint" } as const;
 
@@ -57,6 +58,13 @@
     }
   }
 
+  // the ribbon and the command palette switch views through this event (U2, U6)
+  onMount(() => {
+    const onView = (e: Event) => void switchTo((e as CustomEvent<{ mode: AppMode }>).detail.mode);
+    window.addEventListener("sw-view", onView);
+    return () => window.removeEventListener("sw-view", onView);
+  });
+
   function onKeydown(e: KeyboardEvent) {
     const mode = modeForShortcut(e);
     if (!mode) return;
@@ -90,11 +98,12 @@
 <style>
   .mode-switcher {
     display: inline-flex;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg);
+    gap: 4px;
+    padding: 3px;
+    border: none;
+    border-radius: 12px;
+    background: var(--well);
+    box-shadow: var(--inset-soft);
     flex-shrink: 0;
   }
   .mode {
@@ -103,7 +112,7 @@
     gap: 5px;
     padding: 3px 10px;
     border: none;
-    border-radius: 6px;
+    border-radius: 9px;
     background: transparent;
     color: var(--fg-muted);
     font: inherit;
@@ -113,7 +122,7 @@
   }
   .mode.source { padding: 3px 7px; margin-inline-start: 4px; border-inline-start: 1px solid var(--border); border-radius: 0 6px 6px 0; }
   .mode:hover { color: var(--fg); background: var(--bg-hover); }
-  .mode.active { background: var(--accent); color: #fff; }
+  .mode.active { background: var(--btn-bg); color: var(--fg); box-shadow: var(--press); font-weight: 600; }
   .icon svg {
     width: 14px;
     height: 14px;

@@ -132,6 +132,7 @@ export type BlockNode =
   | HeadingNode
   | ParagraphNode
   | ThematicBreakNode
+  | PageBreakNode
   | CodeBlockNode
   | BlockquoteNode
   | ListNode
@@ -162,6 +163,11 @@ export interface ParagraphNode extends BlockStyle {
 
 export interface ThematicBreakNode {
   type: 'thematicBreak';
+}
+
+/** A page break (M2). */
+export interface PageBreakNode {
+  type: 'pageBreak';
 }
 
 export interface CodeBlockNode {
@@ -217,6 +223,9 @@ export interface TableCellNode {
   type: 'tableCell';
   children: InlineNode[];
   align?: 'left' | 'center' | 'right';
+  /** Merged cells (M2): how many columns / rows this cell covers. */
+  colspan?: number;
+  rowspan?: number;
 }
 
 export interface MathBlockNode {

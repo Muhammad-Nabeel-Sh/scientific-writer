@@ -50,3 +50,37 @@ describe('paginate', () => {
     expect(ms).toBeLessThan(50);
   });
 });
+
+describe('blocks carried over to the next page', () => {
+  it('a paragraph that does not fit is cut at a line and continues on the next page', () => {
+    // a 10-line paragraph (20 px lines) after 50 px of text, on 100 px pages
+    const lines = Array.from({ length: 10 }, (_, k) => (k + 1) * 20);
+    const r = paginate([{ height: 50 }, { height: 200, breaks: lines }], { pageHeight: 100 });
+    expect(r.pages.map((p) => [p.first, p.end, p.startOffset ?? 0, p.endOffset ?? null])).toEqual([
+      [0, 2, 0, 40], // 50 + two lines
+      [1, 2, 40, 140], // five more lines
+      [1, 2, 140, null], // the last three
+    ]);
+    expect(r.overfull).toEqual([]);
+  });
+
+  it('asks for the cut points only when a cut is needed', () => {
+    let asked = 0;
+    const breaks = () => (asked++, [20, 40, 60]);
+    paginate([{ height: 60, breaks }], { pageHeight: 100 });
+    expect(asked).toBe(0);
+    paginate([{ height: 60 }, { height: 60, breaks }], { pageHeight: 100 });
+    expect(asked).toBe(1);
+  });
+
+  it('headings and blocks without cut points are never split', () => {
+    const r = paginate([{ height: 60 }, { height: 60 }], { pageHeight: 100 });
+    expect(r.pages.map((p) => p.endOffset ?? null)).toEqual([null, null]);
+  });
+
+  it('a split block is found on its first page', () => {
+    const r = paginate([{ height: 50 }, { height: 200, breaks: Array.from({ length: 10 }, (_, k) => (k + 1) * 20) }, { height: 10 }], { pageHeight: 100 });
+    expect(pageOfBlock(r.pages, 1)).toBe(0);
+    expect(pageOfBlock(r.pages, 2)).toBe(2);
+  });
+});

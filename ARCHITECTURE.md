@@ -1,7 +1,12 @@
 # Architecture — Scientific Writer (الكاتب العلمي)
 
-Arabic-first scholarly writing desktop app. Markdown is the single source of
-truth; preview, word export and the publishing AST are all derived from it.
+Arabic-first scholarly writing desktop app. A note is a **native document**
+(`{id}.swdoc.json`, the word processor's ProseMirror document, see
+`src/lib/document/` and docs/native-document-migration.md). Its canonical
+Markdown is generated from it and never stored: the preview, the paged view,
+the exporters and the Markdown view read that interchange form, so all of them
+share one parser, one numbering pass and identical output. Workspaces made
+before the migration keep `{id}.md` files until the user converts them.
 
 ## Stack
 

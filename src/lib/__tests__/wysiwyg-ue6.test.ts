@@ -23,10 +23,20 @@ describe('containers', () => {
   it('become editable containers, nested ones too, with their heading', () => {
     const { doc } = markdownToDoc(NOTE, { renderBlocks: false });
     expect(doc.child(0).type.name).toBe('container');
-    expect(doc.child(0).attrs).toMatchObject({ open: '::: نظرية {#pyth} مبرهنة فيثاغورس', kind: 'academic', label: 'نظرية 1 مبرهنة فيثاغورس' });
+    // drawn with the preview's own classes and direction (same look in every view)
+    expect(doc.child(0).attrs).toMatchObject({
+      open: '::: نظرية {#pyth} مبرهنة فيثاغورس',
+      kind: 'academic',
+      label: 'نظرية 1',
+      title: 'مبرهنة فيثاغورس',
+      cls: 'academic-block theorem',
+      dir: 'rtl',
+    });
     expect(doc.child(0).child(0).type.name).toBe('paragraph');
     const page = doc.child(1);
     expect(page.attrs.kind).toBe('page');
+    expect(page.attrs.cls).toBe('classical-page');
+    expect(page.child(0).attrs.cls).toBe('matn chapter');
     expect(page.child(0).type.name).toBe('container');
     expect(page.child(0).child(0).type.name).toBe('heading');
     expect(protectedBlocks(doc)).toEqual([]);
@@ -40,12 +50,12 @@ describe('containers', () => {
   });
 
   it('a block the editor does not model stays protected inside the container only', () => {
-    const md = '::: مثال\nقبل\n\n```poetry\n|| بيت || شطر\n```\n:::\n';
+    const md = '::: مثال\nقبل\n\n```mermaid\ngraph TD; A-->B\n```\n:::\n';
     const { doc, sources } = markdownToDoc(md, { renderBlocks: false });
     const c = doc.child(0);
     expect(c.type.name).toBe('container');
     expect(c.child(1).type.name).toBe('raw_block');
-    expect(c.child(1).attrs.source).toBe('```poetry\n|| بيت || شطر\n```');
+    expect(c.child(1).attrs.source).toBe('```mermaid\ngraph TD; A-->B\n```');
     expect(docToMarkdown(doc, sources)).toBe(md);
     expect(renderDocument(docToMarkdown(doc), {}).html).toBe(renderDocument(md, {}).html);
   });

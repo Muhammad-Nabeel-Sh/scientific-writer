@@ -6,6 +6,8 @@
  * renderer emits plain Pandoc Markdown and appends the registry `\newcommand`
  * header for `latex_macros`.
  */
+import { tableGrid } from './table-grid';
+import { gridTable } from './grid-table';
 import type { BlockNode, DocumentModel, InlineNode, TableRowNode } from './ast';
 import { ensureBuiltinSymbols } from '../math';
 import { expandPandocMacros, toPandocHeader } from '../math/to-pandoc';
@@ -50,6 +52,10 @@ function inline(nodes: InlineNode[]): string {
 function table(header: TableRowNode[], body: TableRowNode[]): string {
   const first = header[0] ?? body[0];
   if (!first) return '';
+  // merged cells (M2): a grid table (Pandoc 3 keeps its spans)
+  const all = [...header, ...body];
+  const grid = tableGrid(all);
+  if (grid.merged) return gridTable(header, body, (r, c) => inline(grid.slots[r][c]!.cell.children));
   const cols = first.cells.length;
   const cell = (c: { children: InlineNode[] }) => inline(c.children);
   const row = (r: TableRowNode) => '| ' + r.cells.map(cell).join(' | ') + ' |';
@@ -74,6 +80,9 @@ function block(node: BlockNode): string {
         : `${inline(node.children)}\n\n`;
     case 'thematicBreak':
       return '---\n\n';
+    case 'pageBreak':
+      // Word: a page-break run (other Pandoc formats skip the raw block)
+      return '```{=openxml}\n<w:p><w:r><w:br w:type="page"/></w:r></w:p>\n```\n\n';
     case 'codeBlock': {
       const fence = node.value.includes('```') ? '~~~' : '```';
       return `${fence}${node.language || ''}\n${node.value}\n${fence}\n\n`;

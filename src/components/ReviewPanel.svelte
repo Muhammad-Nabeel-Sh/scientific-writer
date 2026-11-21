@@ -20,6 +20,21 @@
     problem = (await saveComments(next)) ?? "";
   }
 
+  /** The reviewer's name, saved with each suggestion (M2). */
+  let author = "";
+  try {
+    author = localStorage.getItem("sw_author") ?? "";
+  } catch {
+    /* storage unavailable */
+  }
+  function saveAuthor() {
+    try {
+      localStorage.setItem("sw_author", author.trim());
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
   const KIND = { insert: "review.inserted", delete: "review.deleted" } as const;
   const short = (s: string) => (s.length > 40 ? s.slice(0, 40) + "…" : s);
 </script>
@@ -27,6 +42,11 @@
 <label class="toggle">
   <input type="checkbox" bind:checked={$suggestMode} />
   <span>{t("review.suggestMode")}</span>
+</label>
+
+<label class="author">
+  <span>{t("review.author")}</span>
+  <input type="text" bind:value={author} on:change={saveAuthor} placeholder={t("review.authorHint")} dir="auto" />
 </label>
 
 <h4>{t("review.suggestions")}</h4>
@@ -42,6 +62,7 @@
       <button class="what" on:click={() => $wordProcessor?.revealPos(m.from)}>
         <span class="kind">{t(KIND[m.kind])}</span>
         {#if m.kind === "delete"}<del>{short(m.text)}</del>{:else}<ins>{short(m.text)}</ins>{/if}
+        {#if m.author || m.date}<span class="who">{[m.author, m.date].filter(Boolean).join(" · ")}</span>{/if}
       </button>
       <div class="actions">
         <button on:click={() => $wordProcessor?.decide(m, true)}>{t("review.accept")}</button>
@@ -82,6 +103,9 @@
 {#if problem}<p class="problem">{problem}</p>{/if}
 
 <style>
+  .who { display: block; font-size: 0.75em; color: #8a8a8a; }
+  .author { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; margin-top: 0.5rem; }
+  .author input { flex: 1; min-width: 0; }
   h4 { font-size: 0.8rem; color: var(--fg-muted); margin: 0.9rem 0 0.4rem; font-weight: 600; }
   .toggle { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; cursor: pointer; }
   .toggle.small { font-size: 0.72rem; color: var(--fg-muted); margin-bottom: 4px; }

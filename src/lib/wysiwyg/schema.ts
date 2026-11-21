@@ -16,6 +16,10 @@
  */
 import { Schema, type NodeSpec, type MarkSpec } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
+import { t } from '$lib/i18n';
+
+/** How the hadith dialog opens a quotation (hadith.ts formatHadithInsert). */
+export const HADITH_OPENING = 'قَالَ رَسُولُ اللَّهِ ﷺ: ';
 
 const gap = { gap: { default: '\n\n' } };
 
@@ -113,8 +117,20 @@ nodes.container = {
   group: 'block',
   content: 'block+',
   defining: true,
-  attrs: { ...gap, open: { default: ':::' }, kind: { default: '' }, label: { default: '' } },
-  toDOM: (n) => ['div', { class: `wp-container wp-container-${n.attrs.kind}`, 'data-label': n.attrs.label, dir: 'auto' }, 0],
+  /**
+   * `cls`: the classes the preview gives it (`academic-block theorem`, `matn chapter` …),
+   * so the editor shows it exactly as the preview does; `dir`, `title` for academic blocks.
+   */
+  attrs: {
+    ...gap,
+    open: { default: ':::' },
+    kind: { default: '' },
+    label: { default: '' },
+    cls: { default: '' },
+    dir: { default: null },
+    title: { default: '' },
+  },
+  toDOM: (n) => ['div', { class: n.attrs.cls || `wp-container wp-container-${n.attrs.kind}`, dir: n.attrs.dir ?? 'auto' }, 0],
 };
 
 /* UE5: code (``` fences; the `poetry` fence stays a protected block) and dividers (---) */
@@ -126,7 +142,12 @@ nodes.code_block = {
   defining: true,
   attrs: { ...gap, lang: { default: '' }, fence: { default: '```' } },
   parseDOM: [{ tag: 'pre', preserveWhitespace: 'full' }],
-  toDOM: (n) => ['pre', { class: 'wp-code', dir: 'ltr', ...(n.attrs.lang ? { 'data-lang': n.attrs.lang } : {}) }, ['code', 0]],
+  // the same classes as the preview's <code>, so the highlight theme applies (code-highlight.ts colours it)
+  toDOM: (n) => [
+    'pre',
+    { class: 'wp-code', dir: 'ltr', ...(n.attrs.lang ? { 'data-lang': n.attrs.lang } : {}) },
+    ['code', { class: n.attrs.lang ? `hljs language-${n.attrs.lang}` : 'hljs' }, 0],
+  ],
 };
 nodes.horizontal_rule = {
   group: 'block',
@@ -135,6 +156,58 @@ nodes.horizontal_rule = {
   attrs: { ...gap, markup: { default: '---' } },
   parseDOM: [{ tag: 'hr' }],
   toDOM: () => ['hr', { class: 'wp-hr' }],
+};
+
+/*
+ * M2: a poem (the ```poetry fence): verses of one or two hemistichs (sadr and
+ * ʿajuz), plain text as in the preview, laid out with the preview's classes.
+ */
+nodes.poem = {
+  group: 'block',
+  content: 'verse+',
+  defining: true,
+  attrs: { ...gap, fence: { default: '```' } },
+  toDOM: () => ['div', { class: 'arabic-poem wp-poem', dir: 'rtl' }, 0],
+};
+nodes.verse = {
+  content: 'hemistich hemistich?',
+  defining: true,
+  toDOM: (n) => ['div', { class: n.childCount === 1 ? 'poem-verse single' : 'poem-verse' }, 0],
+};
+nodes.hemistich = {
+  content: 'text*',
+  marks: '',
+  toDOM: (n) => ['span', { class: 'wp-hemistich', dir: 'rtl' }, 0],
+};
+
+/*
+ * M2: a Quran quotation and a hadith, as inserted by their dialogs. Their
+ * text is protected (an atom): it can be moved or deleted, not mistyped. The
+ * Quran text is checked against the Tanzil text when shown.
+ */
+nodes.quran = {
+  group: 'block',
+  atom: true,
+  selectable: true,
+  attrs: { ...gap, text: { default: '' }, sname: { default: '' }, ayah: { default: '' }, layout: { default: 'one' } },
+  toDOM: (n) => ['blockquote', { class: 'wp-quran', dir: 'rtl' }, ['p', `﴿${n.attrs.text}﴾ [${n.attrs.sname}: ${n.attrs.ayah}]`]],
+};
+nodes.hadith = {
+  group: 'block',
+  atom: true,
+  selectable: true,
+  attrs: { ...gap, text: { default: '' }, book: { default: '' }, number: { default: '' } },
+  toDOM: (n) => ['blockquote', { class: 'wp-hadith', dir: 'rtl' }, ['p', `${HADITH_OPENING}«${n.attrs.text}» [${n.attrs.book}: ${n.attrs.number}]`]],
+};
+
+/* M2: a page break (`\pagebreak`): the next block starts a new page */
+nodes.page_break = {
+  group: 'block',
+  atom: true,
+  selectable: true,
+  attrs: { ...gap },
+  parseDOM: [{ tag: 'div.page-break' }],
+  toDOM: () => ['div', { class: 'page-break wp-page-break', contenteditable: 'false', 'data-label': t('document.pageBreak') }],
 };
 
 /*
@@ -169,6 +242,25 @@ nodes.table_row = tableSpecs.table_row;
 nodes.table_cell = { ...tableSpecs.table_cell, toDOM: (n) => ['td', { dir: 'auto', ...(n.attrs.align ? { style: `text-align: ${n.attrs.align}` } : {}) }, 0] };
 nodes.table_header = { ...tableSpecs.table_header, toDOM: (n) => ['th', { dir: 'auto', ...(n.attrs.align ? { style: `text-align: ${n.attrs.align}` } : {}) }, 0] };
 
+function suggestionTitle(a: { author?: string | null; date?: string | null }): Record<string, string> {
+  const t = [a.author, a.date].filter(Boolean).join(' · ');
+  return t ? { title: t } : {};
+}
+
+/** The reviewer's name for suggestions (set in the inspector's review tab), or null. */
+export function suggestionAuthor(): string | null {
+  try {
+    return localStorage.getItem('sw_author') || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Attributes of a suggestion made now. */
+export function suggestionAttrs(): { author: string | null; date: string } {
+  return { author: suggestionAuthor(), date: new Date().toISOString().slice(0, 10) };
+}
+
 const marks: Record<string, MarkSpec> = {
   // pasted HTML (UE11): Google Docs wraps everything in <b style="font-weight:normal">;
   // bold and italic also come as font-weight / font-style on spans
@@ -192,15 +284,27 @@ const marks: Record<string, MarkSpec> = {
     parseDOM: [{ tag: 'a[href]', getAttrs: (d) => ({ href: (d as HTMLElement).getAttribute('href') }) }],
     toDOM: (m) => ['a', { href: m.attrs.href, ...(m.attrs.title ? { title: m.attrs.title } : {}) }, 0],
   },
-  /** A named character style ([text]{.name}); `extra` keeps other attributes found in the source. */
+  /**
+   * Named character styles ([text]{.name .other}): `name` is the first, `extra.classes`
+   * the others (several styles can apply at once, M2); `extra.style` direct formatting.
+   */
   char_style: {
     attrs: { name: { default: '' }, extra: { default: null } },
     excludes: 'char_style',
-    toDOM: (m) => ['span', { class: m.attrs.name }, 0],
+    toDOM: (m) => ['span', { class: [m.attrs.name, ...(m.attrs.extra?.classes ?? [])].join(' ') }, 0],
+  },
+  /** Underline (M2): a mark of its own, written as the `تسطير` character style. */
+  underline: {
+    parseDOM: [{ tag: 'u' }, { style: 'text-decoration', getAttrs: (v) => /underline/.test(v as string) && null }],
+    toDOM: () => ['u', 0],
   },
   /** Suggested insertion / deletion (CriticMarkup {++ ++} / {-- --}). */
-  ins: { inclusive: true, excludes: 'del', toDOM: () => ['ins', { class: 'sw-ins' }, 0] },
-  del: { inclusive: false, excludes: 'ins', toDOM: () => ['del', { class: 'sw-del' }, 0] },
+  // M2: who suggested it and on what day (kept in the document; CriticMarkup has no place for it)
+  ins: { inclusive: true, excludes: 'del', attrs: { author: { default: null }, date: { default: null } }, toDOM: (m) => ['ins', { class: 'sw-ins', ...suggestionTitle(m.attrs) }, 0] },
+  del: { inclusive: false, excludes: 'ins', attrs: { author: { default: null }, date: { default: null } }, toDOM: (m) => ['del', { class: 'sw-del', ...suggestionTitle(m.attrs) }, 0] },
 };
+
+/** The underline style's name: underline is written as this character style (M2). */
+export const UNDERLINE_CLASS = 'تسطير';
 
 export const wpSchema = new Schema({ nodes, marks });

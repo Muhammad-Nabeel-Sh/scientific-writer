@@ -10,6 +10,7 @@
   import { t } from "$lib/i18n";
   import { editorApi, noteContent, activeNoteId, bibEntries, fontSettings, ligatureSettings, digitStyle, activeDialog, symbolEditorRequest, hierarchy, currentBacklinks, pushHierarchySnapshot } from "$lib/stores";
   import PageHeader from "./PageHeader.svelte";
+  import Icon from "./Icon.svelte";
   import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
   import { getWorkspaceDir } from "$lib/fs";
 
@@ -45,6 +46,7 @@
   import { wordProcessor, wpInfo, wpDocVersion } from "$lib/wysiwyg/store";
   import { suggestMode, reviewComments, saveComments, activeCommentId, startReview } from "$lib/review/review-workspace";
   import { anchorAll, createComment } from "$lib/review/comments";
+  import { openDocumentFor, rememberDocument } from "$lib/document/cache";
 
   startReview();
 
@@ -67,6 +69,12 @@
   /** Write the word processor's Markdown into the note as one minimal edit. */
   function write(md: string) {
     lastWritten = md;
+    // the document behind this Markdown: saving writes it without parsing (M1)
+    const id = get(activeNoteId);
+    if (wp && id) {
+      const { doc, sources } = wp.currentDocument();
+      rememberDocument(id, doc, md, sources);
+    }
     const current = get(noteContent);
     if (md === current) return;
     let a = 0;
@@ -123,6 +131,10 @@
       paragraphStyles: () => paragraphStyles.map((s) => ({ name: s.name, label: s.labelAr ?? s.name })),
       onComment: () => startComment(),
       onMarkdown: write,
+      documentFor: (md) => {
+        const id = get(activeNoteId);
+        return id ? openDocumentFor(id, md) : null;
+      },
       onInfo: (i) => {
         info = i;
         wpInfo.set(i);
@@ -148,9 +160,11 @@
     });
     wordProcessor.set(wp);
     wp.focus();
+    window.addEventListener("sw-comment", startComment);
   });
 
   onDestroy(() => {
+    window.removeEventListener("sw-comment", startComment);
     wp?.destroy(); // writes pending changes
     wordProcessor.set(null);
     wpInfo.set(null);
@@ -215,45 +229,9 @@
 </script>
 
 <div class="wp" class:focus={focusOn} class:review={$appMode === "review"}>
-  <div class="wp-toolbar" role="toolbar" dir="rtl">
-    <button title={t("wp.undo")} disabled={!info?.canUndo} on:mousedown|preventDefault={() => wp?.undo()}>↶</button>
-    <button title={t("wp.redo")} disabled={!info?.canRedo} on:mousedown|preventDefault={() => wp?.redo()}>↷</button>
-    <span class="sep"></span>
-    <select title={t("wp.heading", { level: "" })} value={headingValue(info)} on:change={(e) => wp?.setHeading(Number(e.currentTarget.value))}>
-      <option value="0">{t("wp.body")}</option>
-      {#each [1, 2, 3, 4] as l}<option value={String(l)}>{t("wp.heading", { level: l })}</option>{/each}
-    </select>
-    <select
-      title={t("wp.paragraphStyle")}
-      value={info?.paragraphStyle ?? ""}
-      on:change={(e) => wp?.setParagraphStyle(e.currentTarget.value || null)}
-    >
-      <option value="">{t("wp.noStyle")}</option>
-      {#each paragraphStyles as s}<option value={s.name}>{s.labelAr ?? s.name}</option>{/each}
-    </select>
-    <span class="sep"></span>
-    <button class:on={info?.strong} title={t("wp.bold")} on:mousedown|preventDefault={() => wp?.toggleMark("strong")}><b>ع</b></button>
-    <button class:on={info?.em} title={t("wp.italic")} on:mousedown|preventDefault={() => wp?.toggleMark("em")}><i>م</i></button>
-    <!-- strike, character styles, link, clear and comment are in the toolbar over a selection (UE3) -->
-    <span class="sep"></span>
-    <button class:on={info?.list === "bullet"} title={t("wp.bullets")} on:mousedown|preventDefault={() => wp?.toggleList("bullet")}>•</button>
-    <button class:on={info?.list === "ordered"} title={t("wp.numbers")} on:mousedown|preventDefault={() => wp?.toggleList("ordered")}>١.</button>
-    <span class="sep"></span>
-    <button title={t("wp.insertMath")} on:mousedown|preventDefault={() => wp?.insertMath()}>∑</button>
-    <button title={t("wp.insertTable")} on:mousedown|preventDefault={() => wp?.insertTable()}>▦</button>
-    {#if info?.inTable}
-      <span class="table-tools" role="group" aria-label={t("wp.tableTools")}>
-        <button title={t("wp.rowAbove")} on:mousedown|preventDefault={() => wp?.tableCommand("addRowBefore")}>↥</button>
-        <button title={t("wp.rowBelow")} on:mousedown|preventDefault={() => wp?.tableCommand("addRowAfter")}>↧</button>
-        <button title={t("wp.columnBefore")} on:mousedown|preventDefault={() => wp?.tableCommand("addColumnBefore")}>⇥</button>
-        <button title={t("wp.columnAfter")} on:mousedown|preventDefault={() => wp?.tableCommand("addColumnAfter")}>⇤</button>
-        <button title={t("wp.deleteRow")} on:mousedown|preventDefault={() => wp?.tableCommand("deleteRow")}>✕—</button>
-        <button title={t("wp.deleteColumn")} on:mousedown|preventDefault={() => wp?.tableCommand("deleteColumn")}>✕|</button>
-        <button title={t("wp.deleteTable")} on:mousedown|preventDefault={() => wp?.tableCommand("deleteTable")}>✕▦</button>
-      </span>
-    {/if}
-    {#if commentDraft !== null}
-      <span class="sep"></span>
+  <!-- the editor has no toolbar of its own: its commands are on the ribbon (redesign) -->
+  {#if commentDraft !== null}
+    <div class="comment-box glass-pop" dir="rtl">
       <!-- svelte-ignore a11y_autofocus -->
       <input
         class="comment-input"
@@ -266,18 +244,9 @@
         }}
       />
       <button on:mousedown|preventDefault={saveComment}>{t("editing.add")}</button>
-    {/if}
-    <label class="suggest" title={t("review.suggestMode")}>
-      <input type="checkbox" bind:checked={$suggestMode} />
-      {t("wp.suggest")}
-    </label>
-    <!-- the inspector's tabs (VW4): a click opens or closes the side panel -->
-    <span class="inspector-icons" role="group" aria-label={t("inspector.title")}>
-      {#each INSPECTOR_TABS as [id, icon, label]}
-        <button class:on={$inspectorTab === id} title={t(label)} on:click={() => ($inspectorTab = $inspectorTab === id ? null : id)}>{icon}</button>
-      {/each}
-    </span>
-  </div>
+      <button on:mousedown|preventDefault={() => (commentDraft = null)} aria-label={t("common.close")}><Icon name="close" size={16} /></button>
+    </div>
+  {/if}
   <div class="wp-scroller">
     <div class="wp-page" style={documentFontStyle($fontSettings, $ligatureSettings)} bind:this={host}>
       <!-- the page's path, icon and title (UE9); the editor's document follows -->
@@ -293,12 +262,6 @@
       </section>
     {/if}
   </div>
-  <!-- the Write view's status bar (UE10) -->
-  <footer class="wp-status" dir="rtl">
-    <span>{info?.headingLevel ? t("wp.heading", { level: info.headingLevel }) : t("wp.body")}{info?.paragraphStyle ? ` · ${info.paragraphStyle}` : ""}</span>
-    <span>{t("wp.words", { count: words })}</span>
-    <button class:on={$focusWriting} title={t("wp.focusMode")} on:click={() => ($focusWriting = !$focusWriting)}>◎</button>
-  </footer>
 </div>
 
 <style>
@@ -307,41 +270,14 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    background: #f3f3f1;
-  }
-  .wp-toolbar {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 3px;
-    padding: 5px 10px;
-    background: var(--bg-panel);
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-  }
-  .wp-toolbar button,
-  .wp-toolbar select {
-    height: 28px;
-    min-width: 28px;
-    padding: 0 7px;
-    border: 1px solid transparent;
-    border-radius: 5px;
     background: transparent;
-    color: var(--fg);
-    font: inherit;
-    font-size: 0.85rem;
-    cursor: pointer;
+    position: relative;
   }
-  .wp-toolbar select { border-color: var(--border); background: var(--bg); }
-  .wp-toolbar button:hover:not(:disabled) { background: var(--bg-hover); }
-  .wp-toolbar button.on { background: var(--accent); color: #fff; }
-  .wp-toolbar button:disabled, .wp-toolbar select:disabled { opacity: 0.4; cursor: default; }
-  .sep { width: 1px; height: 20px; background: var(--border); margin: 0 3px; }
-  .table-tools { display: inline-flex; gap: 2px; padding: 0 4px; border-radius: 6px; background: var(--bg-hover); }
-  .suggest { display: flex; align-items: center; gap: 4px; font-size: 0.8rem; color: var(--fg-muted); margin-inline-start: auto; cursor: pointer; }
+  .comment-box { position: absolute; top: 12px; inset-inline-start: 50%; transform: translateX(50%); z-index: 30; display: flex; gap: 6px; align-items: center; padding: 8px; }
+  .comment-box button { height: 30px; padding: 0 10px; border: none; border-radius: 8px; background: var(--btn-bg); color: var(--fg); box-shadow: var(--raise-sm); cursor: pointer; font: inherit; display: inline-flex; align-items: center; }
   .comment-input {
-    width: 200px;
-    height: 28px;
+    width: 260px;
+    height: 30px;
     padding: 0 8px;
     border: 1px solid var(--accent);
     border-radius: 5px;
@@ -349,14 +285,10 @@
     color: var(--fg);
     font: inherit;
   }
-  .wp.focus .wp-toolbar { display: none; }
+  /* the page zoom (U5), from the View tab or the status bar */
+  .wp-page { zoom: var(--doc-zoom, 1); }
   /* Review (VW2): room for the comment cards beside the page */
   .wp.review .wp-scroller { padding-inline-end: 300px; }
-  .inspector-icons { display: inline-flex; gap: 1px; margin-inline-start: 6px; padding-inline-start: 6px; border-inline-start: 1px solid var(--border); }
-  .inspector-icons button { min-width: 26px; font-size: 0.8rem; }
-  .wp-status { display: flex; align-items: center; gap: 14px; padding: 3px 12px; border-top: 1px solid var(--border); background: var(--bg-panel); color: var(--fg-muted); font-size: 0.75rem; flex-shrink: 0; }
-  .wp-status button { margin-inline-start: auto; border: none; background: none; color: var(--fg-muted); cursor: pointer; font-size: 0.9rem; }
-  .wp-status button.on { color: var(--accent); }
   .wp-scroller { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 16px 80px; }
   .linked-from { max-width: 820px; margin: 14px auto 0; padding: 0 8px; color: var(--fg-muted); font-size: 0.85rem; }
   .linked-from h4 { margin: 0 0 6px; font-size: 0.8rem; }
@@ -367,7 +299,7 @@
     margin: 0 auto;
     background: #fff;
     color: #1a1a1a;
-    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
-    border-radius: 2px;
+    box-shadow: var(--paper-shadow);
+    border-radius: 3px;
   }
 </style>

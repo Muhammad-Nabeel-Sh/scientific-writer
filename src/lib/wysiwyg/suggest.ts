@@ -6,7 +6,7 @@
  */
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import { wpSchema as S } from './schema';
+import { wpSchema as S, suggestionAttrs } from './schema';
 
 export const suggestKey = new PluginKey<boolean>('suggest');
 
@@ -22,7 +22,7 @@ function markDeleted(tr: Transaction, from: number, to: number): void {
   });
   for (const s of segments.reverse()) {
     if (s.inserted) tr.delete(s.from, s.to);
-    else tr.addMark(s.from, s.to, S.marks.del.create());
+    else tr.addMark(s.from, s.to, S.marks.del.create(suggestionAttrs()));
   }
 }
 
@@ -32,7 +32,7 @@ function insertSuggested(state: EditorState, from: number, to: number, text: str
   if (from < to) markDeleted(tr, from, to);
   const at = tr.mapping.map(to);
   const marks = (state.storedMarks ?? state.doc.resolve(from).marks()).filter((m) => m.type !== S.marks.del);
-  tr.insert(at, S.text(text, S.marks.ins.create().addToSet(marks)));
+  tr.insert(at, S.text(text, S.marks.ins.create(suggestionAttrs()).addToSet(marks)));
   tr.setSelection(TextSelection.create(tr.doc, at + text.length));
   return tr;
 }
@@ -86,6 +86,9 @@ export interface Suggestion {
   from: number;
   to: number;
   text: string;
+  /** Who suggested it and when (M2), when known. */
+  author?: string | null;
+  date?: string | null;
 }
 
 /** Contiguous suggested insertions and deletions in the document, in order. */
@@ -95,14 +98,15 @@ export function listSuggestions(doc: EditorState['doc']): Suggestion[] {
     if (!node.isInline) return true;
     for (const kind of ['insert', 'delete'] as const) {
       const mark = kind === 'insert' ? S.marks.ins : S.marks.del;
-      if (!mark.isInSet(node.marks)) continue;
+      const m = mark.isInSet(node.marks);
+      if (!m) continue;
       const text = node.isText ? node.text! : '◆';
       const last = out[out.length - 1];
       if (last && last.kind === kind && last.to === pos) {
         last.to = pos + node.nodeSize;
         last.text += text;
       } else {
-        out.push({ kind, from: pos, to: pos + node.nodeSize, text });
+        out.push({ kind, from: pos, to: pos + node.nodeSize, text, author: m.attrs.author ?? null, date: m.attrs.date ?? null });
       }
     }
     return false;

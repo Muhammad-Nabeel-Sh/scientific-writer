@@ -15,5 +15,8 @@ export interface PagedState extends Pagination {
 
 export const paged = writable<PagedState | null>(null);
 
+/** How the paged view shows its pages; chosen on the ribbon's Publish tab. */
+export const pagedMode = writable<'pages' | 'spreads' | 'thumbs'>('pages');
+
 /** A source position to show once the pages are cut (a switch to Publish keeps the place). */
 export const pagedReveal = writable<number | null>(null);

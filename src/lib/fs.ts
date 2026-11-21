@@ -1,5 +1,8 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { TreeNode } from './stores';
+import { DOCUMENT_EXT, isDocumentFile, parseDocumentFile, serializeDocument } from './document/format';
+import { documentMeta, exportMarkdown, importMarkdown } from './document/convert';
+import { cachedMarkdown, documentFor, forgetDocument, previousDocument, rememberDocument } from './document/cache';
 
 let WORKSPACE_DIR: string;
 let HIERARCHY_FILE: string;
@@ -48,6 +51,10 @@ async function resolveWorkspaceDir(): Promise<string> {
 
 export function clearWorkspaceCache() {
   WORKSPACE_DIR = '';
+  FORMAT_FOR = '';
+  forgetDocument();
+  reviews.clear();
+  readOnlyNotes.clear();
   resolving = null;
   HIERARCHY_FILE = '';
 }
@@ -74,6 +81,118 @@ async function workspacePath(id: string): Promise<string> {
   return `${dir}/${id}.md`;
 }
 
+/* ── Note format (docs/native-document-migration.md, M1/M7) ── */
+
+/**
+ * `{workspace}/document-format.json` says how the workspace stores notes:
+ * `native` (`{id}.swdoc.json`, the document) or, without the file, Markdown
+ * (`{id}.md`, as before). New workspaces are native; an existing one becomes
+ * native when the user migrates it (M7).
+ */
+export type NoteFormat = 'native' | 'markdown';
+const FORMAT_FILE = 'document-format.json';
+let FORMAT_FOR = '';
+let FORMAT: NoteFormat = 'markdown';
+
+export async function workspaceFormat(): Promise<NoteFormat> {
+  const dir = await getWorkspaceDir();
+  if (FORMAT_FOR === dir) return FORMAT;
+  let format: NoteFormat = 'markdown';
+  try {
+    const path = `${dir}/${FORMAT_FILE}`;
+    if (await invoke<boolean>('file_exists', { path })) {
+      const v = JSON.parse(await invoke<string>('read_text_file', { path }));
+      if (v?.format === 'native') format = 'native';
+    }
+  } catch {
+    /* unreadable: stay with Markdown (nothing is converted) */
+  }
+  FORMAT_FOR = dir;
+  FORMAT = format;
+  return format;
+}
+
+export async function setWorkspaceFormat(format: NoteFormat, extra: Record<string, unknown> = {}): Promise<void> {
+  const dir = await getWorkspaceDir();
+  await invoke('write_text_file', {
+    path: `${dir}/${FORMAT_FILE}`,
+    content: JSON.stringify({ format, version: 1, ...extra }, null, 2) + '\n',
+  });
+  FORMAT_FOR = dir;
+  FORMAT = format;
+}
+
+async function documentPath(id: string): Promise<string> {
+  const dir = await getWorkspaceDir();
+  return `${dir}/${id}${DOCUMENT_EXT}`;
+}
+
+/** Notes whose document file was written by a newer app: never overwritten. */
+const readOnlyNotes = new Set<string>();
+export const isReadOnlyNote = (id: string) => readOnlyNotes.has(id);
+
+/** Review data kept with each document (written back with it). */
+const reviews = new Map<string, { comments: unknown[] } | undefined>();
+
+async function readDocumentFile(id: string): Promise<string | null> {
+  const path = await documentPath(id);
+  if (!(await invoke<boolean>('file_exists', { path }))) return null;
+  return invoke<string>('read_text_file', { path });
+}
+
+/** Comments of a note kept in a `{id}.review.json` (Markdown workspaces, before migration). */
+async function legacyReview(id: string): Promise<{ comments: unknown[] } | undefined> {
+  const dir = await getWorkspaceDir();
+  const path = `${dir}/${id}.review.json`;
+  if (!(await invoke<boolean>('file_exists', { path }))) return undefined;
+  try {
+    const comments = JSON.parse(await invoke<string>('read_text_file', { path }))?.comments;
+    return Array.isArray(comments) && comments.length ? { comments } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Open a note's document file: remember the document, return its Markdown.
+ * Null when the note has no document file (yet).
+ */
+async function openDocument(id: string): Promise<string | null> {
+  const text = await readDocumentFile(id);
+  if (text === null) return null;
+  const loaded = parseDocumentFile(text);
+  if (loaded.readOnly) readOnlyNotes.add(id);
+  else readOnlyNotes.delete(id);
+  if (loaded.repaired.length) console.warn(`[document] ${id}: unknown content kept as blocks:`, loaded.repaired);
+  reviews.set(id, loaded.review);
+  const markdown = exportMarkdown(loaded.doc);
+  rememberDocument(id, loaded.doc, markdown);
+  return markdown;
+}
+
+async function writeDocument(id: string, markdown: string): Promise<void> {
+  if (readOnlyNotes.has(id)) throw new Error('هذه الملاحظة محفوظة بإصدار أحدث من التطبيق؛ لم تُحفظ التعديلات.');
+  // text edited outside the word processor: unchanged blocks keep their nodes (M6)
+  const doc = documentFor(id, markdown) ?? importMarkdown(markdown, undefined, previousDocument(id));
+  rememberDocument(id, doc, markdown);
+  if (!reviews.has(id)) {
+    // a note not opened in this session: keep the review data it already has
+    try {
+      const old = await readDocumentFile(id);
+      reviews.set(id, old ? parseDocumentFile(old).review : await legacyReview(id));
+    } catch {
+      reviews.set(id, undefined);
+    }
+  }
+  const content = serializeDocument(doc, documentMeta(markdown), reviews.get(id));
+  await invoke('write_text_file', { path: await documentPath(id), content });
+}
+
+/** The document file a note would be saved as (the migration writes these, M7). */
+export function documentFileFor(markdown: string, review?: { comments: unknown[] }): string {
+  return serializeDocument(importMarkdown(markdown), documentMeta(markdown), review);
+}
+
 /* ── Auto-recovery backups ── */
 
 async function getBackupDir(): Promise<string> {
@@ -87,7 +206,13 @@ export async function backupNote(id: string, content: string): Promise<void> {
   if (!content.trim()) return;
   const backupDir = await getBackupDir();
   const ts = Date.now();
-  const path = `${backupDir}/${id}_${ts}.md.bak`;
+  // a native workspace backs up the document (what restoring brings back)
+  const native = (await workspaceFormat()) === 'native';
+  const path = `${backupDir}/${id}_${ts}${native ? '.swdoc.json' : '.md'}.bak`;
+  if (native) {
+    const doc = documentFor(id, content) ?? importMarkdown(content);
+    content = serializeDocument(doc, documentMeta(content), reviews.get(id));
+  }
   await invoke('write_text_file', { path, content });
   // Keep only last 20 backups per note
   try {
@@ -107,9 +232,11 @@ export async function listBackups(noteId: string): Promise<string[]> {
   return list.filter(f => f.startsWith(noteId + '_')).sort().reverse();
 }
 
+/** A backup's note text (Markdown), whichever format it was saved in. */
 export async function restoreBackup(noteId: string, backupFile: string): Promise<string> {
   const backupDir = await getBackupDir();
-  return invoke<string>('read_text_file', { path: `${backupDir}/${backupFile}` });
+  const text = await invoke<string>('read_text_file', { path: `${backupDir}/${backupFile}` });
+  return isDocumentFile(text) ? exportMarkdown(parseDocumentFile(text).doc) : text;
 }
 
 export async function deleteAssetFile(filename: string): Promise<void> {
@@ -142,18 +269,11 @@ export async function initWorkspace(workspacePath?: string): Promise<TreeNode[]>
       { id: 'note-3', name: 'Note3.md', type: 'note' }
     ];
     await saveHierarchy(defaultHierarchy);
-    await invoke('write_text_file', {
-      path: `${dir}/note-1.md`,
-      content: `# مقدمة\n\nهذا مثال على كتابة علمية عربية.\nيمكن استخدام Finite Element Analysis في دراسة الإجهادات.\n\n$$\nF = ma\n$$\n\n$$\n\\sigma = \\frac{F}{A}\n$$`
-    });
-    await invoke('write_text_file', {
-      path: `${dir}/note-4.md`,
-      content: `# مثال الروابط\n\nهذه الصفحة تحتوي على [[مستهدف الرابط]] و[[Note2]].\n\nيمكنك النقر على الرابط للانتقال إلى الصفحة المستهدفة.`
-    });
-    await invoke('write_text_file', {
-      path: `${dir}/note-5.md`,
-      content: `# مستهدف الرابط\n\nهذه الصفحة يستهدفها الرابط من [[مثال روابط]].\n\nعند عرض هذه الصفحة، ستظهر الروابط الواردة في اللوحة الجانبية.`
-    });
+    // a new workspace stores its notes as documents (M1)
+    await setWorkspaceFormat('native', { created: new Date().toISOString() });
+    await writeNote('note-1', `# مقدمة\n\nهذا مثال على كتابة علمية عربية.\nيمكن استخدام Finite Element Analysis في دراسة الإجهادات.\n\n$$\nF = ma\n$$\n\n$$\n\\sigma = \\frac{F}{A}\n$$`);
+    await writeNote('note-4', `# مثال الروابط\n\nهذه الصفحة تحتوي على [[مستهدف الرابط]] و[[Note2]].\n\nيمكنك النقر على الرابط للانتقال إلى الصفحة المستهدفة.`);
+    await writeNote('note-5', `# مستهدف الرابط\n\nهذه الصفحة يستهدفها الرابط من [[مثال روابط]].\n\nعند عرض هذه الصفحة، ستظهر الروابط الواردة في اللوحة الجانبية.`);
     return defaultHierarchy;
   }
 }
@@ -165,7 +285,23 @@ export async function saveHierarchy(nodes: TreeNode[]) {
   });
 }
 
+/**
+ * A note's text as the app shows it (Markdown). In a native workspace it comes
+ * from the note's document; a note that still has only a `.md` file (made by
+ * an older version) is read from it and saved as a document next time.
+ * A document file that cannot be read throws (it is never overwritten).
+ */
 export async function readNote(id: string): Promise<string> {
+  let native = false;
+  try {
+    native = (await workspaceFormat()) === 'native';
+  } catch {
+    return ''; // no workspace (the browser preview): as before, an empty note
+  }
+  if (native) {
+    const md = await openDocument(id);
+    if (md !== null) return md;
+  }
   try {
     const path = await workspacePath(id);
     return await invoke<string>('read_text_file', { path });
@@ -179,6 +315,7 @@ export async function copyFile(src: string, dest: string): Promise<void> {
 }
 
 export async function writeNote(id: string, content: string) {
+  if ((await workspaceFormat()) === 'native') return writeDocument(id, content);
   const path = await workspacePath(id);
   await invoke('write_text_file', { path, content });
 }
@@ -196,8 +333,11 @@ export async function listAssets(workspace: string): Promise<string[]> {
 }
 
 export async function deleteNode(id: string) {
-  const path = await workspacePath(id);
-  await invoke('remove_file', { path });
+  forgetDocument(id);
+  reviews.delete(id);
+  for (const path of [await workspacePath(id), await documentPath(id)]) {
+    if (await invoke<boolean>('file_exists', { path })) await invoke('remove_file', { path });
+  }
 }
 
 export async function moveNote(oldId: string, newParentId: string) {
@@ -278,6 +418,12 @@ export async function writeMathSymbolsFile(content: string): Promise<void> {
 
 /** `{workspace}/{note}.review.json`: comments on a note (Phase 8.2, ED4). */
 export async function readReviewFile(noteId: string): Promise<string | null> {
+  if ((await workspaceFormat()) === 'native' && (await readDocumentFile(noteId)) !== null) {
+    // the comments live in the document file
+    if (!reviews.has(noteId)) await openDocument(noteId);
+    const r = reviews.get(noteId);
+    return r ? JSON.stringify({ version: 1, ...r }) : null;
+  }
   const dir = await getWorkspaceDir();
   const path = `${dir}/${noteId}.review.json`;
   if (!(await invoke<boolean>('file_exists', { path }))) return null;
@@ -285,6 +431,14 @@ export async function readReviewFile(noteId: string): Promise<string | null> {
 }
 
 export async function writeReviewFile(noteId: string, content: string): Promise<void> {
+  if ((await workspaceFormat()) === 'native' && (await readDocumentFile(noteId)) !== null) {
+    const comments = JSON.parse(content)?.comments;
+    const review = Array.isArray(comments) && comments.length ? { comments } : undefined;
+    const md = cachedMarkdown(noteId) ?? (await openDocument(noteId)) ?? '';
+    reviews.set(noteId, review);
+    await writeDocument(noteId, md);
+    return;
+  }
   const dir = await getWorkspaceDir();
   await invoke('write_text_file', { path: `${dir}/${noteId}.review.json`, content });
 }
@@ -315,4 +469,26 @@ export async function readLayoutFile(): Promise<string | null> {
 export async function writeLayoutFile(content: string): Promise<void> {
   const dir = await getWorkspaceDir();
   await invoke('write_text_file', { path: `${dir}/${LAYOUT_FILE}`, content });
+}
+
+/* ── Workspace migration (M7): document/migrate.ts with the Tauri file commands ── */
+
+export function workspaceIO(): import('./document/migrate').MigrationIO {
+  return {
+    exists: (path) => invoke<boolean>('file_exists', { path }),
+    read: (path) => invoke<string>('read_text_file', { path }),
+    write: (path, content) => invoke('write_text_file', { path, content }).then(() => {}),
+    copy: (src, dest) => invoke('copy_file', { src, dest }).then(() => {}),
+    remove: (path) => invoke('remove_file', { path }).then(() => {}),
+    mkdir: (path) => invoke('create_dir', { path, recursive: true }).then(() => {}),
+    list: (dir) => invoke<string[]>('list_files', { dir }),
+  };
+}
+
+/** Forget what was read in the old format (after a migration or a restore). */
+export function resetDocumentState(): void {
+  FORMAT_FOR = '';
+  forgetDocument();
+  reviews.clear();
+  readOnlyNotes.clear();
 }

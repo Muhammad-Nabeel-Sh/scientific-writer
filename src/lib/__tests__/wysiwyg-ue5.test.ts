@@ -23,9 +23,9 @@ const kinds = (md: string) => {
 };
 
 describe('code blocks and dividers', () => {
-  const NOTE = 'قبل\n\n```js\nconst a = 1;\n```\n\n---\n\n```poetry\n|| بيت || شطر\n```\n';
+  const NOTE = 'قبل\n\n```js\nconst a = 1;\n```\n\n---\n\n```mermaid\ngraph TD; A-->B\n```\n';
 
-  it('code and dividers are editable; the poetry fence stays protected', () => {
+  it('code and dividers are editable; a mermaid diagram stays protected (poems are native, M2)', () => {
     expect(kinds(NOTE)).toEqual(['paragraph', 'code_block', 'horizontal_rule', 'raw:fence']);
   });
 
@@ -116,10 +116,10 @@ describe('editing in the word processor', () => {
   });
 
   it('a protected block is edited as Markdown; turned into plain text it becomes editable', () => {
-    make('نص\n\n```poetry\n|| بيت || شطر\n```\n');
+    make('نص\n\n```mermaid\ngraph TD; A-->B\n```\n');
     const pos = wp.view.state.doc.child(0).nodeSize;
     wp.editBlock(pos);
-    expect((document.querySelector('.wp-popover textarea') as HTMLTextAreaElement).value).toBe('```poetry\n|| بيت || شطر\n```');
+    expect((document.querySelector('.wp-popover textarea') as HTMLTextAreaElement).value).toBe('```mermaid\ngraph TD; A-->B\n```');
     popover('فقرة عادية الآن.', undefined, 'Enter', true);
     expect(md()).toBe('نص\n\nفقرة عادية الآن.\n');
     expect(wp.view.state.doc.child(1).type.name).toBe('paragraph');

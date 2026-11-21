@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   /**
    * The Publish view's pages (PB2/PB3/PB4): the preview renders the note at
    * the page's width (the "galley", hidden here); its blocks are measured and
@@ -15,13 +16,14 @@
   import { parseFrontMatter } from "$lib/frontmatter";
   import { applyKashida } from "$lib/kashida";
   import { paginate, pageOfBlock, type BlockBox, type Page } from "$lib/publish/paginate";
-  import { paged, pagedReveal } from "$lib/publish/store";
+  import { paged, pagedMode, pagedReveal } from "$lib/publish/store";
   import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
   import { getWorkspaceDir } from "$lib/fs";
 
   const MM = 96 / 25.4; // px per mm
 
-  let mode: "pages" | "spreads" | "thumbs" = "pages";
+  // single pages / spreads / thumbnails: the ribbon's Publish tab sets it
+  $: mode = $pagedMode;
   $: meta = parseFrontMatter($noteContent).meta;
   $: layout = resolveLayout($projectLayout, typeof meta.layout === "string" ? meta.layout : undefined).page;
   $: size = paperSize(layout);
@@ -29,6 +31,45 @@
   $: pageH = size.height * MM;
 
   let blocks: HTMLElement[] = [];
+  let heights: number[] = [];
+
+  /**
+   * Where block `w` may be cut across pages (PB2): between table rows, or between
+   * lines of text — halfway between a line's bottom and the next line's top, so no
+   * line is sliced. Headings, display equations and figures are never cut.
+   */
+  function cutPoints(w: HTMLElement): number[] {
+    const first = w.firstElementChild;
+    if (!first || /^H[1-6]$/.test(first.tagName) || first.matches(".katex-display, figure:not(.academic-block), img, .math-block")) return [];
+    const top = w.getBoundingClientRect().top;
+    const rows = w.querySelectorAll("tr");
+    if (rows.length) return [...rows].slice(0, -1).map((r) => r.getBoundingClientRect().bottom - top);
+    // the lines: text rectangles grouped by their vertical position
+    // the text's own rectangles (a range over the whole block would also return the
+    // paragraph's box, which spans every line and merged them all into one)
+    const rects: DOMRect[] = [];
+    const walker = document.createTreeWalker(w, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.textContent?.trim() || n.parentElement?.closest(".katex-mathml")) continue;
+      range.selectNodeContents(n);
+      rects.push(...range.getClientRects());
+    }
+    // formulas are drawn by KaTeX in boxes, not text: count their boxes as lines too
+    for (const k of w.querySelectorAll(".katex")) rects.push(...k.getClientRects());
+    // a glyph box is taller than the line spacing, so lines overlap: group by vertical centre
+    // (words on one line share it), and cut halfway between the centres of two lines
+    const centres: number[] = [];
+    for (const r of rects.sort((a, b) => a.top - b.top)) {
+      if (r.height === 0) continue;
+      const c = (r.top + r.bottom) / 2;
+      const last = centres[centres.length - 1];
+      if (last === undefined || c - last > r.height / 2) centres.push(c);
+    }
+    const cuts: number[] = [];
+    for (let k = 0; k + 1 < centres.length; k++) cuts.push((centres[k] + centres[k + 1]) / 2 - top);
+    return cuts;
+  }
   let typeset = "";
 
   let container: HTMLElement;
@@ -105,8 +146,11 @@
         const li = notes.get((a.getAttribute("href") ?? "").slice(1));
         if (li) h += li.getBoundingClientRect().height;
       }
-      return { height: w.getBoundingClientRect().height, heading: level, notes: h };
+      const height = w.getBoundingClientRect().height;
+      if (first?.classList.contains("page-break")) return { height: 0, pageBreak: true };
+      return { height, heading: level, notes: h, breaks: () => cutPoints(w) };
     });
+    heights = boxes.map((b) => b.height);
     const contentH = pageH - (layout.margins.top + layout.margins.bottom) * MM;
     const r = paginate(boxes, { pageHeight: contentH, chapterStart: layout.chapterStart });
     pages = r.pages;
@@ -148,10 +192,28 @@
       const body = node.querySelector(".pp-body") as HTMLElement;
       const foot = node.querySelector(".pp-notes") as HTMLElement;
       if (!p || !body || !foot) return;
-      const copies = blocks.slice(p.first, p.end).map((b) => b.cloneNode(true) as HTMLElement);
+      // a block carried over from the page before, or on to the next, is shown in slices (PB2)
+      const copies: HTMLElement[] = [];
+      const withNotes: HTMLElement[] = [];
+      for (let k = p.first; k < p.end; k++) {
+        const copy = blocks[k].cloneNode(true) as HTMLElement;
+        const from = k === p.first ? (p.startOffset ?? 0) : 0;
+        const to = k === p.end - 1 && p.endOffset !== undefined ? p.endOffset : heights[k];
+        if (from === 0) withNotes.push(copy); // its footnotes are on the page where it starts
+        if (from === 0 && to >= heights[k]) {
+          copies.push(copy);
+          continue;
+        }
+        const slice = document.createElement("div");
+        slice.className = "pp-slice";
+        slice.style.height = `${to - from}px`;
+        copy.style.marginTop = `${-from}px`;
+        slice.appendChild(copy);
+        copies.push(slice);
+      }
       body.replaceChildren(...copies);
       const own: HTMLElement[] = [];
-      for (const c of copies)
+      for (const c of withNotes)
         for (const a of c.querySelectorAll<HTMLAnchorElement>("sup.footnote-ref a")) {
           const li = notes.get((a.getAttribute("href") ?? "").slice(1));
           if (li) {
@@ -235,18 +297,14 @@
     printStyle.textContent = `@media print { @page { size: ${size.width}mm ${size.height}mm; margin: 0; } body * { visibility: hidden; } .paged, .paged * { visibility: visible; } .paged { position: absolute; inset: 0 auto auto 0; } }`;
   }
   onDestroy(() => printStyle?.remove());
+  // the ribbon's Print (Publish tab) prints these pages
+  onMount(() => {
+    const onPrint = () => print();
+    window.addEventListener("sw-paged-print", onPrint);
+    return () => window.removeEventListener("sw-paged-print", onPrint);
+  });
 </script>
 
-<div class="paged-bar" dir="rtl">
-  <span>{t("publish.pages", { count: pages.length + front })}</span>
-  {#if $paged}<span class="muted">{t("publish.paginatedIn", { ms: $paged.ms })}</span>{/if}
-  <span class="views">
-    <button class:on={mode === "pages"} on:click={() => (mode = "pages")}>{t("publish.single")}</button>
-    <button class:on={mode === "spreads"} on:click={() => (mode = "spreads")}>{t("publish.spreads")}</button>
-    <button class:on={mode === "thumbs"} on:click={() => (mode = "thumbs")}>{t("publish.thumbs")}</button>
-  </span>
-  <button class="print" on:click={print}>{t("publish.print")}</button>
-</div>
 
 <div class="paged {mode}" dir="rtl" bind:this={container} style="--pw: {pageW}px; --ph: {pageH}px;">
   {#if mode === "spreads"}<div class="paged-spacer"></div>{/if}
@@ -300,11 +358,6 @@
 </div>
 
 <style>
-  .paged-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; margin: -24px -24px 18px; padding: 6px 14px; background: #6f7277; color: #fff; font-size: 0.8rem; }
-  .muted { opacity: 0.7; }
-  .views { display: inline-flex; gap: 2px; margin-inline-start: auto; }
-  .paged-bar button { padding: 2px 8px; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 4px; background: transparent; color: #fff; font: inherit; cursor: pointer; }
-  .paged-bar button.on { background: #fff; color: #333; }
   .paged { display: flex; flex-direction: column; align-items: center; gap: 22px; }
   .paged.spreads { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 22px 0; width: calc(var(--pw) * 2 + 2px); margin: 0 auto; }
   .paged-spacer { width: var(--pw); height: var(--ph); }
@@ -315,6 +368,7 @@
   .pp-head { top: 8mm; }
   .pp-foot { bottom: 8mm; }
   .pp-head span:last-child, .pp-foot span:last-child { text-align: end; }
+  .pp-body :global(.pp-slice) { overflow: hidden; }
   .pp-body { flex: 1; min-height: 0; padding: 0 !important; overflow: hidden; }
   /* the page's footnotes: as tall as they measured in the galley (no .preview padding), under a short rule */
   .pp-notes { margin: 0; padding: 4px 0 0 !important; font-size: 0.8em; list-style: none; }
@@ -335,7 +389,7 @@
   .toc-row.l2 { padding-inline-start: 18px; font-size: 0.88em; }
   .toc-row .dots { flex: 1; border-bottom: 1px dotted #aaa; margin-bottom: 4px; }
   @media print {
-    .paged-bar { display: none; }
+
     .paged { display: block; zoom: 1; width: auto; }
     .paged-spacer { display: none; }
     .paged-page { box-shadow: none; break-after: page; }

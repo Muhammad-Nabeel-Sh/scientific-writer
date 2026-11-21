@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   /**
    * Publisher mode's layout panel (Phase 8, F4 + F5): pick a ready-made
    * layout and adjust the page. Changes are saved to layout.json and show on
@@ -22,6 +23,13 @@
     validatePreset,
   } from "$lib/layout";
   import PreflightPanel from "./PreflightPanel.svelte";
+  // the ribbon's "check before publishing" scrolls here
+  let preflightHead: HTMLElement;
+  const showPreflight = () => preflightHead?.scrollIntoView({ block: "start", behavior: "smooth" });
+  onMount(() => {
+    window.addEventListener("sw-preflight", showPreflight);
+    return () => window.removeEventListener("sw-preflight", showPreflight);
+  });
   import TitlePageForm from "./TitlePageForm.svelte";
   import { parseFrontMatter } from "$lib/frontmatter";
 
@@ -198,7 +206,7 @@
   <h4>{t("titlePage.title")}</h4>
   <TitlePageForm />
 
-  <h4>{t("preflight.title")}</h4>
+  <h4 bind:this={preflightHead}>{t("preflight.title")}</h4>
   <PreflightPanel />
 </aside>
 

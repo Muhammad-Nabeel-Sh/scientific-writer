@@ -13,8 +13,62 @@
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { isTauri } from "@tauri-apps/api/core";
-  import { initWorkspace, readNote, ensureBibliography, backupNote, clearWorkspaceCache, writeNote, saveHierarchy } from "$lib/fs";
+  import { initWorkspace, readNote, ensureBibliography, backupNote, clearWorkspaceCache, writeNote, saveHierarchy, isReadOnlyNote } from "$lib/fs";
   import { createId } from "$lib/utils";
+  import { t } from "$lib/i18n";
+  import TitleBar from "./components/TitleBar.svelte";
+  import Ribbon from "./components/Ribbon.svelte";
+  import Icon from "./components/Icon.svelte";
+  import AppStatusBar from "./components/AppStatusBar.svelte";
+  import CommandPalette from "./components/CommandPalette.svelte";
+  import StartScreen from "./components/StartScreen.svelte";
+  import NewProjectDialog from "./components/NewProjectDialog.svelte";
+  import SearchDialog from "./components/SearchDialog.svelte";
+  import MigrationDialog from "./components/MigrationDialog.svelte";
+  import { zoomBy, zoomReset } from "$lib/ui/view-settings";
+  import { inspectorTab, type InspectorTab } from "$lib/wysiwyg/store";
+
+  /* ── the shell (U1–U6) ── */
+  let showPalette = false;
+  /* the dialog host: dialogs asked for by the start screen, the File menu and the tree */
+  let showNewProject = false;
+  let newProjectTemplate = "";
+  let showSearch = false;
+  let showMigration = false;
+  /** The left navigator's tab (U3): the pages, the outline, or links and statistics. */
+  let navTab: "pages" | "outline" | "links" = "pages";
+  try {
+    const v = localStorage.getItem("sw_nav_tab");
+    if (v === "pages" || v === "outline" || v === "links") navTab = v;
+  } catch {
+    /* storage unavailable */
+  }
+  function setNavTab(v: typeof navTab) {
+    navTab = v;
+    try {
+      localStorage.setItem("sw_nav_tab", v);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+  const shellEvents: [string, (e: Event) => void][] = [
+    ["sw-palette", () => (showPalette = true)],
+    ["sw-new-project", (e) => {
+      newProjectTemplate = String((e as CustomEvent<string | undefined>).detail ?? "");
+      showNewProject = true;
+    }],
+    ["sw-search", () => (showSearch = true)],
+    ["open-migration", () => (showMigration = true)],
+    ["sw-about", () => (showSplash = true)],
+    ["sw-assets", () => (showAssets = true)],
+    ["sw-inspector", (e) => inspectorTab.set((e as CustomEvent<InspectorTab>).detail)],
+  ];
+  onMount(() => {
+    for (const [n, f] of shellEvents) window.addEventListener(n, f);
+    return () => {
+      for (const [n, f] of shellEvents) window.removeEventListener(n, f);
+    };
+  });
   import { WELCOME_NOTE, WELCOME_SEEN_KEY, welcomeNode } from "$lib/welcome";
   import { parseBibTeX } from "$lib/bibliography";
   import { buildBacklinksIndex, updateBacklinksForNote } from "$lib/backlinks";
@@ -31,7 +85,6 @@
   import Editor from "./components/Editor.svelte";
   import Preview from "./components/Preview.svelte";
   import SplashScreen from "./components/SplashScreen.svelte";
-  import ModeSwitcher from "./components/ModeSwitcher.svelte";
   import EditorSidePanel from "./components/EditorSidePanel.svelte";
   import WordProcessor from "./components/WordProcessor.svelte";
   import EditorDialogs from "./components/EditorDialogs.svelte";
@@ -41,7 +94,6 @@
   import { appMode, usesWordProcessor } from "$lib/modes";
   import { focusWriting, isFocusShortcut } from "$lib/writer";
   import QuickOpen from "./components/QuickOpen.svelte";
-  import Tabs from "./components/Tabs.svelte";
   import AssetsPanel from "./components/AssetsPanel.svelte";
   import SymbolEditorDialog from "./components/SymbolEditorDialog.svelte";
   import { reloadWorkspaceSymbols } from "$lib/math-workspace";
@@ -170,8 +222,23 @@
     $noteLoading = true;
     try {
       await noteSaver.flush();
-      const c = await readNote(id);
+      let c: string;
+      try {
+        c = await readNote(id);
+      } catch (e) {
+        // a damaged document file: never open (and so never overwrite) it
+        console.error('[open]', e);
+        if (seq !== loadSeq) return;
+        $activeNoteId = null;
+        exportStatus.set({ exporting: false, label: '', error: t('document.openFailed', { error: String(e instanceof Error ? e.message : e) }) });
+        setTimeout(() => exportStatus.set({ exporting: false, label: '' }), 8000);
+        return;
+      }
       if (seq !== loadSeq) return; // user already moved on
+      if (isReadOnlyNote(id)) {
+        exportStatus.set({ exporting: false, label: '', error: t('document.readOnly') });
+        setTimeout(() => exportStatus.set({ exporting: false, label: '' }), 8000);
+      }
       const node = findNode($hierarchy, id);
       const name = node ? node.name.replace(/\.md$/i, '') : id;
       openNoteTab(id, name, c);
@@ -228,6 +295,28 @@
       return;
     }
 
+    // the command palette (U6); Ctrl+K stays "link" as in Word
+    if (ctrl && e.shiftKey && (key === 'p' || e.code === 'KeyP')) {
+      e.preventDefault();
+      showPalette = true;
+      return;
+    }
+    // zoom (U5): Ctrl+= / Ctrl+- / Ctrl+0
+    if (ctrl && !e.altKey && (key === '=' || key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd')) {
+      e.preventDefault();
+      zoomBy(0.1);
+      return;
+    }
+    if (ctrl && !e.altKey && (key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract')) {
+      e.preventDefault();
+      zoomBy(-0.1);
+      return;
+    }
+    if (ctrl && !e.altKey && !e.shiftKey && (key === '0' || e.code === 'Digit0' || e.code === 'Numpad0')) {
+      e.preventDefault();
+      zoomReset();
+      return;
+    }
     if (ctrl && key === 'p') {
       e.preventDefault();
       showQuickOpen = true;
@@ -372,8 +461,18 @@
 
 <svelte:window on:keydown={handleGlobalKeydown} />
 
+<div class="app-shell">
+<TitleBar {switchToTab} {onCloseTab} />
+{#if !($focusWriting && ($appMode === "source" || $appMode === "write"))}<Ribbon />{/if}
 <div class="app-layout" class:focus-writing={$focusWriting && ($appMode === "source" || $appMode === "write")}>
   <aside class="panel left" style="width: {leftWidth}px;">
+    <div class="nav-tabs" role="tablist" aria-label={t("navigator.label")} dir="rtl">
+      <button role="tab" aria-selected={navTab === "pages"} class:on={navTab === "pages"} on:click={() => setNavTab("pages")}>{t("navigator.pages")}</button>
+      <button role="tab" aria-selected={navTab === "outline"} class:on={navTab === "outline"} on:click={() => setNavTab("outline")}>{t("navigator.outline")}</button>
+      <button role="tab" aria-selected={navTab === "links"} class:on={navTab === "links"} on:click={() => setNavTab("links")}>{t("navigator.links")}</button>
+      <button class="nav-search" title={t("navigator.search")} aria-label={t("navigator.search")} on:click={() => window.dispatchEvent(new CustomEvent("sw-search"))}><Icon name="search" size={16} /></button>
+    </div>
+    <div class="nav-pane" class:hidden={navTab !== "pages"}>
     <HierarchyTree on:about={() => (showSplash = true)} on:undo={undoHierarchy} />
     <div class="refs-row">
       <button
@@ -397,9 +496,9 @@
         <span>الملفات</span>
       </button>
     </div>
-    <Outline />
-    <BacklinksPanel />
-    <Stats />
+    </div>
+    <div class="nav-pane" class:hidden={navTab !== "outline"}><Outline /></div>
+    <div class="nav-pane" class:hidden={navTab !== "links"}><BacklinksPanel /><Stats /></div>
   </aside>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="handle" on:mousedown={(e) => startDrag(e, "left")}></div>
@@ -416,11 +515,8 @@
         هذا عرض للمتصفح فقط. شغّل <code style="direction:ltr;unicode-bidi:isolate;">npm run tauri dev</code> لفتح التطبيق المكتبي وتفعيل الملفات والقواميس.
       </div>
     {/if}
-    <div class="workspace-bar">
-      <ModeSwitcher />
-      <div class="workspace-tabs"><Tabs {switchToTab} {onCloseTab} /></div>
-    </div>
-    <div class="workspace-body">
+    {#if !$activeNoteId}<StartScreen />{/if}
+    <div class="workspace-body" class:hidden={!$activeNoteId}>
       <main class="panel center">
         <Editor />
       </main>
@@ -442,6 +538,19 @@
   </div>
 </div>
 
+<AppStatusBar />
+</div>
+
+{#if showPalette}<CommandPalette on:close={() => (showPalette = false)} />{/if}
+<NewProjectDialog bind:show={showNewProject} template={newProjectTemplate} />
+<SearchDialog bind:show={showSearch} />
+{#if showMigration}
+  <MigrationDialog
+    on:close={() => (showMigration = false)}
+    on:done={(e) => window.dispatchEvent(new CustomEvent("reinit-workspace", { detail: { path: e.detail.path } }))}
+  />
+{/if}
+
 <EditorDialogs />
 <ShortcutSheet />
 
@@ -461,7 +570,7 @@
   <SymbolEditorDialog />
 {/if}
 
-{#if $exportStatus.exporting || $exportStatus.label}
+{#if $exportStatus.exporting || $exportStatus.label || $exportStatus.error}
   <div class="export-toast" class:error={!!$exportStatus.error} dir="rtl">
     {#if $exportStatus.exporting}
       <span class="spinner"></span>

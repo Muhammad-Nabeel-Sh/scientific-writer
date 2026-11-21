@@ -8,6 +8,8 @@
  */
 import type { Node as PMNode, Mark } from 'prosemirror-model';
 import { blockAttributeSuffix } from './from-markdown';
+import { UNDERLINE_CLASS, HADITH_OPENING } from './schema';
+import { TableMap } from 'prosemirror-tables';
 
 /* ── text escaping ── */
 
@@ -73,8 +75,25 @@ function close(m: Mark): string {
   return '';
 }
 
+
+/** Underline joins the character-style span: `[text]{.تسطير}` or `[text]{.style .تسطير}`. */
+function foldUnderline(marks: readonly Mark[]): readonly Mark[] {
+  const u = marks.find((m) => m.type.name === 'underline');
+  if (!u) return marks;
+  const cs = marks.find((m) => m.type.name === 'char_style');
+  const rest = marks.filter((m) => m !== u && m !== cs);
+  const type = u.type.schema.marks.char_style;
+  const extra = cs?.attrs.extra as { classes?: string[]; style?: string } | null | undefined;
+  const span = cs
+    ? type.create({ name: cs.attrs.name, extra: { ...(extra ?? {}), classes: [...(extra?.classes ?? []), UNDERLINE_CLASS] } })
+    : type.create({ name: UNDERLINE_CLASS, extra: null });
+  return [...rest, span];
+}
+
 function sortMarks(marks: readonly Mark[]): Mark[] {
-  return marks.filter((m) => m.type.name !== 'code').sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name));
+  return foldUnderline(marks)
+    .filter((m) => m.type.name !== 'code')
+    .sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name));
 }
 
 function codeSpan(text: string): string {
@@ -165,20 +184,31 @@ function list(node: PMNode): string {
 
 const DELIMITER: Record<string, string> = { left: ':---', center: ':---:', right: '---:' };
 
-/** A pipe table: its caption line, the header row, the delimiter row (alignments), the body rows. */
+/**
+ * A pipe table: its caption line, the header row, the delimiter row (alignments),
+ * the body rows. A merged cell (M2) is written in its first position; the
+ * positions it also covers hold `<` (same row) or `^` (rows below).
+ */
 function table(node: PMNode): string {
+  const map = TableMap.get(node);
   const rows: string[][] = [];
   const aligns: (string | null)[] = [];
-  node.forEach((row, _o, r) => {
+  for (let r = 0; r < map.height; r++) {
     const cells: string[] = [];
-    row.forEach((cell) => {
-      // one line per cell; unescaped pipes would end the cell
-      cells.push(inlineMarkdown(cell, ' ').replace(/(?<!\\)\|/g, '\\|').trim());
+    for (let c = 0; c < map.width; c++) {
+      const pos = map.map[r * map.width + c];
+      const rect = map.findCell(pos);
+      const cell = node.nodeAt(pos)!;
+      if (rect.top === r && rect.left === c) {
+        // one line per cell; unescaped pipes would end the cell; a lone ^ would merge
+        const md = inlineMarkdown(cell, ' ').replace(/(?<!\\)\|/g, '\\|').trim();
+        cells.push(md === '^' ? '\\^' : md);
+      } else cells.push(rect.top === r ? '<' : '^');
       if (r === 0) aligns.push(cell.attrs.align ?? null);
-    });
+    }
     rows.push(cells);
-  });
-  const width = Math.max(1, ...rows.map((r) => r.length));
+  }
+  const width = Math.max(1, map.width);
   const line = (cells: string[]) => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ')} |`;
   const delimiter = `|${Array.from({ length: width }, (_, i) => DELIMITER[aligns[i] ?? ''] ?? '---').join('|')}|`;
   const out = [line(rows[0] ?? []), delimiter, ...rows.slice(1).map(line)];
@@ -217,6 +247,24 @@ export function blockMarkdown(node: PMNode): string {
     }
     case 'horizontal_rule':
       return node.attrs.markup || '---';
+    case 'poem': {
+      const lines: string[] = [];
+      node.forEach((verse) => {
+        const parts: string[] = [];
+        verse.forEach((h) => parts.push(h.textContent.replace(/\|\|/g, '| |').replace(/\n/g, ' ')));
+        lines.push(parts.length > 1 ? `${parts[0]} || ${parts[1]}` : parts[0]);
+      });
+      const fence = (node.attrs.fence as string) || '```';
+      return `${fence}poetry\n${lines.join('\n')}\n${fence}`;
+    }
+    case 'quran': {
+      const { text, sname, ayah, layout } = node.attrs;
+      return layout === 'range' ? `> ﴿${text}﴾\n> [${sname}: ${ayah}]` : `> ﴿${text}﴾ [${sname}: ${ayah}]`;
+    }
+    case 'hadith':
+      return `> ${HADITH_OPENING}«${node.attrs.text}» [${node.attrs.book}: ${node.attrs.number}]`;
+    case 'page_break':
+      return '\\pagebreak';
     case 'container': {
       // the opening line as written; the closing fence has as many colons
       const open: string = node.attrs.open || ':::';

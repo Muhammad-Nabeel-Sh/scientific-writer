@@ -917,7 +917,8 @@ Done by Claude, opencode tasks included. 567 tests; typecheck clean; `cargo chec
   - **Layouts:** single pages, two-page spreads and thumbnails.
   - **Light pages:** only pages near the screen hold copies of their blocks.
   - **Typesetting:** pages are typeset exactly like the galley, and the overflow measured 0 px on every page.
-  - **Not done:** paragraphs are never split across pages, and re-pagination is per render, not per chapter.
+  - **Long blocks run on (2026-11-21):** a paragraph, list, quote, code block or table that does not fit continues on the next page, cut between lines or rows; the first version clipped it.
+  - **Not done:** widow/orphan control, and re-pagination is per render, not per chapter.
 - **PB3 — page features:**
   - running heads and feet from the layout (`{title}`, `{chapter}`, `{page}`), none on chapter openings when the layout says so
   - page numbers in the layout's style (Arabic-Indic, abjad …)
@@ -926,7 +927,7 @@ Done by Claude, opencode tasks included. 567 tests; typecheck clean; `cargo chec
   - each page's footnotes at its bottom
   - a contents page with page numbers (front matter `toc: true`)
   - **Not done:** «انظر ص ٢٣» page references (they need a syntax), and lists of figures/tables.
-- **PB4 — Arabic typography:** headings kept with the next block; no break inside a verse, an āyah or any block; Arabic-Indic and abjad page numbers; kashida per line on the pages, never in Quranic text (`applyKashida` skips blocks quoting ﴿…﴾). Hanging punctuation is not done (Chromium has no support).
+- **PB4 — Arabic typography:** headings kept with the next block; display equations and figures never split; Arabic-Indic and abjad page numbers; kashida per line on the pages, never in Quranic text (`applyKashida` skips blocks quoting ﴿…﴾). Hanging punctuation is not done (Chromium has no support).
 - **PB5 — layout inspector:** the layout panel can save the current preset, page adjustments and styles as the user's own preset (validated, stored in `layout.json`, registered at once).
 - **PB6 — output:**
   - **PDF through Typst:** the `export_typst_pdf` command finds Typst next to the app, in its resources or on PATH, keeps all files inside the trusted workspace, and passes the workspace's `fonts/` and the app's fonts. It is reached from the export menu's "PDF" (`PdfExporter`).

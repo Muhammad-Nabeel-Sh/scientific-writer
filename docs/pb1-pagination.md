@@ -18,7 +18,7 @@
 - The page frames show copies of their blocks, and only for pages near the screen, so the DOM stays small.
 
 **Its rules:**
-- **Blocks are never split.** A verse, an āyah or a table stays whole; a block taller than a page gets its own page and is reported by preflight.
+- **A block that does not fit runs on to the next page** (2026-11-21). It is cut between lines of text (halfway between line centres, so no line is sliced) or between table rows, across as many pages as it needs. Headings, display equations and figures stay whole; one taller than a page is reported by preflight.
 - **Headings stay with the block after them.**
 - **Chapters start on a new page,** on a recto when the layout says so, with a blank page before them if needed.
 - **Footnotes take room at the bottom of their page.**
@@ -39,7 +39,7 @@
 
 ## Not done (and why)
 
-- **Paragraphs are never split across pages.** Pages can therefore end short. Splitting lines needs line-level layout (the Range API over the galley's lines) and widow/orphan control; it is the main gap against "page count within ±2 % of the Typst PDF".
+- **Widow/orphan control** when a paragraph is split: a single line can be left at the bottom or top of a page.
 - **The ±2 % comparison with Typst was not measured:** Typst is not installed on this machine.
 - **Re-pagination is not incremental by chapter.** It re-measures every block after each render. That costs 237 ms for 300 pages, so it is not needed yet; caching heights by block HTML would make it incremental if books grow.
 - **No multi-column pages** in the paged view (the galley is measured in one column). Typst does columns.

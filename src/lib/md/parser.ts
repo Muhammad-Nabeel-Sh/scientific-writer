@@ -3,6 +3,8 @@
  * print view, the exporters (via the token → AST builder) and analysis
  * queries (equation list, outline numbering). Same parse everywhere.
  */
+import { pageBreakPlugin } from './page-break';
+import { tableSpansPlugin } from './table-spans';
 import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token.mjs';
 import hljs from 'highlight.js';
@@ -79,7 +81,9 @@ function createParser(editing = false): MarkdownIt {
     .use(structurePlugin, { blockRefText: () => blockRefText })
     .use(academicBlocksPlugin)
     .use(footnotePlugin)
-    .use(classicalBookPlugin);
+    .use(classicalBookPlugin)
+    .use(pageBreakPlugin)
+    .use(tableSpansPlugin);
   return md;
 }
 

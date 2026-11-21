@@ -1,0 +1,143 @@
+/* ══════════════════════════════════════════════════════════════════════
+   Glass neumorphism (redesign): one layer for the whole app, loaded after
+   app.css (routes/+layout.svelte).
+   Surfaces are frosted glass over a quiet graphite (or fog) backdrop;
+   controls are soft and raised at rest, pressed in when active, so state
+   reads without colour. Icons are monochrome line icons (lib/ui/icons.ts);
+   emoji still shown by older menus are drawn in grey. The page itself
+   stays white paper. Dialogs and popups from every component get the same
+   surface here — this layer overrides their own colours on purpose.
+   ══════════════════════════════════════════════════════════════════════ */
+:root, :root[data-theme="dark"] {
+  --bg: #191b20;
+  --bg-panel: transparent;
+  --bg-hover: rgba(255, 255, 255, 0.07);
+  --fg: #e7e8ec;
+  --fg-muted: #9a9ea8;
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.09);
+  --bg-chrome: transparent;
+  --bg-popup: rgba(36, 39, 46, 0.86);
+  --backdrop: radial-gradient(1200px 700px at 85% -10%, #2a2f3a 0%, transparent 60%), radial-gradient(900px 600px at 0% 110%, #262a33 0%, transparent 55%), #191b20;
+  --glass: rgba(255, 255, 255, 0.045);
+  --glass-strong: rgba(40, 43, 51, 0.82);
+  --glass-edge: rgba(255, 255, 255, 0.09);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --btn-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+  --well: rgba(0, 0, 0, 0.16);
+  --hairline: rgba(255, 255, 255, 0.08);
+  --raise-sm: -2px -2px 5px rgba(255, 255, 255, 0.035), 3px 3px 7px rgba(0, 0, 0, 0.45);
+  --raise: -3px -3px 8px rgba(255, 255, 255, 0.05), 4px 4px 10px rgba(0, 0, 0, 0.55);
+  --press: inset 2px 2px 5px rgba(0, 0, 0, 0.55), inset -2px -2px 5px rgba(255, 255, 255, 0.04);
+  --inset-soft: inset 1px 1px 3px rgba(0, 0, 0, 0.35), inset -1px -1px 2px rgba(255, 255, 255, 0.03);
+  --paper-shadow: 0 2px 4px rgba(0, 0, 0, 0.25), 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+:root[data-theme="light"] {
+  --bg: #e6e9ef;
+  --bg-panel: transparent;
+  --bg-hover: rgba(0, 0, 0, 0.05);
+  --fg: #23262d;
+  --fg-muted: #6a707c;
+  --border: rgba(0, 0, 0, 0.07);
+  --border-strong: rgba(0, 0, 0, 0.08);
+  --bg-popup: rgba(244, 246, 250, 0.9);
+  --backdrop: radial-gradient(1200px 700px at 85% -10%, #f4f6fa 0%, transparent 60%), radial-gradient(900px 600px at 0% 110%, #d9dde6 0%, transparent 55%), #e6e9ef;
+  --glass: rgba(255, 255, 255, 0.42);
+  --glass-strong: rgba(240, 242, 247, 0.86);
+  --glass-edge: rgba(255, 255, 255, 0.75);
+  --glass-shadow: 0 10px 30px rgba(80, 90, 110, 0.18);
+  --btn-bg: linear-gradient(145deg, #f1f3f7, #dde1e8);
+  --well: rgba(0, 0, 0, 0.035);
+  --hairline: rgba(0, 0, 0, 0.08);
+  --raise-sm: -3px -3px 6px #ffffff, 3px 3px 7px #c3c8d2;
+  --raise: -4px -4px 9px #ffffff, 5px 5px 11px #bec3ce;
+  --press: inset 2px 2px 5px #c3c8d2, inset -2px -2px 5px #ffffff;
+  --inset-soft: inset 1px 1px 3px #c9ced8, inset -1px -1px 3px #ffffff;
+  --paper-shadow: 0 2px 4px rgba(80, 90, 110, 0.15), 0 18px 40px rgba(80, 90, 110, 0.22);
+}
+
+html, body { background: var(--backdrop); background-attachment: fixed; }
+
+.glass {
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(130%);
+}
+.glass-pop {
+  background: var(--glass-strong);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+  border-radius: 14px;
+}
+
+/* the shell: panels float as glass slabs with a little air around them */
+.app-layout { gap: 8px; padding: 8px; }
+.panel.left, .workspace { background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 16px; box-shadow: var(--glass-shadow); }
+.panel.left { padding: 0.6rem; overflow: hidden; display: flex; flex-direction: column; }
+.panel.center { background: transparent; }
+.workspace { overflow: hidden; }
+.handle { width: 4px; border-radius: 4px; background: transparent; }
+.handle:hover, .handle:active { background: var(--hairline); }
+.app-status { margin: 0 8px 8px; border-radius: 14px; background: var(--glass) !important; border: 1px solid var(--glass-edge) !important; height: 28px !important; }
+.app-status button.on { color: var(--fg) !important; text-decoration: underline; text-underline-offset: 4px; }
+.workspace.mode-publish .panel.right { background: transparent; }
+.nav-tabs { border-bottom: none !important; gap: 4px !important; padding: 2px 2px 8px !important; }
+.nav-tabs button { border: none !important; border-radius: 10px; padding: 5px 10px !important; }
+.nav-tabs button.on { background: var(--btn-bg); box-shadow: var(--press); }
+.refs-row { border-top: 1px solid var(--hairline) !important; }
+
+/* every dialog, sheet and popup: the same frosted surface */
+.overlay { background: rgba(10, 12, 16, 0.38) !important; -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+[role="dialog"], .wp-menu, .wp-bubble, .wp-popover, .file-menu {
+  background: var(--glass-strong) !important;
+  color: var(--fg) !important;
+  border: 1px solid var(--glass-edge) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--glass-shadow) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+}
+.wp-menu, .wp-bubble, .wp-popover, .file-menu { border-radius: 14px !important; }
+[role="dialog"] :is(h1, h2, h3, h4, p, label, li, small) { color: inherit !important; }
+[role="dialog"] :is([class*="header"], [class*="footer"]) { border-color: var(--hairline) !important; background: transparent !important; }
+
+/* controls inside dialogs, panels and popups: raised buttons, sunken fields */
+:is([role="dialog"], .side-panel, .panel.left, .wp-bubble, .wp-popover) button:not(.cmd):not(.mini):not(.tab):not(.wp-menu-item):not(:disabled) {
+  background: var(--btn-bg) !important;
+  color: var(--fg) !important;
+  border: none !important;
+  border-radius: 10px !important;
+  box-shadow: var(--raise-sm) !important;
+}
+:is([role="dialog"], .side-panel, .panel.left, .wp-bubble, .wp-popover) button:not(.cmd):not(.mini):not(.tab):not(.wp-menu-item):hover { box-shadow: var(--raise) !important; }
+:is([role="dialog"], .side-panel, .panel.left, .wp-bubble) button:is(.on, .active, .selected, [aria-pressed="true"], [aria-selected="true"]) { box-shadow: var(--press) !important; }
+:is([role="dialog"], .side-panel, .panel.left) button:is(.primary, [class*="primary"], [class*="apply"], [class*="confirm"]) { font-weight: 600; outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+:is([role="dialog"], .side-panel, .panel.left, .wp-bubble, .wp-popover) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  background: var(--well) !important;
+  color: var(--fg) !important;
+  border: none !important;
+  border-radius: 10px !important;
+  box-shadow: var(--inset-soft) !important;
+}
+:is([role="dialog"], .side-panel) [class*="card"] { background: var(--btn-bg) !important; color: var(--fg) !important; border: none !important; border-radius: 14px !important; box-shadow: var(--raise-sm) !important; }
+:is([role="dialog"], .side-panel) [class*="card"]:is(.selected, .active, .on) { box-shadow: var(--press) !important; outline: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); }
+input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--fg-muted); }
+
+/* the inspector and the Publish layout panel: glass side slabs */
+.side-panel { background: var(--glass) !important; border: 1px solid var(--glass-edge) !important; border-radius: 16px !important; margin: 8px; color: var(--fg) !important; }
+
+/* icons have no colour: emoji and coloured glyphs left in older menus are drawn in grey */
+.wp-menu-icon, .page-icon, .wp-bubble-btn, .tree-action-btn, .refs-btn svg, [role="dialog"] .icon, .start .ic { filter: grayscale(1); }
+.wp-menu-item.active { background: var(--hairline) !important; }
+
+/* scrollbars to match */
+* { scrollbar-width: thin; scrollbar-color: var(--hairline) transparent; }
+/* text and icons inside dialog cards: the dialog's own colour (some dialogs set dark-on-white) */
+[role="dialog"] [class*="card"] *, [role="dialog"] [class*="item"] * { color: inherit !important; }
+[role="dialog"] [class*="desc"], [role="dialog"] [class*="hint"], [role="dialog"] [class*="muted"] { color: var(--fg-muted) !important; opacity: 1 !important; }
+[role="dialog"] [class*="icon"], [role="dialog"] [class*="icon"] svg { color: var(--fg-muted) !important; filter: grayscale(1); }
+[role="dialog"] h3, [role="dialog"] h4 { border-color: var(--hairline) !important; }

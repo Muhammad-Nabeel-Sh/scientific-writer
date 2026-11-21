@@ -113,8 +113,10 @@
     color: var(--fg);
   }
   .outline-item.active {
-    background: var(--accent);
-    color: #fff;
+    background: var(--btn-bg);
+    color: var(--fg);
+    box-shadow: var(--press);
+    border-radius: 10px;
   }
   .level-dot {
     width: 8px;

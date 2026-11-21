@@ -8,6 +8,7 @@
  * polyglossia (\textenglish / \textarabic and the english / Arabic
  * environments) so bidi ordering and fonts are right.
  */
+import { tableGrid, colspanOf, rowspanOf } from './table-grid';
 import type { Exporter, ExportResult } from './exporter';
 import type { DocumentModel, BlockNode, InlineNode, TableRowNode, MathBlockNode } from './ast';
 import type { BibEntry } from '../bibliography';
@@ -329,6 +330,9 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
       case 'thematicBreak':
         out += `\\noindent\\hrulefill\n\n`;
         break;
+      case 'pageBreak':
+        out += `\\clearpage\n\n`;
+        break;
       case 'codeBlock': {
         if (ARABIC.test(block.value)) {
           // A fence holding Arabic prose (common in classical notes), not code:
@@ -408,14 +412,31 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
 
 function renderTable(header: TableRowNode[], body: TableRowNode[], ctx: Ctx): string {
   if (!header.length && !body.length) return '';
-  const first = header[0] ?? body[0];
-  const align = first.cells
-    .map((c) => (c.align === 'center' ? 'c' : c.align === 'right' ? 'r' : 'l'))
-    .join('|');
-  const row = (r: TableRowNode) => `  ${r.cells.map((c) => renderInline(c.children, ctx)).join(' & ')} \\\\`;
+  const all = [...header, ...body];
+  const grid = tableGrid(all);
+  const letter = (a?: string) => (a === 'center' ? 'c' : a === 'right' ? 'r' : 'l');
+  const colAlign = Array.from({ length: grid.cols }, (_, c) => letter(grid.slots[0][c]?.cell.align));
+  const align = colAlign.join('|');
+  // merged cells (M2): \multicolumn across columns, \multirow down rows (an empty cell below)
+  const row = (r: number) => {
+    const parts: string[] = [];
+    for (let c = 0; c < grid.cols; c++) {
+      const slot = grid.slots[r][c];
+      if (!slot) {
+        parts.push('');
+        continue;
+      }
+      if (slot.col !== c) continue; // covered by a cell to the side
+      const cs = colspanOf(slot.cell);
+      let content = slot.origin ? renderInline(slot.cell.children, ctx) : '';
+      if (slot.origin && rowspanOf(slot.cell) > 1) content = `\\multirow{${rowspanOf(slot.cell)}}{*}{${content}}`;
+      parts.push(cs > 1 ? `\\multicolumn{${cs}}{|${letter(slot.cell.align)}|}{${content}}` : content);
+    }
+    return `  ${parts.join(' & ')} \\\\`;
+  };
   let out = `  \\begin{tabular}{|${align}|}\n  \\hline\n`;
-  if (header.length) out += `${row(header[0])} \\hline\n`;
-  for (const r of body) out += `${row(r)}\n`;
+  if (header.length) out += `${row(0)} \\hline\n`;
+  for (let r = header.length; r < all.length; r++) out += `${row(r)}\n`;
   out += `  \\hline\n  \\end{tabular}`;
   return out;
 }
@@ -513,7 +534,9 @@ export class LatexExporter implements Exporter {
       author: model.meta.author,
       date: model.meta.date,
       // relsize for direct font sizes ([text]{style="font-size: 1.2em"})
-      packages: [...symbols.packages, ...styleSetup.packages, ...(JSON.stringify(model.blocks).includes('font-size') ? ['relsize'] : [])],
+      packages: [...symbols.packages, ...styleSetup.packages, ...(JSON.stringify(model.blocks).includes('font-size') ? ['relsize'] : []),
+        // merged table cells down rows (M2)
+        ...(JSON.stringify(model.blocks).includes('"rowspan"') ? ['multirow'] : [])],
       definitions: symbols.definitions,
       page,
       styleDefinitions: styleSetup.definitions,

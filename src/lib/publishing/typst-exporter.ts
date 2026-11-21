@@ -11,6 +11,8 @@
  *  - $$[rtl]$$ equations are exported left-to-right (Typst math is LTR);
  *  - mirrored operators (\rsum …) are exported unmirrored.
  */
+import { tableGrid, colspanOf, rowspanOf } from './table-grid';
+import type { TableCellNode } from './ast';
 import type { Exporter, ExportResult } from './exporter';
 import type { BlockNode, DocumentModel, InlineNode, MathBlockNode, TableRowNode } from './ast';
 import { formatBibliographyEntry, formatInText, type BibEntry } from '../bibliography';
@@ -178,6 +180,9 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
       case 'thematicBreak':
         out += `#line(length: 100%)\n\n`;
         break;
+      case 'pageBreak':
+        out += `#pagebreak()\n\n`;
+        break;
       case 'codeBlock':
         out += `#raw(${str(block.value)}, block: true${block.language ? `, lang: ${str(block.language)}` : ''})\n\n`;
         break;
@@ -241,9 +246,17 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
 function renderTable(header: TableRowNode[], body: TableRowNode[], caption: string | undefined, ctx: Ctx): string {
   const first = header[0] ?? body[0];
   if (!first) return '';
-  const cols = first.cells.length;
-  const align = first.cells.map((c) => (c.align === 'center' ? 'center' : c.align === 'right' ? 'right' : 'start'));
-  const cell = (c: { children: InlineNode[] }) => `[${renderInline(c.children, ctx)}]`;
+  // merged cells (M2): Typst places spanning cells itself
+  const grid = tableGrid([...header, ...body]);
+  const cols = grid.cols;
+  const align = Array.from({ length: cols }, (_, c) => {
+    const a = grid.slots[0][c]?.cell.align;
+    return a === 'center' ? 'center' : a === 'right' ? 'right' : 'start';
+  });
+  const cell = (c: TableCellNode) => {
+    const spans = [colspanOf(c) > 1 ? `colspan: ${colspanOf(c)}` : '', rowspanOf(c) > 1 ? `rowspan: ${rowspanOf(c)}` : ''].filter(Boolean);
+    return spans.length ? `table.cell(${spans.join(', ')})[${renderInline(c.children, ctx)}]` : `[${renderInline(c.children, ctx)}]`;
+  };
   let t = `table(\n    columns: ${cols},\n    align: (${align.join(', ')},),\n`;
   if (header[0]) t += `    table.header(${header[0].cells.map(cell).join(', ')}),\n`;
   for (const r of body) t += `    ${r.cells.map(cell).join(', ')},\n`;

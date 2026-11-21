@@ -13,12 +13,12 @@
  */
 import type { Node as PMNode, Mark } from 'prosemirror-model';
 import type Token from 'markdown-it/lib/token.mjs';
-import { parseForEditing } from '$lib/md/parser';
+import { parseForEditing, parsePoem } from '$lib/md/parser';
 import { topLevelGroups, renderDocument } from '$lib/markdown';
 import { formatAttributeBlock } from '$lib/md/styles';
 import type { BibEntry } from '$lib/bibliography';
 import type { RenderEnv } from '$lib/md/env';
-import { wpSchema as S } from './schema';
+import { wpSchema as S, UNDERLINE_CLASS, HADITH_OPENING } from './schema';
 
 export interface WpDocument {
   doc: PMNode;
@@ -105,13 +105,21 @@ function inlines(children: Token[], ctx: InlineCtx): PMNode[] {
         pop('link');
         break;
       case 'span_open': {
-        const name = t.meta?.styleClasses?.[0];
-        if (!name) throw new Unsupported('span without a style');
-        push(S.marks.char_style.create({ name, extra: extraAttrs(t) }));
+        const classes: string[] = t.meta?.styleClasses ?? [];
+        if (!classes.length) throw new Unsupported('span without a style');
+        // underline is a mark of its own (M2); the other classes stay character styles
+        const style: string | undefined = t.meta?.inlineStyle;
+        const others = classes.filter((c) => c !== UNDERLINE_CLASS);
+        if (others.length < classes.length && (others.length || !style)) {
+          push(S.marks.underline.create());
+          if (others.length)
+            push(S.marks.char_style.create({ name: others[0], extra: others.length > 1 || style ? { classes: others.slice(1), ...(style ? { style } : {}) } : null }));
+        } else push(S.marks.char_style.create({ name: classes[0], extra: extraAttrs(t) }));
         break;
       }
       case 'span_close':
         pop('char_style');
+        pop('underline');
         break;
       case 'critic_ins_open':
         push(S.marks.ins.create());
@@ -216,11 +224,36 @@ function container(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number]
   }
   if (!tokens[j]) throw new Unsupported('unclosed container');
   if (!children.length) children.push(S.node('paragraph'));
-  const a = t.meta?.academic as { labelText?: string; number?: number; numbered?: boolean; title?: string } | undefined;
-  const label = a
-    ? [a.labelText, a.numbered ? a.number : '', a.title].filter((x) => x !== undefined && x !== '').join(' ')
-    : (t.info.trim().split(/\s+/)[0] ?? kind);
-  return [S.node('container', { open, kind, label }, children), j + 1];
+  const a = t.meta?.academic as
+    | { type?: string; labelText?: string; number?: number; numbered?: boolean; title?: string; dir?: string }
+    | undefined;
+  // the classes the preview renders it with (blocks.ts, markdown-classical.ts): same look in every view
+  const words = t.info.trim().split(/\s+/);
+  const classical: Record<string, string> = { matn: 'matn', sharh: 'sharh', hashiyah: 'hashiyah', page: 'classical-page' };
+  const extra = words.slice(1).map((w) => w.replace(/^\./, '')).filter((w) => /^[A-Za-z][\w-]*$/.test(w));
+  const cls = a?.type ? `academic-block ${a.type}` : classical[kind] ? [classical[kind], ...extra].join(' ') : '';
+  const label = a ? [a.labelText, a.numbered ? a.number : ''].filter((x) => x !== undefined && x !== '').join(' ') : (words[0] ?? kind);
+  return [S.node('container', { open, kind, label, cls, dir: a?.dir ?? null, title: a?.title ?? '' }, children), j + 1];
+}
+
+const QURAN_ONE = /^> ﴿([^﴾\n]*)﴾ \[([^:\]\n]+): (\d+)\]$/;
+const QURAN_RANGE = /^> ﴿([^﴾\n]*)﴾\n> \[([^:\]\n]+): (\d+-\d+)\]$/;
+const HADITH = new RegExp(`^> ${HADITH_OPENING}«([^»\\n]*)» \\[([^:\\]\\n]+): ([^\\]\\n]+)\\]$`);
+
+/** A blockquote that is one Quran or hadith quotation, from its exact source. */
+function sacredQuote(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] | null {
+  if (ctx.text === undefined || !ctx.starts) return null;
+  const end = groupEnd(tokens, i);
+  const range = groupRange(tokens.slice(i, end), ctx.starts, ctx.text);
+  if (!range) return null;
+  const src = ctx.text.slice(range[0], range[1]).replace(/\r\n/g, '\n');
+  let m = QURAN_ONE.exec(src);
+  if (m) return [S.node('quran', { text: m[1], sname: m[2], ayah: m[3], layout: 'one' }), end];
+  m = QURAN_RANGE.exec(src);
+  if (m) return [S.node('quran', { text: m[1], sname: m[2], ayah: m[3], layout: 'range' }), end];
+  m = HADITH.exec(src);
+  if (m) return [S.node('hadith', { text: m[1], book: m[2], number: m[3] }), end];
+  return null;
 }
 
 /** Fences the app renders as something other than code (md/parser.ts highlight). */
@@ -264,10 +297,20 @@ function block(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
     case 'fence': {
       // program code; special fences (poetry …) render as something else and stay protected
       const lang = t.info.trim();
+      // a poem (M2): verses of one or two hemistichs
+      if (lang.toLowerCase() === 'poetry') {
+        const verses = parsePoem(t.content).map((v) =>
+          S.node('verse', null, [v.sadr, ...(v.ajuz !== undefined ? [v.ajuz] : [])].map((h) => S.node('hemistich', null, h ? [S.text(h)] : []))),
+        );
+        if (!verses.length) throw new Unsupported('empty poem');
+        return [S.node('poem', { fence: t.markup }, verses), i + 1];
+      }
       if (!/^[A-Za-z0-9_+#.-]*$/.test(lang) || SPECIAL_FENCES.has(lang.toLowerCase())) throw new Unsupported('special fence');
       const text = t.content.replace(/\n$/, '');
       return [S.node('code_block', { lang, fence: t.markup }, text ? [S.text(text)] : []), i + 1];
     }
+    case 'page_break':
+      return [S.node('page_break', {}), i + 1];
     case 'hr':
       return [S.node('horizontal_rule', { markup: t.markup }), i + 1];
     case 'table_open': {
@@ -283,8 +326,10 @@ function block(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
           const inline = tokens[j + 1];
           if (inline?.type !== 'inline') throw new Unsupported('table cell');
           const align = /text-align:\s*(left|center|right)/.exec(k.attrGet('style') ?? '')?.[1] ?? null;
-          if (k.attrGet('colspan') || k.attrGet('rowspan')) throw new Unsupported('merged cells');
-          cells.push(S.node(k.type === 'th_open' ? 'table_header' : 'table_cell', { align }, inlines(inline.children ?? [], ctx)));
+          // merged cells (M2): `<` / `^` cells, already folded into colspan / rowspan
+          const colspan = Number(k.attrGet('colspan') ?? 1);
+          const rowspan = Number(k.attrGet('rowspan') ?? 1);
+          cells.push(S.node(k.type === 'th_open' ? 'table_header' : 'table_cell', { align, colspan, rowspan }, inlines(inline.children ?? [], ctx)));
           j += 2; // inline, close
         } else if (!/^(thead|tbody)_(open|close)$/.test(k.type)) throw new Unsupported(k.type);
       }
@@ -295,6 +340,9 @@ function block(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
       if (/^container_.+_open$/.test(t.type)) return container(tokens, i, ctx);
       throw new Unsupported(t.type);
     case 'blockquote_open': {
+      // a Quran or hadith quotation exactly as their dialogs write it (M2)
+      const quoted = sacredQuote(tokens, i, ctx);
+      if (quoted) return quoted;
       const children: PMNode[] = [];
       let j = i + 1;
       while (tokens[j] && tokens[j].type !== 'blockquote_close') {

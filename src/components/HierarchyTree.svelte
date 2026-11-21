@@ -9,11 +9,56 @@
   import { noteSaver } from '$lib/note-saver';
   import { pushHierarchySnapshot, recentWorkspaces, addRecentWorkspace, undoHierarchy, loadRecentWorkspaces, exportStatus } from '$lib/stores';
   import TreeItem from './TreeItem.svelte';
-  import NewProjectDialog from './NewProjectDialog.svelte';
-  import SearchDialog from './SearchDialog.svelte';
   import { noteContent, bibEntries, digitStyle, fontSettings, ligatureSettings } from '$lib/stores';
   import { renderDocument } from '$lib/markdown';
-  import { wikiLinkResolver } from '$lib/backlinks';
+  import { wikiLinkResolver, renameWikiLinks } from '$lib/backlinks';
+  import { backlinksIndex, openTabs, editorApi, updateTabContent } from '$lib/stores';
+  import { readNote, writeNote } from '$lib/fs';
+  import { t } from '$lib/i18n';
+  import { workspaceFormat } from '$lib/fs';
+
+  /* ── A Markdown workspace is offered the conversion to documents (M7) ── */
+  let noteFormat: 'native' | 'markdown' | null = null;
+  const checkFormat = () => void workspaceFormat().then((f) => (noteFormat = f)).catch(() => (noteFormat = null));
+  /* ── the title bar and the File menu ask through window events (U1, U4) ── */
+  function findById(nodes: TreeNode[], id: string): TreeNode | null {
+    for (const n of nodes) {
+      if (n.id === id) return n;
+      const f = n.children ? findById(n.children, id) : null;
+      if (f) return f;
+    }
+    return null;
+  }
+  const onRename = (e: Event) => {
+    const { id, name } = (e as CustomEvent<{ id: string; name: string }>).detail;
+    const node = findById($hierarchy, id);
+    if (node) applyRename(node, name);
+  };
+  const onExport = (e: Event) => {
+    const format = (e as CustomEvent<string>).detail;
+    if (format === 'pdf') void exportPdf();
+    else void exportAs(format);
+  };
+  const onImport = () => importInput?.click();
+  const onOpenWorkspace = () => void openWorkspace();
+  const onSwitch = (e: Event) => void switchWorkspace((e as CustomEvent<string>).detail);
+  onMount(() => {
+    checkFormat();
+    const events: [string, (e: Event) => void][] = [
+      ['reinit-workspace', checkFormat],
+      ['sw-rename', onRename],
+      ['sw-export', onExport],
+      ['sw-import', onImport],
+      ['sw-open-workspace', onOpenWorkspace],
+      ['sw-switch-workspace', onSwitch],
+    ];
+    for (const [n, f] of events) window.addEventListener(n, f);
+    return () => {
+      for (const [n, f] of events) window.removeEventListener(n, f);
+    };
+  });
+  // the dialogs live in App.svelte (one host for all), so a hidden panel never hides them
+  const openMigration = () => window.dispatchEvent(new CustomEvent('open-migration'));
   import { sanitizeHtml } from '$lib/sanitize';
 
   const dispatch = createEventDispatcher<{ about: void; undo: void }>();
@@ -26,8 +71,6 @@
     window.addEventListener('add-note', handler);
     return () => window.removeEventListener('add-note', handler);
   });
-  let showNewProject = false;
-  let showSearch = false;
 
   function save() {
     saveHierarchy([...$hierarchy]);
@@ -40,10 +83,39 @@
 
   function renameNode(node: TreeNode) {
     const newName = prompt('إعادة تسمية:', node.name);
-    if (newName && newName.trim()) {
-      node.name = newName.trim();
+    if (newName) applyRename(node, newName);
+  }
+
+  function applyRename(node: TreeNode, newName: string) {
+    if (newName.trim()) {
+      const before = node.name;
+      // a page keeps its ".md" name in the tree (the title bar renames without it)
+      node.name = node.type === 'note' && /\.md$/i.test(before) && !/\.md$/i.test(newName.trim()) ? `${newName.trim()}.md` : newName.trim();
       $hierarchy = [...$hierarchy];
       save();
+      if (node.type === 'note') void relink(node.id, before.replace(/\.md$/i, ''), node.name.replace(/\.md$/i, ''));
+    }
+  }
+
+  /** Links to a renamed page follow it (M5): every page linking here is updated. */
+  async function relink(targetId: string, oldName: string, newName: string) {
+    if (oldName === newName) return;
+    await noteSaver.flush();
+    for (const id of $backlinksIndex.get(targetId) ?? []) {
+      try {
+        const tab = $openTabs.get(id);
+        const text = id === $activeNoteId ? $noteContent : tab ? tab.content : await readNote(id);
+        const next = renameWikiLinks(text, oldName, newName);
+        if (next === text) continue;
+        if (id === $activeNoteId && $editorApi) {
+          $editorApi.replaceRange(0, text.length, next);
+        } else {
+          if (tab) updateTabContent(id, next);
+          await writeNote(id, next);
+        }
+      } catch (e) {
+        console.warn('[rename] links in', id, 'not updated:', e);
+      }
     }
   }
 
@@ -64,6 +136,31 @@
     dropSaves(node);
     if ($activeNoteId === node.id) $activeNoteId = null;
     save();
+  }
+
+  /* ── Import a Markdown file as a new page (M6) ── */
+  let importInput: HTMLInputElement;
+  async function importFiles(e: Event) {
+    const files = [...((e.currentTarget as HTMLInputElement).files ?? [])];
+    (e.currentTarget as HTMLInputElement).value = '';
+    let last: string | null = null;
+    const added: TreeNode[] = [];
+    for (const f of files) {
+      try {
+        const text = (await f.text()).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+        const id = createId();
+        await writeNote(id, text);
+        added.push({ id, name: f.name.replace(/\.(md|markdown|txt)$/i, '') + '.md', type: 'note' });
+        last = id;
+      } catch (err) {
+        exportStatus.set({ exporting: false, label: '', error: t('document.importFailed', { name: f.name, error: String(err) }) });
+        setTimeout(() => exportStatus.set({ exporting: false, label: '' }), 8000);
+      }
+    }
+    if (!added.length) return;
+    $hierarchy = [...$hierarchy, ...added];
+    save();
+    if (last) $activeNoteId = last;
   }
 
   function addNote(parentId?: string) {
@@ -97,11 +194,11 @@
   }
 
   function openNewProject() {
-    showNewProject = true;
+    window.dispatchEvent(new CustomEvent('sw-new-project'));
   }
 
   function openSearch() {
-    showSearch = true;
+    window.dispatchEvent(new CustomEvent('sw-search'));
   }
 
   async function openWorkspace() {
@@ -288,6 +385,8 @@
 <head>
 <meta charset="utf-8">
 <style>
+  .migrate-banner { display: flex; flex-direction: column; gap: 4px; margin: 6px; padding: 6px 8px; border: 1px solid #3a3a3a; border-radius: 6px; background: #1d2530; font-size: 0.76rem; color: #c8c8c8; }
+  .migrate-banner button { align-self: flex-start; background: #2f6fb3; color: #fff; border: none; border-radius: 4px; padding: 3px 8px; cursor: pointer; font-size: 0.76rem; }
 ${css}
 .preview code { background: #f0f0f0 !important; }
 .preview pre { background: #f5f5f5 !important; }
@@ -347,6 +446,12 @@ html, body { overflow: visible !important; height: auto !important; background: 
 </script>
 
 <div class="tree-container tree-scroll">
+  {#if noteFormat === 'markdown' && $hierarchy.length > 0}
+    <div class="migrate-banner" dir="rtl">
+      <span>{t('migration.banner')}</span>
+      <button on:click={openMigration}>{t('migration.open')}</button>
+    </div>
+  {/if}
   <div class="tree-actions">
     <button class="tree-action-btn" title="ملاحظة جديدة" on:click={() => addNote()}>
       <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="18" x2="12" y2="12" /><line x1="9" y1="15" x2="15" y2="15" /></svg>
@@ -360,6 +465,10 @@ html, body { overflow: visible !important; height: auto !important; background: 
     <button class="tree-action-btn project-btn" title="فتح مساحة عمل" on:click={openWorkspace}>
       <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z" /></svg>
     </button>
+    <button class="tree-action-btn" title={t('document.importMarkdown')} on:click={() => importInput.click()}>
+      <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+    </button>
+    <input bind:this={importInput} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden on:change={importFiles} />
     <button class="tree-action-btn" title="مشروع جديد" on:click={openNewProject}>
       <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" /><polyline points="20 12 20 22 4 22 4 12" /><polyline points="12 2 12 8 20 8 12 2" /><line x1="8" y1="16" x2="16" y2="16" /></svg>
     </button>
@@ -405,8 +514,7 @@ html, body { overflow: visible !important; height: auto !important; background: 
   {/each}
 </div>
 
-<NewProjectDialog bind:show={showNewProject} />
-<SearchDialog bind:show={showSearch} />
+
 
 <style>
   .tree-container { display: flex; flex-direction: column; gap: 2px; }

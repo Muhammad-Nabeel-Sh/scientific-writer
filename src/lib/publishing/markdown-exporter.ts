@@ -1,4 +1,5 @@
 import type { Exporter, ExportResult } from './exporter';
+import { tableGrid } from './table-grid';
 import type { DocumentModel, BlockNode, InlineNode, TableRowNode } from './ast';
 
 function renderInline(nodes: InlineNode[]): string {
@@ -49,6 +50,9 @@ function renderBlocks(blocks: BlockNode[], indent = ''): string {
         break;
       case 'thematicBreak':
         out += `---\n\n`;
+        break;
+      case 'pageBreak':
+        out += `\\pagebreak\n\n`;
         break;
       case 'codeBlock':
         out += '```' + (block.language || '') + '\n' + block.value + '\n```\n\n';
@@ -105,10 +109,18 @@ function renderBlocks(blocks: BlockNode[], indent = ''): string {
 
 function renderTable(header: TableRowNode[], body: TableRowNode[]): string {
   if (!header.length && !body.length) return '';
-  const cols = header.length ? header[0].cells.length : body[0].cells.length;
-  const hdr = header.length ? '| ' + header[0].cells.map(c => renderInline(c.children)).join(' | ') + ' |' : '';
+  // merged cells (M2): `<` / `^` in the positions a cell also covers
+  const grid = tableGrid([...header, ...body]);
+  const cols = grid.cols;
+  const line = (r: number) =>
+    '| ' +
+    grid.slots[r]
+      .map((s) => (!s ? '' : s.origin ? renderInline(s.cell.children) : s.row === r ? '<' : '^'))
+      .join(' | ') +
+    ' |';
+  const hdr = header.length ? line(0) : '';
   const sep = '| ' + Array(cols).fill('---').join(' | ') + ' |';
-  const rows = body.map(r => '| ' + r.cells.map(c => renderInline(c.children)).join(' | ') + ' |').join('\n');
+  const rows = body.map((_r, k) => line(header.length + k)).join('\n');
   return `${hdr}\n${sep}\n${rows}\n`;
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   /** Every keyboard shortcut on one sheet (VW5): Ctrl+/ opens and closes it. */
   import { t, type MessageKey } from "$lib/i18n";
   import { dialogA11y } from "$lib/dialog-a11y";
@@ -50,6 +51,13 @@
       ],
     ],
   ];
+
+  // the View tab and the command palette open it (U2, U6)
+  onMount(() => {
+    const show = () => (open = true);
+    window.addEventListener("sw-shortcuts", show);
+    return () => window.removeEventListener("sw-shortcuts", show);
+  });
 
   function onKey(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "/" || e.code === "Slash")) {
