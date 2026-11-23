@@ -1,3 +1,5 @@
+import { stretchFor } from '$lib/calligraphy/fonts';
+
 const TATWEEL = '\u0640';
 
 // Letters that permit kashida insertion after them (at their connecting point)
@@ -64,10 +66,19 @@ function kashidaJustifyBlock(block: HTMLElement, targetFill: number): void {
       const gap = blockWidth - line.width;
       const kashidasToAdd = Math.max(1, Math.round(gap / 8));
       if (countStretchablePositions(line.text) === 0) continue;
+      // Nastaliq and Kufi fonts are never stretched with tatweel (CL2): it breaks their letterforms.
+      if (!canStretch(line.node)) continue;
 
       line.node.textContent = insertTatweel(line.text, kashidasToAdd);
     }
   }
+}
+
+/** May tatweel go into this text, given the font it is set in? */
+export function canStretch(node: Text): boolean {
+  const el = node.parentElement;
+  if (!el || typeof getComputedStyle !== 'function') return true;
+  return stretchFor(getComputedStyle(el).fontFamily) !== 'none';
 }
 
 interface VisualLine {

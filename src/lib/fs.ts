@@ -416,6 +416,35 @@ export async function writeMathSymbolsFile(content: string): Promise<void> {
   await invoke('write_text_file', { path: `${dir}/${MATH_SYMBOLS_FILE}`, content });
 }
 
+/* ── Calligraphy fonts ({workspace}/calligraphy.json + fonts/, CL1) ── */
+
+const CALLIGRAPHY_FILE = 'calligraphy.json';
+
+/** Contents of the workspace's calligraphy.json, or null if it has none. */
+export async function readCalligraphyFile(): Promise<string | null> {
+  const dir = await getWorkspaceDir();
+  const path = `${dir}/${CALLIGRAPHY_FILE}`;
+  if (!(await invoke<boolean>('file_exists', { path }))) return null;
+  return invoke<string>('read_text_file', { path });
+}
+
+export async function writeCalligraphyFile(content: string): Promise<void> {
+  const dir = await getWorkspaceDir();
+  await invoke('write_text_file', { path: `${dir}/${CALLIGRAPHY_FILE}`, content });
+}
+
+/** Copy a TTF/OTF into `{workspace}/fonts/` (checked in Rust). Returns `fonts/<name>`. */
+export async function importFontFile(fileName: string, data: Uint8Array): Promise<string> {
+  const workspace = await getWorkspaceDir();
+  return invoke<string>('import_workspace_font', { workspace, fileName, data: Array.from(data) });
+}
+
+/** The bytes of `{workspace}/fonts/<fileName>`. */
+export async function readFontFile(fileName: string): Promise<Uint8Array> {
+  const workspace = await getWorkspaceDir();
+  return new Uint8Array(await invoke<number[]>('read_workspace_font', { workspace, fileName }));
+}
+
 /** `{workspace}/{note}.review.json`: comments on a note (Phase 8.2, ED4). */
 export async function readReviewFile(noteId: string): Promise<string | null> {
   if ((await workspaceFormat()) === 'native' && (await readDocumentFile(noteId)) !== null) {

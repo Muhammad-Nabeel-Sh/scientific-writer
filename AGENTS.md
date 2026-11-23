@@ -164,6 +164,21 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 - **`$$[rtl] … $$` is experimental RTL math** (MathML + the bundled Katib Math
   font). See `docs/rtl-math-spike.md`; `$$ … $$` remains LTR.
 
+## Calligraphy (CL0–CL8, docs/cl0-calligraphy-spike.md)
+- **Fonts go through the registry** (`src/lib/calligraphy/fonts.ts`, import from
+  `$lib/calligraphy`): `CalligraphyFont` + `validateFont()`. Built-ins are OFL
+  TTFs in `static/fonts/calligraphy/<font>/` with their `OFL.txt` and an
+  `@font-face` in `app.css`; the `family` must equal the name inside the file
+  (Typst/fontspec find fonts by it; a test checks this).
+- **Workspace fonts** live in `{workspace}/fonts/`, listed in
+  `{workspace}/calligraphy.json` (`calligraphy-workspace.ts`). They are copied
+  and read only through `import_workspace_font` / `read_workspace_font`
+  (basename, `.ttf`/`.otf`, signature, 32 MB cap) and registered with
+  `new FontFace(family, bytes)`, so `font-src` stays `'self' data:`.
+- Named styles take `fontFeatures` (allow-listed tags; display only). Each
+  font's `stretch` decides kashida: `none` (Nastaliq, Kufi) is never stretched.
+- No Thuluth/Diwani font is bundled (no usable OFL one): users add their own.
+
 ## Security conventions
 - **All file access is workspace-scoped.** Webview-supplied paths go through
   `WorkspaceRegistry::resolve()` (`src-tauri/src/workspace.rs`), which rejects
@@ -217,7 +232,7 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 ## Tauri details
 - `tauri.conf.json` configures the window (1400×900), a strict CSP, and an
   asset-protocol scope widened at runtime to trusted workspaces
-- Rust backend has 23 commands: workspace (3), file I/O (9), assets (2), hadith (4), dictionary (2), spellcheck (1), pandoc export (1), Typst PDF (1, `export_typst_pdf`)
+- Rust backend has 25 commands: workspace (3), file I/O (9), assets (2), workspace fonts (2), hadith (4), dictionary (2), spellcheck (1), pandoc export (1), Typst PDF (1, `export_typst_pdf`)
 - `src-tauri/db/dicts.sqlite` bundled with 10 Arabic dictionaries (Lisan al-Arab, Al-Waseet, etc.)
 - Run `python scripts/build-dict-fts.py --bench` once to build the normalized
   FTS5 dictionary index (the app falls back to `LIKE` without it).

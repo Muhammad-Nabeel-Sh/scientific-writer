@@ -22,6 +22,12 @@ export interface TextStyle {
   kind: StyleKind;
   labelAr?: string;
   font?: string;
+  /**
+   * OpenType features switched on (calligraphy fonts' stylistic sets,
+   * `jalt`, `swsh` …), allow-listed by STYLE_FEATURE_RE. Display only: the
+   * text is never changed.
+   */
+  fontFeatures?: string[];
   /** Relative size (1 = body text). */
   size?: number;
   bold?: boolean;
@@ -60,6 +66,8 @@ export const ALIGNMENT_STYLES: Record<TextAlign, string> = {
 const NAME_RE = /^[\p{L}\p{N}_-]+$/u;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const FONT_RE = /^[\p{L}\p{N} _-]{1,64}$/u;
+/** Feature tags a style may switch on (the same list as $lib/calligraphy FEATURE_RE). */
+export const STYLE_FEATURE_RE = /^(ss(0[1-9]|1[0-9]|20)|cv(0[1-9]|[1-9][0-9])|salt|swsh|calt|jalt|dlig|liga)$/;
 const ALIGNS: readonly TextAlign[] = ['start', 'end', 'center', 'justify'];
 
 const inRange = (v: unknown, min: number, max: number) => v === undefined || (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max);
@@ -72,6 +80,12 @@ export function validateStyle(s: unknown): string[] {
   if (typeof st.name !== 'string' || !NAME_RE.test(st.name)) e.push('اسم النمط: حروف وأرقام و - و _ فقط');
   if (st.kind !== 'paragraph' && st.kind !== 'character') e.push('نوع النمط: فقرة أو حرف');
   if (st.font !== undefined && (typeof st.font !== 'string' || !FONT_RE.test(st.font))) e.push('اسم الخط غير صالح');
+  if (
+    st.fontFeatures !== undefined &&
+    (!Array.isArray(st.fontFeatures) || st.fontFeatures.length > 24 || st.fontFeatures.some((f) => typeof f !== 'string' || !STYLE_FEATURE_RE.test(f)))
+  ) {
+    e.push('خصائص الخط: ss01–ss20 وcv01–cv99 وsalt وswsh وcalt وjalt وdlig وliga فقط');
+  }
   if (!inRange(st.size, 0.4, 4)) e.push('الحجم النسبي بين ٠٫٤ و٤');
   if (st.color !== undefined && !COLOR_RE.test(String(st.color))) e.push('اللون بصيغة #rrggbb');
   if (st.align !== undefined && !ALIGNS.includes(st.align)) e.push('المحاذاة غير معروفة');
@@ -104,6 +118,14 @@ export const DEFAULT_STYLES: TextStyle[] = [
   { name: 'توسيط', kind: 'paragraph', labelAr: 'توسيط', align: 'center' },
   { name: 'محاذاة-يسار', kind: 'paragraph', labelAr: 'محاذاة لليسار', align: 'end' },
   { name: 'ضبط', kind: 'paragraph', labelAr: 'ضبط', align: 'justify' },
+  // Calligraphic headings and spans (CL2); fonts from $lib/calligraphy (static/fonts/calligraphy/).
+  { name: 'عنوان-رقعة', kind: 'paragraph', labelAr: 'عنوان بخط الرقعة', font: 'Aref Ruqaa', size: 1.8, bold: true, align: 'center', spaceBefore: 1.5, spaceAfter: 1, keepWithNext: true },
+  { name: 'عنوان-كوفي', kind: 'paragraph', labelAr: 'عنوان بالخط الكوفي', font: 'Reem Kufi', size: 1.8, bold: true, align: 'center', spaceBefore: 1.5, spaceAfter: 1, keepWithNext: true },
+  { name: 'عنوان-نستعليق', kind: 'paragraph', labelAr: 'عنوان بخط النستعليق', font: 'Noto Nastaliq Urdu', size: 1.6, align: 'center', lineHeight: 2.6, spaceBefore: 1.5, spaceAfter: 1, keepWithNext: true },
+  { name: 'عنوان-زخرفي', kind: 'paragraph', labelAr: 'عنوان زخرفي', font: 'Rakkas', size: 2, align: 'center', spaceBefore: 1.5, spaceAfter: 1, keepWithNext: true },
+  { name: 'رقعة', kind: 'character', labelAr: 'خط الرقعة', font: 'Aref Ruqaa' },
+  { name: 'كوفي', kind: 'character', labelAr: 'الخط الكوفي', font: 'Reem Kufi' },
+  { name: 'نستعليق', kind: 'character', labelAr: 'خط النستعليق', font: 'Noto Nastaliq Urdu' },
   { name: 'مصطلح', kind: 'character', labelAr: 'مصطلح', bold: true, color: '#0d47a1' },
   { name: 'علم', kind: 'character', labelAr: 'علم (اسم)', bold: true },
   { name: 'تشديد', kind: 'character', labelAr: 'تشديد', italic: true },
@@ -128,6 +150,7 @@ export function styleClass(name: string): string {
 export function styleToCssDeclarations(s: TextStyle): string {
   const d: string[] = [];
   if (s.font) d.push(`font-family: '${s.font}', var(--font-serif, serif)`);
+  if (s.fontFeatures?.length) d.push(`font-feature-settings: ${s.fontFeatures.map((f) => `"${f}" 1`).join(', ')}`);
   if (s.size !== undefined) d.push(`font-size: ${s.size}em`);
   if (s.bold !== undefined) d.push(`font-weight: ${s.bold ? 700 : 400}`);
   if (s.italic !== undefined) d.push(`font-style: ${s.italic ? 'italic' : 'normal'}`);
@@ -176,6 +199,7 @@ const TYPST_ALIGN: Record<TextAlign, string> = { start: 'start', end: 'end', cen
 export function styleToTypst(s: TextStyle): string {
   const text: string[] = [];
   if (s.font) text.push(`font: "${s.font}"`);
+  if (s.fontFeatures?.length) text.push(`features: (${s.fontFeatures.map((f) => `"${f}"`).join(', ')},)`);
   if (s.size !== undefined) text.push(`size: ${s.size}em`);
   if (s.bold !== undefined) text.push(`weight: ${s.bold ? '"bold"' : '"regular"'}`);
   if (s.italic !== undefined) text.push(`style: ${s.italic ? '"italic"' : '"normal"'}`);
@@ -222,7 +246,10 @@ function latexFont(s: TextStyle): string {
   if (s.bold) f.push('\\bfseries');
   if (s.italic) f.push('\\itshape');
   if (s.color) f.push(`\\color[HTML]{${s.color.slice(1).toUpperCase()}}`);
-  if (s.font) f.push(`\\fontspec{${s.font}}`);
+  // RawFeature keys accumulate, one per feature; without a font, add them to the current one.
+  const raw = (s.fontFeatures ?? []).map((t) => `RawFeature=+${t}`).join(',');
+  if (s.font) f.push(raw ? `\\fontspec[${raw}]{${s.font}}` : `\\fontspec{${s.font}}`);
+  else if (raw) f.push(`\\addfontfeatures{${raw}}`);
   return f.join('');
 }
 

@@ -167,6 +167,57 @@ fn copy_file_to_assets(ws: Ws, workspace: String, file_name: String, data: Vec<u
     Ok(format!("assets/{}", file_name))
 }
 
+// ── Workspace fonts ({workspace}/fonts/, CL1) ─────────────────────────
+
+/// Largest font file accepted (Nastaliq and CJK-heavy fonts run to ~20 MB).
+const MAX_FONT_BYTES: usize = 32 * 1024 * 1024;
+
+/// A font file must be a plain `.ttf`/`.otf` basename whose bytes start with
+/// a TrueType (`00 01 00 00`, `true`) or CFF (`OTTO`) signature.
+fn validate_font_file(file_name: &str, data: &[u8]) -> Result<String, String> {
+    let name = validate_file_name(file_name)?;
+    let lower = name.to_ascii_lowercase();
+    if !(lower.ends_with(".ttf") || lower.ends_with(".otf")) {
+        return Err("الخط يجب أن يكون ملف TTF أو OTF".to_string());
+    }
+    if data.len() > MAX_FONT_BYTES {
+        return Err("ملف الخط أكبر من ٣٢ ميغابايت".to_string());
+    }
+    let sig = data.get(..4).unwrap_or(&[]);
+    if !(sig == [0x00, 0x01, 0x00, 0x00] || sig == b"OTTO" || sig == b"true") {
+        return Err("الملف ليس خطًا صالحًا (TTF/OTF)".to_string());
+    }
+    Ok(name)
+}
+
+/// Copy a font into `{workspace}/fonts/`. Returns its workspace-relative path.
+#[tauri::command]
+fn import_workspace_font(ws: Ws, workspace: String, file_name: String, data: Vec<u8>) -> Result<String, String> {
+    let name = validate_font_file(&file_name, &data)?;
+    let fonts_dir = ws.resolve(&workspace)?.join("fonts");
+    fs::create_dir_all(&fonts_dir).map_err(|e| format!("mkdir fonts: {}", e))?;
+    let dest = ws.resolve(&fonts_dir.join(&name).to_string_lossy())?;
+    write_atomic(&dest, &data)?;
+    Ok(format!("fonts/{}", name))
+}
+
+/// The bytes of `{workspace}/fonts/{file_name}`, checked to be a font. The
+/// webview registers them with `new FontFace(…, bytes)`, so `font-src` in the
+/// CSP needs no asset-protocol entry.
+#[tauri::command]
+async fn read_workspace_font(app: tauri::AppHandle, workspace: String, file_name: String) -> Result<Vec<u8>, String> {
+    let name = validate_file_name(&file_name)?;
+    let registry = app.state::<WorkspaceRegistry>();
+    let path = registry.resolve(&registry.resolve(&workspace)?.join("fonts").join(&name).to_string_lossy())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let data = fs::read(&path).map_err(|e| format!("read font: {}", e))?;
+        validate_font_file(&name, &data)?;
+        Ok(data)
+    })
+    .await
+    .map_err(|e| format!("read font task: {}", e))?
+}
+
 fn list_files_in(dir: &Path) -> Result<Vec<String>, String> {
     if !dir.exists() {
         return Ok(vec![]);
@@ -1048,6 +1099,8 @@ pub fn run() {
             copy_file,
             copy_file_to_assets,
             list_assets,
+            import_workspace_font,
+            read_workspace_font,
             get_hadith_books,
             read_hadith_book,
             get_hadith_status,
@@ -1088,6 +1141,32 @@ mod tests {
         ] {
             assert!(validate_file_name(bad).is_err(), "accepted {bad:?}");
         }
+    }
+
+    #[test]
+    fn validates_font_files() {
+        let ttf = [0x00, 0x01, 0x00, 0x00, 0x00];
+        assert_eq!(validate_font_file("Thuluth.ttf", &ttf).unwrap(), "Thuluth.ttf");
+        assert_eq!(validate_font_file("ديواني.OTF", b"OTTO\0").unwrap(), "ديواني.OTF");
+        assert!(validate_font_file("mac.ttf", b"true").is_ok());
+
+        // not a font name, wrong extension, wrong signature, path tricks
+        for (name, data) in [
+            ("font.woff2", &ttf[..]),
+            ("font.exe", &ttf[..]),
+            ("font.ttf", &b"MZ\x90\0"[..]),
+            ("font.ttf", &b"<svg"[..]),
+            ("font.ttf", &b""[..]),
+            ("../font.ttf", &ttf[..]),
+            ("fonts/font.ttf", &ttf[..]),
+            ("C:font.ttf", &ttf[..]),
+            ("CON.ttf", &ttf[..]),
+        ] {
+            assert!(validate_font_file(name, data).is_err(), "accepted {name:?}");
+        }
+        let mut big = vec![0u8; MAX_FONT_BYTES + 1];
+        big[1] = 0x01; // a valid signature, so only the size can reject it
+        assert!(validate_font_file("big.ttf", &big).is_err());
     }
 
     #[test]

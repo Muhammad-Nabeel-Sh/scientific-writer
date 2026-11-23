@@ -114,6 +114,7 @@
   import AssetsPanel from "./components/AssetsPanel.svelte";
   import SymbolEditorDialog from "./components/SymbolEditorDialog.svelte";
   import { reloadWorkspaceSymbols } from "$lib/math-workspace";
+  import { reloadWorkspaceFonts } from "$lib/calligraphy-workspace";
   import { reloadProjectLayout } from "$lib/layout-workspace";
 
   let showSplash = true;
@@ -158,6 +159,12 @@
     if (symbolProblems.length > 0) {
       console.warn('[math] math-symbols.json:', symbolProblems);
       $exportStatus = { exporting: false, label: '', error: `مشكلات في الرموز المخصصة: ${symbolProblems[0]}` };
+      setTimeout(() => ($exportStatus = { exporting: false, label: '' }), 8000);
+    }
+    const fontProblems = await reloadWorkspaceFonts();
+    if (fontProblems.length > 0) {
+      console.warn('[calligraphy] calligraphy.json:', fontProblems);
+      $exportStatus = { exporting: false, label: '', error: t('calligraphy.problems', { first: fontProblems[0] }) };
       setTimeout(() => ($exportStatus = { exporting: false, label: '' }), 8000);
     }
     const layoutProblems = await reloadProjectLayout();

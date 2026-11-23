@@ -7,6 +7,7 @@
   import { createEventDispatcher } from "svelte";
   import { t } from "$lib/i18n";
   import { validateStyle, styleToCssDeclarations, type TextStyle, type TextAlign } from "$lib/layout";
+  import { listFonts, fontByFamily, SCRIPT_LABELS } from "$lib/calligraphy";
 
   export let style: TextStyle;
   export let isNew = false;
@@ -19,6 +20,27 @@
 
   const ALIGNS: TextAlign[] = ["start", "center", "end", "justify"];
   const ALIGN_LABEL: Record<TextAlign, string> = { start: "بداية", center: "وسط", end: "نهاية", justify: "ضبط" };
+
+  // Font gallery (CL2): the calligraphy registry, each shown in its own face.
+  // Read when the editor opens, so workspace fonts loaded at start are listed.
+  const fonts = listFonts();
+  $: chosenFont = draft.font ? fontByFamily(draft.font) : undefined;
+  $: otherFont = !!draft.font && !chosenFont;
+  $: offeredFeatures = chosenFont?.features ?? [];
+
+  function pickFont(family: string | undefined) {
+    // features belong to a font: switching fonts keeps only those the new font offers
+    const next = family ? fontByFamily(family) : undefined;
+    const kept = (draft.fontFeatures ?? []).filter((f) => next?.features?.includes(f));
+    draft = { ...draft, font: family, fontFeatures: kept.length ? kept : undefined };
+  }
+
+  function toggleFeature(tag: string) {
+    const on = new Set(draft.fontFeatures ?? []);
+    if (on.has(tag)) on.delete(tag);
+    else on.add(tag);
+    draft = { ...draft, fontFeatures: on.size ? [...on] : undefined };
+  }
 
   /** Number input → field; empty clears it. */
   function num(key: keyof TextStyle) {
@@ -47,6 +69,36 @@
     <span>{t("styleEditor.label")}</span>
     <input bind:value={draft.labelAr} />
   </label>
+
+  <div class="fonts" role="radiogroup" aria-label={t("styleEditor.font")}>
+    <span class="caption">{t("styleEditor.font")}</span>
+    <button role="radio" aria-checked={!draft.font} class:on={!draft.font} on:click={() => pickFont(undefined)}>{t("styleEditor.fontDefault")}</button>
+    {#each fonts as f (f.id)}
+      <button
+        role="radio"
+        aria-checked={chosenFont?.id === f.id}
+        class:on={chosenFont?.id === f.id}
+        title={`${SCRIPT_LABELS[f.script]} · ${f.workspace ? t("calligraphy.workspaceFont") : f.licence}${f.stretch === "none" ? " · " + t("calligraphy.noStretch") : ""}`}
+        on:click={() => pickFont(f.family)}
+      >
+        <span class="font-sample" style="font-family: '{f.family}'">{f.sample ?? f.labelAr}</span>
+        <span class="font-label">{f.labelAr}</span>
+      </button>
+    {/each}
+    <label class="other">
+      <span>{t("styleEditor.fontOther")}</span>
+      <input value={otherFont ? draft.font : ""} on:change={(e) => pickFont(e.currentTarget.value.trim() || undefined)} />
+    </label>
+  </div>
+
+  {#if offeredFeatures.length}
+    <div class="features" role="group" aria-label={t("styleEditor.features")} title={t("styleEditor.featuresHint")}>
+      <span class="caption">{t("styleEditor.features")}</span>
+      {#each offeredFeatures as tag}
+        <button aria-pressed={!!draft.fontFeatures?.includes(tag)} class:on={draft.fontFeatures?.includes(tag)} on:click={() => toggleFeature(tag)}>{tag}</button>
+      {/each}
+    </div>
+  {/if}
 
   <div class="grid">
     <label><span>{t("styleEditor.size")}</span><input type="number" step="0.05" min="0.4" max="4" value={draft.size ?? ""} on:change={num("size")} /></label>
@@ -121,6 +173,38 @@
   }
   .aligns button.on, .actions .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .actions .primary:disabled { opacity: 0.5; cursor: default; }
+  .caption { width: 100%; color: var(--fg-muted); }
+  .fonts { display: flex; flex-direction: column; gap: 3px; }
+  .fonts button {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 8px;
+    border: 1px solid var(--glass-edge);
+    border-radius: 6px;
+    background: var(--bg-panel);
+    color: var(--fg);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .fonts button:hover { background: var(--hover-tint); }
+  .fonts button.on { background: var(--sel); box-shadow: var(--sel-edge); }
+  .font-sample { font-size: 1.25rem; line-height: 1.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .font-label { color: var(--fg-muted); white-space: nowrap; }
+  .features { display: flex; flex-wrap: wrap; gap: 3px; }
+  .features button {
+    padding: 1px 6px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-panel);
+    color: var(--fg);
+    font: inherit;
+    font-family: var(--font-mono);
+    cursor: pointer;
+  }
+  .features button.on { background: var(--sel); box-shadow: var(--sel-edge); }
   .sample { background: #fff; color: #1a1a1a; padding: 6px 8px; border-radius: 4px; }
   .error { color: var(--warn); }
   .actions { display: flex; gap: 6px; }
