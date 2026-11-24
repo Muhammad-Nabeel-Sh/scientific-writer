@@ -148,7 +148,8 @@ export type BlockNode =
   | SharhNode
   | HashiyahNode
   | HtmlBlockNode
-  | FigureGroupNode;
+  | FigureGroupNode
+  | CalligraphyNode;
 
 export interface HeadingNode extends BlockStyle {
   type: 'heading';
@@ -267,6 +268,21 @@ export interface PoetryNode {
 export interface PoetryVerse {
   sadr: string;
   ajuz?: string;
+}
+
+/**
+ * A calligraphy block (CL3, ```calligraphy). `svg` is the drawn composition
+ * when the engine had the font loaded (prepareCalligraphy() before export);
+ * without it exporters set the text in the font.
+ */
+export interface CalligraphyNode {
+  type: 'calligraphy';
+  /** The fence's content as written (canonical Markdown keeps it). */
+  source: string;
+  spec: import('../calligraphy/spec').CalligraphySpec;
+  svg?: string;
+  /** The font's family name (for text fallbacks). */
+  family?: string;
 }
 
 export interface AcademicBlockNode {

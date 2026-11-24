@@ -149,7 +149,9 @@ export const renderWarnings = writable<RenderWarning[]>([]);
 export type EditorDialog =
   | { id: 'quran' | 'hadith' | 'citation' | 'equation' | 'environment' | 'diacritic' | 'tafqit' | 'date'
       | 'dictionary' | 'code' | 'spellcheck' | 'typography' | 'wikilink' | 'table' }
-  | { id: 'table-editor'; table: any; start: number; end: number };
+  | { id: 'table-editor'; table: any; start: number; end: number }
+  /** CL5: a new calligraphy block, or the one at `pos` in the word processor (its fence content). */
+  | { id: 'calligraphy'; content?: string; pos?: number };
 export const activeDialog = writable<EditorDialog | null>(null);
 /** Result of the last spell check, shown as editor diagnostics until the next check. */
 export const spellingErrors = writable<SpellingError[]>([]);

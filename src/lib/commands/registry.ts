@@ -7,11 +7,12 @@
  */
 import { get } from 'svelte/store';
 import { t, type MessageKey } from '$lib/i18n';
-import { activeDialog, activeNoteId, type EditorDialog } from '$lib/stores';
+import { activeDialog, activeNoteId, editorApi, type EditorDialog } from '$lib/stores';
+import { calligraphyMarkdown, DEFAULT_SPEC } from '$lib/calligraphy/spec';
 import { wordProcessor, wpInfo, inspectorTab, type InspectorTab } from '$lib/wysiwyg/store';
 import { suggestMode } from '$lib/review/review-workspace';
 import { focusWriting } from '$lib/writer';
-import { appMode, type AppMode } from '$lib/modes';
+import { appMode, usesWordProcessor, type AppMode } from '$lib/modes';
 import { REFERENCES_ID } from '$lib/note-saver';
 import { pagedMode, layoutWindows, toggleLayout } from '$lib/publish/store';
 import { bookMode } from '$lib/publish/book';
@@ -49,6 +50,14 @@ const view = (mode: AppMode) => () => window.dispatchEvent(new CustomEvent('sw-v
 const emit = (name: string, detail?: unknown) => () => window.dispatchEvent(new CustomEvent(name, { detail }));
 const inTable = () => !!get(wpInfo)?.inTable;
 
+/** An ornamental divider (CL8): a calligraphy block that is only an ornament. */
+function insertOrnamentDivider() {
+  const md = '\n' + calligraphyMarkdown({ ...DEFAULT_SPEC, features: [], adjust: [], size: 40, color: 'accent', frame: 'divider-star', text: '' }) + '\n';
+  const w = wp();
+  if (usesWordProcessor(get(appMode)) && w) w.insertMarkdown(md);
+  else get(editorApi)?.insertAtCursor(md);
+}
+
 export function appCommands(): AppCommand[] {
   const cmds: AppCommand[] = [
     /* الرئيسية */
@@ -75,6 +84,8 @@ export function appCommands(): AppCommand[] {
     { id: 'math', label: 'wp.insertMath', keywords: 'equation math formula معادلة رياضيات', tab: 'insert', group: 'ribbon.gMath', icon: 'sigma', keys: 'Ctrl+M', run: () => wp()?.insertMath() },
     { id: 'displayMath', label: 'ribbon.displayMath', keywords: 'display equation block معادلة مستقلة', tab: 'insert', group: 'ribbon.gMath', icon: 'integral', run: () => wp()?.insertDisplayMath() },
     { id: 'equationDialog', label: 'ribbon.equationDialog', keywords: 'equation editor gallery محرر المعادلات', tab: 'insert', group: 'ribbon.gMath', icon: 'sigmaDialog', run: dialog('equation') },
+    { id: 'calligraphy', label: 'ribbon.calligraphy', keywords: 'calligraphy basmala khatt lawha خط لوحة بسملة ثلث رقعة كوفي نستعليق', tab: 'insert', group: 'ribbon.gCalligraphy', icon: 'qalam', run: dialog('calligraphy') },
+    { id: 'calligraphyDivider', label: 'ribbon.calligraphyDivider', keywords: 'ornament divider separator زخرفة فاصل مزخرف نجمة', tab: 'insert', group: 'ribbon.gCalligraphy', icon: 'ornament', run: () => insertOrnamentDivider() },
     { id: 'quran', label: 'slash.quran', keywords: 'quran ayah verse قرآن آية', tab: 'insert', group: 'ribbon.gSources', icon: 'book', run: dialog('quran') },
     { id: 'hadith', label: 'slash.hadith', keywords: 'hadith حديث', tab: 'insert', group: 'ribbon.gSources', icon: 'quote', run: dialog('hadith') },
     { id: 'poem', label: 'slash.poetry', keywords: 'poem poetry verse شعر قصيدة بيت', tab: 'insert', group: 'ribbon.gSources', icon: 'feather', run: () => wp()?.insertPoem() },

@@ -20,6 +20,7 @@ import {
   type StretchMode,
 } from './calligraphy';
 import { t } from './i18n';
+import { provideFontBytes } from './calligraphy/engine';
 
 /** FontFaces this module added, so a workspace switch removes the old ones. */
 let loadedFaces: FontFace[] = [];
@@ -30,6 +31,8 @@ async function addFace(font: CalligraphyFont): Promise<void> {
   await face.load();
   document.fonts.add(face);
   loadedFaces.push(face);
+  // the same bytes draw calligraphy blocks in this font (CL4)
+  provideFontBytes(font.id, bytes);
 }
 
 /** Re-read calligraphy.json and load its fonts. Returns problems to show the user (empty = fine). */

@@ -1,5 +1,6 @@
 import type { Exporter, ExportResult } from './exporter';
 import { tableGrid } from './table-grid';
+import { calligraphyFence } from '../calligraphy/export';
 import type { DocumentModel, BlockNode, InlineNode, TableRowNode } from './ast';
 
 function renderInline(nodes: InlineNode[]): string {
@@ -83,6 +84,9 @@ function renderBlocks(blocks: BlockNode[], indent = ''): string {
         break;
       case 'footnoteDefinition':
         out += `[^${block.id}]: ${renderBlocks(block.children).trim().replace(/\n\s*/g, ' ')}\n\n`;
+        break;
+      case 'calligraphy':
+        out += calligraphyFence(block) + '\n\n';
         break;
       case 'poetry':
         for (const v of block.verses) {

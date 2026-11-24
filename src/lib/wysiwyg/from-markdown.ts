@@ -342,6 +342,8 @@ function block(tokens: Token[], i: number, ctx: InlineCtx): [PMNode, number] {
         if (!verses.length) throw new Unsupported('empty poem');
         return [S.node('poem', { fence: t.markup }, verses), i + 1];
       }
+      // a calligraphy block (CL3): its fence content kept as written
+      if (lang.toLowerCase() === 'calligraphy') return [S.node('calligraphy', { content: t.content.replace(/\n$/, ''), fence: t.markup }), i + 1];
       if (!/^[A-Za-z0-9_+#.-]*$/.test(lang) || SPECIAL_FENCES.has(lang.toLowerCase())) throw new Unsupported('special fence');
       const text = t.content.replace(/\n$/, '');
       return [S.node('code_block', { lang, fence: t.markup }, text ? [S.text(text)] : []), i + 1];

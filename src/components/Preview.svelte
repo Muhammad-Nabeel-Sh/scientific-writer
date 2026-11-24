@@ -5,6 +5,7 @@
     fontSettings, kashidaConfig, hierarchy, activeNoteId, symbolEditorRequest, renderWarnings, editorApi,
   } from "$lib/stores";
   import { mathRegistryVersion } from "$lib/math";
+  import { calligraphyVersion } from "$lib/calligraphy/engine";
   import { renderDocument, type DigitStyle } from "$lib/markdown";
   import type { BibEntry } from "$lib/bibliography";
   import type { KashidaConfig } from "$lib/stores";
@@ -76,6 +77,7 @@
     resolver: (name: string) => string | null,
     wsDir: string,
     _mathVersion: number,
+    _calligraphyVersion: number,
   ) {
     if (renderTimer) clearTimeout(renderTimer);
     const seq = ++renderSeq;
@@ -135,9 +137,10 @@
     }
   }
 
-  // $mathRegistryVersion: re-render when custom math symbols change.
+  // $mathRegistryVersion: re-render when custom math symbols change;
+  // $calligraphyVersion: when HarfBuzz or a calligraphy font has loaded (CL4).
   // Editor mode shows the word processor instead: no rendering there.
-  $: if (!usesWordProcessor($appMode)) scheduleRender(content, entries, $digitStyle, $kashidaConfig, linkResolver, workspaceDir, $mathRegistryVersion);
+  $: if (!usesWordProcessor($appMode)) scheduleRender(content, entries, $digitStyle, $kashidaConfig, linkResolver, workspaceDir, $mathRegistryVersion, $calligraphyVersion);
 
   onDestroy(() => {
     if (renderTimer) clearTimeout(renderTimer);

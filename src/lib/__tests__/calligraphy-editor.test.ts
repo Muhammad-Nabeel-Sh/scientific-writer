@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+/** CL5: calligraphy blocks in the word processor — slash item, click to edit, in-place update as one undo step. */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { WordProcessor } from '$lib/wysiwyg/editor';
+import { wordProcessorApi } from '$lib/wysiwyg/editor-api';
+import { calligraphyMarkdown, DEFAULT_SPEC } from '$lib/calligraphy/spec';
+import { appCommands } from '$lib/commands/registry';
+
+beforeEach(() => {
+  const rect = () => ({ left: 0, right: 10, top: 0, bottom: 10, width: 10, height: 10, x: 0, y: 0, toJSON() {} });
+  (Range.prototype as unknown as { getBoundingClientRect: () => unknown }).getBoundingClientRect = rect;
+  (Range.prototype as unknown as { getClientRects: () => unknown }).getClientRects = () => [rect()];
+  (document as unknown as { elementFromPoint: () => null }).elementFromPoint = () => null;
+});
+
+let host: HTMLElement;
+let wp: WordProcessor;
+let written = '';
+const opened: string[] = [];
+const edits: { content: string; pos: number }[] = [];
+
+const FENCE = '```calligraphy\nfont: ruqaa\nlayout: stack\n---\nبسم الله الرحمن الرحيم\n```';
+
+function make(md: string) {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  written = md;
+  wp = new WordProcessor(host, md, {
+    onMarkdown: (m) => (written = m),
+    isSuggesting: () => false,
+    onOpenDialog: (id) => opened.push(id),
+    onEditCalligraphy: (content, pos) => edits.push({ content, pos }),
+  });
+  return wp;
+}
+
+afterEach(() => {
+  wp?.destroy();
+  host?.remove();
+  opened.length = 0;
+  edits.length = 0;
+});
+
+describe('calligraphy in the word processor (CL5)', () => {
+  it('the slash menu and the ribbon offer it', () => {
+    make('فقرة\n');
+    const item = wp.slashItems().find((i) => i.id === 'calligraphy');
+    expect(item).toBeDefined();
+    item!.run();
+    expect(opened).toEqual(['calligraphy']);
+    const ids = appCommands().filter((c) => c.tab === 'insert').map((c) => c.id);
+    expect(ids).toEqual(expect.arrayContaining(['calligraphy', 'calligraphyDivider']));
+  });
+
+  it('a block shows as a calligraphy view; clicking it asks to edit it with its content and position', () => {
+    make(`فقرة\n\n${FENCE}\n`);
+    const view = host.querySelector('.wp-calligraphy') as HTMLElement;
+    expect(view).not.toBeNull();
+    view.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(edits).toHaveLength(1);
+    expect(edits[0].content).toBe('font: ruqaa\nlayout: stack\n---\nبسم الله الرحمن الرحيم');
+    expect(wp.view.state.doc.nodeAt(edits[0].pos)?.type.name).toBe('calligraphy');
+  });
+
+  it('updateCalligraphy rewrites the block in place, one undo step; a wrong position changes nothing', () => {
+    make(`فقرة\n\n${FENCE}\n`);
+    let pos = -1;
+    wp.view.state.doc.forEach((n, off) => {
+      if (n.type.name === 'calligraphy') pos = off;
+    });
+    expect(wp.updateCalligraphy(pos, 'font: kufi\n---\nالحمد لله')).toBe(true);
+    wp.flush();
+    expect(written).toBe('فقرة\n\n```calligraphy\nfont: kufi\n---\nالحمد لله\n```\n');
+    wp.undo();
+    wp.flush();
+    expect(written).toBe(`فقرة\n\n${FENCE}\n`);
+    expect(wp.updateCalligraphy(0, 'x')).toBe(false);
+  });
+
+  it('a new block from the dialog goes in through the editor API', () => {
+    make('فقرة\n');
+    const api = wordProcessorApi(wp, null);
+    api.insertAtCursor('\n' + calligraphyMarkdown({ ...DEFAULT_SPEC, features: [], adjust: [], text: 'بسم الله' }) + '\n');
+    expect(wp.view.state.doc.child(1)?.type.name).toBe('calligraphy');
+  });
+});

@@ -264,6 +264,14 @@ export function blockMarkdown(node: PMNode): string {
     }
     case 'horizontal_rule':
       return node.attrs.markup || '---';
+    case 'calligraphy': {
+      // a fence longer than any run of its character inside (as for code)
+      const content: string = node.attrs.content;
+      const ch = (node.attrs.fence as string)[0] === '~' ? '~' : '`';
+      const longest = Math.max(2, ...(content.match(ch === '`' ? /`+/g : /~+/g) ?? []).map((r) => r.length));
+      const fence = ch.repeat(Math.max(3, (node.attrs.fence as string).length, longest + 1));
+      return `${fence}calligraphy\n${content}\n${fence}`;
+    }
     case 'poem': {
       const lines: string[] = [];
       node.forEach((verse) => {

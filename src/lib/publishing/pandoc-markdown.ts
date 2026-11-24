@@ -8,6 +8,7 @@
  */
 import { tableGrid } from './table-grid';
 import { gridTable } from './grid-table';
+import { fallbackLines, svgDataUri } from '../calligraphy/export';
 import type { BlockNode, DocumentModel, InlineNode, TableRowNode } from './ast';
 import { ensureBuiltinSymbols } from '../math';
 import { expandPandocMacros, toPandocHeader } from '../math/to-pandoc';
@@ -115,6 +116,11 @@ function block(node: BlockNode): string {
       return `$$\n${node.value}\n$$\n\n`;
     case 'footnoteDefinition':
       return `[^${node.id}]: ${blocks(node.children).trim().replace(/\n/g, '\n    ')}\n\n`;
+    case 'calligraphy': {
+      // Word/ODT/EPUB: the drawing as an SVG image, the text as its alt text (CL7)
+      if (node.svg) return `![${escapePandoc(node.spec.text)}](${svgDataUri(node.svg)}){width=${node.spec.size}%}\n\n`;
+      return node.spec.text ? `::: {custom-style="Calligraphy"}\n${fallbackLines(node).map(escapePandoc).join('\\\n')}\n:::\n\n` : '';
+    }
     case 'poetry':
       return node.verses
         .map((v) => `${escapePandoc(v.sadr)}${v.ajuz ? ` \\\\ ${escapePandoc(v.ajuz)}` : ''}\\\\`)

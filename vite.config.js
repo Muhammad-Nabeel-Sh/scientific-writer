@@ -2,9 +2,33 @@ import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 const host = process.env.TAURI_DEV_HOST;
 
+/**
+ * harfbuzzjs (calligraphy, CL4) starts its WASM with no options, so
+ * Emscripten looks for harfbuzz.wasm beside the bundled chunk, where Vite
+ * never puts it. Hand it the URL of the emitted asset instead.
+ */
+function harfbuzzWasm() {
+  return {
+    name: "harfbuzz-wasm-url",
+    enforce: /** @type {const} */ ("pre"),
+    /** @param {string} code @param {string} id */
+    transform(code, id) {
+      if (!/harfbuzzjs[\\/]dist[\\/]index\.mjs$/.test(id.split("?")[0])) return null;
+      const call = "init(await createHarfBuzz());";
+      if (!code.includes(call)) throw new Error("harfbuzzjs changed: update harfbuzzWasm() in vite.config.js");
+      return {
+        code:
+          'import __hbWasmUrl from "./harfbuzz.wasm?url";\n' +
+          code.replace(call, "init(await createHarfBuzz({ locateFile: () => __hbWasmUrl }));"),
+        map: null,
+      };
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-  plugins: [sveltekit()],
+  plugins: [harfbuzzWasm(), sveltekit()],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
@@ -20,6 +44,8 @@ export default defineConfig(async () => ({
   },
   // 3. Svelte 5 runtime uses destructuring; must set esnext for dependency pre-bundling too
   optimizeDeps: {
+    // pre-bundling would skip the harfbuzzWasm() transform
+    exclude: ["harfbuzzjs"],
     esbuildOptions: {
       target: "esnext",
     },

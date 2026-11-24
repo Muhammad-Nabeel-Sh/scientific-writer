@@ -76,6 +76,16 @@ fonts (users add a licensed font of their own). The registry keeps
 Aref Ruqaa Ink (a COLR colour font, 570 KB) was left out for now: colour
 glyphs need the paint API in CL4 and don't export to LaTeX.
 
+## As built (CL3–CL8)
+
+- HarfBuzz runs on the main thread, not in the render worker: a calligraphy
+  block is its own editor node (not a protected raw block), and shaping a
+  few words takes well under a millisecond once loaded.
+- Manual composition (CL8) is per-word nudge/scale buttons in the dialog,
+  saved as `adjust:` lines; direct dragging on the drawing is a later step.
+- Amiri (Naskh) is bundled only as WOFF2 subsets, so Naskh blocks show as
+  text in the font until a full `Amiri-Regular.ttf` is added.
+
 ## Kashida
 
 Of the new fonts only Aref Ruqaa has `jalt`; all have a tatweel glyph.

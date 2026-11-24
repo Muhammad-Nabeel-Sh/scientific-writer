@@ -18,6 +18,8 @@ import { arabicInMathForLatex, latexSymbolSetup } from '../math/to-latex';
 import { bodyWithoutTitle } from './title';
 import { pageLayoutToLatex, type LatexPageSetup } from '../layout/page';
 import { stylesToLatex, styleId } from '../layout/styles';
+import { fallbackLines } from '../calligraphy/export';
+import { specColor } from '../calligraphy/spec';
 
 const LATEX_ESCAPES: Record<string, string> = {
   '\\': '\\textbackslash{}',
@@ -391,6 +393,17 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         break;
       case 'footnoteDefinition':
         break; // rendered inline at the reference as \footnote{…}
+      case 'calligraphy': {
+        // LaTeX has no SVG without Inkscape: the text, set in the block's font (CL7)
+        const { spec } = block;
+        if (!spec.text) break;
+        const font = block.family && /^[A-Za-z0-9 ._-]+$/.test(block.family) ? `\\fontspec{${block.family}}` : '';
+        const feats = spec.features.length && font ? font.replace('\\fontspec{', `\\fontspec[${spec.features.map((f) => `RawFeature=+${f}`).join(',')}]{`) : font;
+        const color = `\\color[HTML]{${specColor(spec).slice(1).toUpperCase()}}`;
+        const lines = fallbackLines(block).map((l) => escapeLatex(l)).join(' \\\\\n');
+        out += `\\begin{center}\n{${feats}${color}\\Huge ${lines}}\n\\end{center}\n\n`;
+        break;
+      }
       case 'poetry':
         out += `\\begin{verse}\n`;
         out += block.verses
@@ -558,6 +571,8 @@ export class LatexExporter implements Exporter {
         ...(JSON.stringify(model.blocks).includes('"rowspan"') ? ['multirow'] : []),
         // cropped pictures
         ...(JSON.stringify(model.blocks).includes('"crop":[') ? ['adjustbox'] : []),
+        // calligraphy blocks are coloured
+        ...(JSON.stringify(model.blocks).includes('"type":"calligraphy"') ? ['xcolor'] : []),
         // pictures with text around them
         ...(JSON.stringify(model.blocks).includes('"wrap":true') ? ['wrapfig'] : []),
         // sections in columns

@@ -34,6 +34,7 @@ function proseText(blocks: BlockNode[]): string {
     if (b.type === 'list') for (const it of b.items) for (const c of it.children) walk(c);
     if (b.type === 'table') for (const r of [...b.header, ...b.body]) for (const c of r.cells) s += plainText(c.children) + ' ';
     if (b.type === 'poetry') for (const v of b.verses) s += `${v.sadr} ${v.ajuz ?? ''} `;
+    if (b.type === 'calligraphy') s += b.spec.text + ' ';
   };
   blocks.forEach(walk);
   return s;

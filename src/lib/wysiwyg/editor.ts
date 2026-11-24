@@ -64,6 +64,11 @@ class CaptionTableView extends TableView {
 }
 import { renderMath } from '$lib/math';
 import { cachedHtml, isCached, whenNear, forget } from './lazy-render';
+import { sanitizeHtml } from '$lib/sanitize';
+import { calligraphyHtml } from '$lib/calligraphy/render';
+import { calligraphyVersion } from '$lib/calligraphy/engine';
+import { parseCalligraphy } from '$lib/calligraphy/spec';
+import { checkCalligraphyQuran } from '$lib/calligraphy/quran-check';
 import { openAtomEditor, closeAtomEditor } from './atom-editor';
 import { findFootnote, replaceFootnote, footnoteLabel, definedLabels, nextFootnoteLabel } from './footnotes';
 import { footnotePlugin, joinOverHiddenDefs, isHidden } from './footnote-plugin';
@@ -148,7 +153,9 @@ export interface WpOptions {
   /** The document changed (comments re-anchor). */
   onDocChange?(): void;
   /** Open one of the app's insert dialogs (Quran, hadith, citation …) from the slash menu. */
-  onOpenDialog?(id: 'quran' | 'hadith' | 'citation' | 'equation' | 'environment' | 'wikilink' | 'code' | 'date' | 'tafqit' | 'diacritic' | 'dictionary'): void;
+  onOpenDialog?(id: 'quran' | 'hadith' | 'citation' | 'equation' | 'environment' | 'wikilink' | 'code' | 'date' | 'tafqit' | 'diacritic' | 'dictionary' | 'calligraphy'): void;
+  /** Click on a calligraphy block (CL5): edit it in its dialog; `pos` is the node's position. */
+  onEditCalligraphy?(content: string, pos: number): void;
   /** Open the custom math symbol editor (slash menu). */
   onNewSymbol?(): void;
   /** The project's notes, for “[[”. */
@@ -210,6 +217,68 @@ class RawBlockView implements NodeView {
     return true;
   }
   destroy() {
+    forget(this.dom);
+  }
+}
+
+/**
+ * A calligraphy block (CL5): drawn by the calligraphy engine once near the
+ * screen (wysiwyg/lazy-render.ts), redrawn when HarfBuzz or its font has
+ * loaded; a click opens its dialog.
+ */
+class CalligraphyView implements NodeView {
+  dom: HTMLElement;
+  private unsubscribe: (() => void) | null = null;
+  constructor(node: PMNode, edit: () => void) {
+    this.dom = document.createElement('div');
+    this.dom.className = 'wp-calligraphy';
+    this.dom.contentEditable = 'false';
+    const content: string = node.attrs.content;
+    const draw = () => {
+      this.dom.innerHTML = sanitizeHtml(calligraphyHtml(content));
+      // drawn as text until the engine has the font: draw again when it does
+      if (this.dom.querySelector('[data-state="text"]') && !this.unsubscribe) {
+        let first = true;
+        this.unsubscribe = calligraphyVersion.subscribe(() => {
+          if (first) return void (first = false);
+          this.dom.innerHTML = sanitizeHtml(calligraphyHtml(content));
+          if (!this.dom.querySelector('[data-state="text"]')) this.stop();
+        });
+      }
+    };
+    const pre = document.createElement('pre');
+    pre.className = 'wp-raw-source';
+    pre.dir = 'auto';
+    pre.textContent = content;
+    this.dom.appendChild(pre);
+    whenNear(this.dom, draw);
+    // CL6: a block that names Quran verses must carry their letters
+    const { spec } = parseCalligraphy(content);
+    if (spec.source) {
+      void checkCalligraphyQuran(spec).then((r) => {
+        if (r === 'differs' || r === 'unknown') {
+          this.dom.classList.add('calligraphy-quran-differs');
+          this.dom.title = t(r === 'differs' ? 'calligraphy.quranDiffers' : 'calligraphy.quranUnknown');
+        }
+      });
+    }
+    this.dom.addEventListener('click', (e) => {
+      e.preventDefault();
+      edit();
+    });
+  }
+  private stop() {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+  }
+  stopEvent() {
+    return false;
+  }
+  ignoreMutation() {
+    return true;
+  }
+  destroy() {
+    this.stop();
     forget(this.dom);
   }
 }
@@ -418,6 +487,12 @@ export class WordProcessor {
             : new RawInlineView(node, () => self.openSourceAt(getPos()), self.arabicNumbers),
         // Quran and hadith quotations (M2): protected, the Quran text checked
         quran: (node) => new SacredView(node, self.arabicNumbers),
+        // calligraphy blocks (CL5): drawn by the engine, edited in their dialog
+        calligraphy: (node, _view, getPos) =>
+          new CalligraphyView(node, () => {
+            const pos = getPos();
+            if (pos !== undefined) self.opts.onEditCalligraphy?.(node.attrs.content, pos);
+          }),
         hadith: (node) => new SacredView(node, self.arabicNumbers),
         // checklist items (UE7): a box to click; the text stays editable
         list_item: (node, view, getPos) => {
@@ -1186,6 +1261,7 @@ export class WordProcessor {
       { id: 'tafqit', label: t('slash.tafqit'), icon: '١٢٣', group: tools, keywords: 'number words tafqit تفقيط رقم كتابة', run: dialog('tafqit') },
       { id: 'diacritic', label: t('slash.diacritic'), icon: 'ـَ', group: tools, keywords: 'diacritics tashkeel harakat تشكيل حركات', run: dialog('diacritic') },
       { id: 'dictionary', label: t('slash.dictionary'), icon: '📖', group: tools, keywords: 'dictionary lexicon meaning قاموس معجم لسان معنى', run: dialog('dictionary') },
+      { id: 'calligraphy', label: t('slash.calligraphy'), icon: '✒', group: sources, keywords: 'calligraphy basmala khatt lawha خط لوحة بسملة ثلث رقعة كوفي نستعليق زخرفة', run: dialog('calligraphy') },
       {
         id: 'poetry',
         label: t('slash.poetry'),
@@ -1200,7 +1276,7 @@ export class WordProcessor {
       items.push({ id: 'symbol', label: t('slash.symbol'), icon: 'ℵ', group: math, keywords: 'symbol custom macro command رمز مخصص أمر', run: () => open() });
     }
     // dialogs need the app; without it (tests) those items are left out
-    const needsApp = ['environment', 'quran', 'hadith', 'date', 'tafqit', 'diacritic', 'dictionary'];
+    const needsApp = ['environment', 'quran', 'hadith', 'date', 'tafqit', 'diacritic', 'dictionary', 'calligraphy'];
     const all = this.opts.onOpenDialog ? items : items.filter((i) => !needsApp.includes(i.id));
     // keep the groups together (the order of first appearance)
     const order = [...new Set(all.map((i) => i.group))];
@@ -1409,6 +1485,20 @@ export class WordProcessor {
     tr.setSelection(TextSelection.create(tr.doc, pos + 2));
     this.view.dispatch(tr);
     this.view.focus();
+  }
+
+  /**
+   * Give the calligraphy block at `pos` new fence content (CL5), as one undo
+   * step. False when there is no calligraphy block there any more.
+   */
+  updateCalligraphy(pos: number, content: string): boolean {
+    const node = this.view.state.doc.nodeAt(pos);
+    if (node?.type !== S.nodes.calligraphy) return false;
+    if (node.attrs.content !== content) {
+      this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, content }));
+    }
+    this.view.focus();
+    return true;
   }
 
   insertDivider() {

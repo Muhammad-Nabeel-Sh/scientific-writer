@@ -22,6 +22,8 @@ import { expandMacros, stripHtmlClass, unwrapCommand } from '../math/tex-macros'
 import { bodyWithoutTitle } from './title';
 import { pageLayoutToTypst } from '../layout/page';
 import { styleId, styleToTypst } from '../layout/styles';
+import { fallbackLines } from '../calligraphy/export';
+import { specColor } from '../calligraphy/spec';
 
 export const MITEX_VERSION = '0.2.7';
 
@@ -218,6 +220,18 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         break;
       case 'footnoteDefinition':
         break; // rendered inline as #footnote[…]
+      case 'calligraphy': {
+        // the preview's SVG (CL7); text in the font when it was not drawn
+        const { spec } = block;
+        if (block.svg) {
+          out += `#align(center, image(bytes(${str(block.svg)}), format: "svg", width: ${spec.size}%, alt: ${str(spec.text)}))\n\n`;
+        } else if (spec.text) {
+          const font = block.family ? `font: ${str(block.family)}, ` : '';
+          const lines = fallbackLines(block).map((l) => escapeTypst(l)).join(' \\\n');
+          out += `#align(center, text(${font}size: 2.2em, fill: rgb(${str(specColor(spec))}))[${lines}])\n\n`;
+        }
+        break;
+      }
       case 'poetry':
         out += `#align(center, grid(columns: 2, column-gutter: 3em, row-gutter: 0.8em,\n`;
         for (const v of block.verses) {

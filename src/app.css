@@ -759,7 +759,7 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
    XITS Math (MATH table, 'rtlm', U+1EE00 Arabic math alphabet) + Amiri's
    Arabic script, built by fonts-src/katib-math/build.py. OFL 1.1.
    See docs/math-fonts.md. */
-/* Calligraphy fonts (CL1, OFL — static/fonts/calligraphy/*/OFL.txt). Registry: $lib/calligraphy/fonts.ts */
+/* Calligraphy fonts (CL1, OFL: an OFL.txt beside each font in static/fonts/calligraphy/). Registry: $lib/calligraphy/fonts.ts */
 @font-face { font-family: 'Aref Ruqaa'; src: url('/fonts/calligraphy/aref-ruqaa/ArefRuqaa-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: 'Aref Ruqaa'; src: url('/fonts/calligraphy/aref-ruqaa/ArefRuqaa-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: swap; }
 @font-face { font-family: 'Reem Kufi'; src: url('/fonts/calligraphy/reem-kufi/ReemKufi-Variable.ttf') format('truetype'); font-weight: 400 700; font-style: normal; font-display: swap; }
@@ -1279,3 +1279,15 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 .wp-doc .sw-columns.cols-3 { column-count: 3; }
 .wp-doc .sw-columns.cols-4 { column-count: 4; }
 
+
+/* Calligraphy blocks (CL3–CL5): preview, Publish pages and the editor. Content is paper-white in both themes. */
+.calligraphy-block { margin: 1em 0; display: flex; justify-content: center; break-inside: avoid; }
+.calligraphy-art { margin: 0 auto; max-width: 100%; }
+.calligraphy-art > svg { display: block; width: 100%; height: auto; }
+.calligraphy-text { font-size: 2.2em; line-height: 1.9; text-align: center; }
+.calligraphy-block[data-state="empty"] .calligraphy-art { min-height: 1em; }
+.calligraphy-divider { display: block; width: 100%; height: auto; }
+.wp-calligraphy { cursor: pointer; border-radius: 8px; }
+.wp-calligraphy:hover { background: var(--hover-tint); }
+.ProseMirror-selectednode.wp-calligraphy { background: var(--sel); box-shadow: var(--sel-edge); }
+.wp-calligraphy.calligraphy-quran-differs { box-shadow: inset 0 0 0 2px var(--warn); }

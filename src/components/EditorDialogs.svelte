@@ -26,6 +26,7 @@
   import SpellCheckDialog from "./SpellCheckDialog.svelte";
   import TableEditor from "./TableEditor.svelte";
   import TypographySettings from "./TypographySettings.svelte";
+  import CalligraphyDialog from "./CalligraphyDialog.svelte";
 
   $: dialog = $activeDialog;
   $: id = dialog?.id ?? null;
@@ -126,6 +127,14 @@
   <DictionaryDialog on:close={close} {appendText} />
 {:else if id === "code"}
   <CodeDialog on:close={close} {insertAtCursor} />
+{:else if dialog?.id === "calligraphy"}
+  <CalligraphyDialog
+    content={dialog.content ?? ""}
+    pos={dialog.pos}
+    {insertAtCursor}
+    updateAt={usesWordProcessor($appMode) && $wordProcessor ? (p, c) => $wordProcessor?.updateCalligraphy(p, c) ?? false : undefined}
+    on:close={close}
+  />
 {:else if id === "spellcheck"}
   <SpellCheckDialog
     text={api?.getValue() ?? $noteContent}

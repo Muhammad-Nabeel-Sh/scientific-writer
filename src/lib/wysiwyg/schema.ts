@@ -207,6 +207,19 @@ nodes.hadith = {
   toDOM: (n) => ['blockquote', { class: 'wp-hadith', dir: 'rtl' }, ['p', `${HADITH_OPENING}«${n.attrs.text}» [${n.attrs.book}: ${n.attrs.number}]`]],
 };
 
+/*
+ * CL3: a calligraphy block (the ```calligraphy fence, $lib/calligraphy/spec.ts).
+ * `content` is the fence's content as written (settings, `---`, the text);
+ * it is drawn by the calligraphy engine and edited in its dialog.
+ */
+nodes.calligraphy = {
+  group: 'block',
+  atom: true,
+  selectable: true,
+  attrs: { ...gap, content: { default: '' }, fence: { default: '```' } },
+  toDOM: () => ['figure', { class: 'calligraphy-block wp-calligraphy' }],
+};
+
 /* M2: a page break (`\pagebreak`): the next block starts a new page */
 nodes.page_break = {
   group: 'block',

@@ -178,6 +178,19 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 - Named styles take `fontFeatures` (allow-listed tags; display only). Each
   font's `stretch` decides kashida: `none` (Nastaliq, Kufi) is never stretched.
 - No Thuluth/Diwani font is bundled (no usable OFL one): users add their own.
+- **Calligraphy blocks** are ```` ```calligraphy ```` fences: settings, `---`, the
+  text (`calligraphy/spec.ts`; the text is never changed). Editor node
+  `calligraphy` keeps the fence content verbatim; edits go through
+  `CalligraphyDialog.svelte` and `WordProcessor.updateCalligraphy()`.
+- Drawing: `compose.ts` (pure layouts → one SVG) with `HbShaper` (HarfBuzz);
+  `engine.ts` loads the WASM and fonts lazily, draws synchronously once
+  ready and bumps `calligraphyVersion` (views re-render). Draw through
+  `calligraphyHtml()` only. The CSP has `'wasm-unsafe-eval'` for this, and
+  `vite.config.js` (`harfbuzzWasm()`) points harfbuzzjs at its emitted WASM.
+- Exports: call `prepareCalligraphy(markdown)` before `parseDocument`; Typst
+  and Pandoc embed the SVG, LaTeX sets the text in the font.
+- A block with `source: quran <sura>:<ayah>` is checked against Tanzil
+  (`quran-check.ts`): diacritics may be dropped, letters may not change.
 
 ## Security conventions
 - **All file access is workspace-scoped.** Webview-supplied paths go through

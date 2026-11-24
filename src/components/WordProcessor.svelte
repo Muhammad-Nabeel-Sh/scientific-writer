@@ -99,6 +99,8 @@
       bibEntries: get(bibEntries),
       digitStyle: () => get(digitStyle),
       onOpenDialog: (id) => activeDialog.set({ id }),
+      // a click on a calligraphy block edits it (CL5)
+      onEditCalligraphy: (content, pos) => activeDialog.set({ id: "calligraphy", content, pos }),
       onNewSymbol: () => symbolEditorRequest.set({}),
       notes: () => notesOf(get(hierarchy)),
       // a new page next to this one, linked from here (UE9)

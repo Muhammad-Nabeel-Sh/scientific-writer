@@ -21,6 +21,7 @@ import { mathPlugin } from './math';
 import { stylesPlugin } from './styles';
 import { criticPlugin } from './critic';
 import { structurePlugin } from './structure';
+import { calligraphyPlugin } from './calligraphy';
 
 export interface PoetryVerse {
   sadr: string;
@@ -88,7 +89,8 @@ function createParser(editing = false): MarkdownIt {
     .use(classicalBookPlugin)
     .use(pageBreakPlugin)
     .use(tableSpansPlugin)
-    .use(imageAttrsPlugin);
+    .use(imageAttrsPlugin)
+    .use(calligraphyPlugin);
   return md;
 }
 

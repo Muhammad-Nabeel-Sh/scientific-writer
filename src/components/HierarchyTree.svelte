@@ -321,6 +321,9 @@
       if (!exporter) { $exportStatus = { exporting: false, label: '', error: `غير معروف: ${name}` }; return; }
 
       const { parseDocument } = await import('$lib/publishing/document');
+      // calligraphy blocks are drawn into the export: load their fonts first (CL7)
+      const { prepareCalligraphy } = await import('$lib/calligraphy/export');
+      await prepareCalligraphy($noteContent || '');
       const doc = parseDocument($noteContent || '', $bibEntries);
       doc.meta.lang = doc.meta.lang || 'ar';
       doc.meta.direction = doc.meta.direction || 'rtl';

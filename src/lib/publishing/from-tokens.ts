@@ -11,6 +11,7 @@ import { columnCount } from '../md/columns';
 import type Token from 'markdown-it/lib/token.mjs';
 import { citationRealKey } from '../bibliography';
 import { parsePoem } from '../md/parser';
+import { calligraphyBlock } from '../calligraphy/export';
 import type {
   BlockNode,
   InlineNode,
@@ -272,6 +273,7 @@ function blocks(c: Cursor, close?: string): BlockNode[] {
       case 'code_block': {
         const lang = t.info.trim().split(/\s+/)[0] || undefined;
         if (lang === 'poetry') out.push({ type: 'poetry', verses: parsePoem(t.content) });
+        else if (lang?.toLowerCase() === 'calligraphy') out.push(calligraphyBlock(t.content));
         else out.push({ type: 'codeBlock', language: lang, value: t.content.replace(/\n$/, '') });
         break;
       }
