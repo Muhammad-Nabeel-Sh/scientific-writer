@@ -67,7 +67,7 @@ import { cachedHtml, isCached, whenNear, forget } from './lazy-render';
 import { sanitizeHtml } from '$lib/sanitize';
 import { calligraphyHtml } from '$lib/calligraphy/render';
 import { calligraphyVersion } from '$lib/calligraphy/engine';
-import { parseCalligraphy } from '$lib/calligraphy/spec';
+import { parseCalligraphy, specWords } from '$lib/calligraphy/spec';
 import { checkCalligraphyQuran } from '$lib/calligraphy/quran-check';
 import { openAtomEditor, closeAtomEditor } from './atom-editor';
 import { findFootnote, replaceFootnote, footnoteLabel, definedLabels, nextFootnoteLabel } from './footnotes';
@@ -101,11 +101,16 @@ import { renderDocument, type DigitStyle } from '$lib/markdown';
 import { renderBlocks } from './block-renderer';
 import { usesArabicNumbers } from '$lib/md/parser';
 import { parseFrontMatter } from '$lib/frontmatter';
-import { ALIGNMENT_STYLES } from '$lib/layout/styles';
+import { ALIGNMENT_STYLES, LINE_SPACING_STYLES, INDENT_STYLES, SIZE_STYLES, PARAGRAPH_MODIFIERS } from '$lib/layout/styles';
 
 const ARABIC_INDIC = '٠١٢٣٤٥٦٧٨٩';
 /** Alignment styles (layout/styles.ts ALIGNMENT_STYLES): beside a paragraph's own style. */
 const ALIGN_NAMES = Object.values(ALIGNMENT_STYLES);
+const SPACING_NAMES: readonly string[] = LINE_SPACING_STYLES;
+const INDENT_NAMES: readonly string[] = INDENT_STYLES;
+const SIZE_NAMES: readonly string[] = SIZE_STYLES;
+/** Size steps, smaller → larger, with null as the body size. */
+const SIZE_STEPS: (string | null)[] = [SIZE_STYLES[0], null, SIZE_STYLES[1], SIZE_STYLES[2]];
 /** The marks the format painter copies. */
 const PAINTED: string[] = ['strong', 'em', 'strike', 'underline', 'char_style'];
 import { blockMarkdown } from './to-markdown';
@@ -121,6 +126,18 @@ export interface WpInfo {
   charStyles: string[];
   /** The caret paragraph's alignment style, if any. */
   alignment: string | null;
+  /** The caret paragraph's line-spacing style (LINE_SPACING_STYLES), if any. */
+  lineSpacing: string | null;
+  /** The caret paragraph's indent style (INDENT_STYLES), if any. */
+  indent: string | null;
+  /** The caret text's size style (SIZE_STYLES), if any. */
+  charSize: string | null;
+  /** Every style name on the caret's paragraph: its own style and the ones beside it. */
+  paragraphNames: string[];
+  /** Inline code on the caret's text. */
+  code: boolean;
+  /** The caret's block is in a block quote. */
+  quote: boolean;
   /** The format painter is armed. */
   painting: boolean;
   underline: boolean;
@@ -233,7 +250,11 @@ class CalligraphyView implements NodeView {
     this.dom = document.createElement('div');
     this.dom.className = 'wp-calligraphy';
     this.dom.contentEditable = 'false';
+    this.dom.tabIndex = 0;
+    this.dom.setAttribute('role', 'button');
     const content: string = node.attrs.content;
+    const { spec } = parseCalligraphy(content);
+    this.dom.setAttribute('aria-label', spec.text ? `${t('calligraphy.editTitle')}: ${spec.text}` : t('calligraphy.editTitle'));
     const draw = () => {
       this.dom.innerHTML = sanitizeHtml(calligraphyHtml(content));
       // drawn as text until the engine has the font: draw again when it does
@@ -253,16 +274,22 @@ class CalligraphyView implements NodeView {
     this.dom.appendChild(pre);
     whenNear(this.dom, draw);
     // CL6: a block that names Quran verses must carry their letters
-    const { spec } = parseCalligraphy(content);
     if (spec.source) {
-      void checkCalligraphyQuran(spec).then((r) => {
-        if (r === 'differs' || r === 'unknown') {
-          this.dom.classList.add('calligraphy-quran-differs');
-          this.dom.title = t(r === 'differs' ? 'calligraphy.quranDiffers' : 'calligraphy.quranUnknown');
-        }
-      });
+      void checkCalligraphyQuran(spec)
+        .then((r) => {
+          if (r === 'differs' || r === 'unknown') {
+            this.dom.classList.add('calligraphy-quran-differs');
+            this.dom.title = t(r === 'differs' ? 'calligraphy.quranDiffers' : 'calligraphy.quranUnknown');
+          }
+        })
+        .catch(() => undefined);
     }
     this.dom.addEventListener('click', (e) => {
+      e.preventDefault();
+      edit();
+    });
+    this.dom.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
       edit();
     });
@@ -694,6 +721,12 @@ export class WordProcessor {
           // alignment, as in Word (Ctrl+E centre, Ctrl+J justify)
           'Mod-e': () => (this.setAlignment(this.info().alignment === 'توسيط' ? null : 'توسيط'), true),
           'Mod-j': () => (this.setAlignment(this.info().alignment === 'ضبط' ? null : 'ضبط'), true),
+          // grow / shrink the selected text one size style, as in Word (Ctrl+Shift+> / <;
+          // Ctrl+] / [ already move list items)
+          'Mod->': () => (this.stepCharSize(1), true),
+          'Mod-<': () => (this.stepCharSize(-1), true),
+          'Mod-Shift-.': () => (this.stepCharSize(1), true),
+          'Mod-Shift-,': () => (this.stepCharSize(-1), true),
           'Mod-u': () => {
             this.toggleUnderline();
             return true;
@@ -915,7 +948,7 @@ export class WordProcessor {
   redo() {
     this.run(redo);
   }
-  toggleMark(name: 'strong' | 'em' | 'strike') {
+  toggleMark(name: 'strong' | 'em' | 'strike' | 'code') {
     this.run(toggleMark(S.marks[name] as MarkType));
   }
 
@@ -928,8 +961,14 @@ export class WordProcessor {
           // an alignment held as the style moves beside the new style, so it is kept
           const cur = node.attrs.style as string | null;
           const extra = node.attrs.extra as { classes?: string[]; style?: string } | null;
-          if (cur && ALIGN_NAMES.includes(cur) && name && !ALIGN_NAMES.includes(name)) {
+          if (cur && PARAGRAPH_MODIFIERS.includes(cur) && name && !PARAGRAPH_MODIFIERS.includes(name)) {
             tr.setNodeMarkup(pos, undefined, { ...node.attrs, style: name, extra: { ...(extra ?? {}), classes: [...(extra?.classes ?? []), cur] } });
+          } else if (!name && cur && PARAGRAPH_MODIFIERS.includes(cur)) {
+            // no own style to remove: the alignment / spacing / indent stays
+          } else if (!name && extra?.classes?.length) {
+            // the own style goes; the first name beside it takes its place
+            const [first, ...rest] = extra.classes;
+            tr.setNodeMarkup(pos, undefined, { ...node.attrs, style: first, extra: rest.length || extra.style ? { ...(extra.style ? { style: extra.style } : {}), classes: rest } : null });
           } else tr.setNodeMarkup(pos, undefined, { ...node.attrs, style: name });
         }
         return !node.isTextblock;
@@ -944,14 +983,54 @@ export class WordProcessor {
    * style beside the paragraph's own style; null removes it.
    */
   setAlignment(name: string | null) {
+    this.setParagraphModifier(ALIGN_NAMES, name);
+  }
+
+  /** Switch a paragraph style that sits beside the paragraph's own (borders, first-line indent …) on or off. */
+  toggleParagraphStyle(name: string) {
+    const on = this.info().paragraphNames.includes(name);
+    this.setParagraphModifier([name], on ? null : name);
+  }
+
+  /** Put the caret's block in a block quote, or take it out (Word's quote button). */
+  toggleQuote() {
+    this.run(turnInto(blockKind(this.view.state) === 'quote' ? 'paragraph' : 'quote'));
+  }
+
+  /** Line spacing (a LINE_SPACING_STYLES name, null = the style's own). */
+  setLineSpacing(name: string | null) {
+    this.setParagraphModifier(SPACING_NAMES, name);
+  }
+
+  /**
+   * Increase / decrease indent: a list item moves a level in or out; a
+   * paragraph steps through the indent styles (INDENT_STYLES).
+   */
+  stepIndent(dir: 1 | -1) {
+    const info = this.info();
+    if (info.list) {
+      this.run(dir > 0 ? sinkListItem(S.nodes.list_item) : liftListItem(S.nodes.list_item));
+      return;
+    }
+    const i = info.indent ? INDENT_NAMES.indexOf(info.indent) : -1;
+    const next = Math.max(-1, Math.min(INDENT_NAMES.length - 1, i + dir));
+    this.setParagraphModifier(INDENT_NAMES, next < 0 ? null : INDENT_NAMES[next]);
+  }
+
+  /**
+   * Set one name of a family of paragraph styles (alignment, spacing, indent)
+   * beside each selected paragraph's own style, replacing the family's other
+   * names; null removes the family's name.
+   */
+  private setParagraphModifier(family: readonly string[], name: string | null) {
     this.run((state, dispatch) => {
       const tr = state.tr;
       state.doc.nodesBetween(state.selection.from, state.selection.to, (node, pos) => {
         if (!node.isTextblock) return true;
         const extra = node.attrs.extra as { classes?: string[]; style?: string } | null;
         let style = node.attrs.style as string | null;
-        const classes = (extra?.classes ?? []).filter((c) => !ALIGN_NAMES.includes(c));
-        if (style && ALIGN_NAMES.includes(style)) style = classes.shift() ?? null;
+        const classes = (extra?.classes ?? []).filter((c) => !family.includes(c));
+        if (style && family.includes(style)) style = classes.shift() ?? null;
         if (name) {
           if (style) classes.push(name);
           else style = name;
@@ -1103,6 +1182,71 @@ export class WordProcessor {
         const style = m?.attrs.extra?.style as string | undefined;
         let list = names(m);
         list = all ? list.filter((x) => x !== name) : list.includes(name) ? list : [...list, name];
+        tr.removeMark(a, b, type);
+        if (list.length)
+          tr.addMark(a, b, type.create({ name: list[0], extra: list.length > 1 || style ? { classes: list.slice(1), ...(style ? { style } : {}) } : null }));
+      });
+      if (dispatch) dispatch(tr);
+      return true;
+    });
+  }
+
+  /**
+   * Grow / shrink the selected text one step (Word's A↑ / A↓): the size
+   * character styles (SIZE_STYLES), one at a time, beside the span's others.
+   */
+  stepCharSize(dir: 1 | -1) {
+    const cur = this.info().charSize;
+    const i = SIZE_STEPS.indexOf(cur);
+    const next = SIZE_STEPS[Math.max(0, Math.min(SIZE_STEPS.length - 1, (i < 0 ? 1 : i) + dir))];
+    this.setCharFamily(SIZE_NAMES, next);
+  }
+
+  /** Remove every character style except the ribbon's own (underline, size): the character-style box's "none". */
+  clearCharStyles(keep: readonly string[]) {
+    this.run((state, dispatch) => {
+      const { from, to, empty } = state.selection;
+      if (empty) return false;
+      const type = S.marks.char_style;
+      const tr = state.tr;
+      state.doc.nodesBetween(from, to, (n, pos) => {
+        if (!n.isText) return;
+        const m = type.isInSet(n.marks);
+        if (!m) return;
+        const a = Math.max(from, pos);
+        const b = Math.min(to, pos + n.nodeSize);
+        const style = m.attrs.extra?.style as string | undefined;
+        const list = [String(m.attrs.name), ...((m.attrs.extra?.classes as string[] | undefined) ?? [])].filter((x) => keep.includes(x));
+        // a span with direct formatting (style="…") and no style left keeps its mark: never drop what the note holds
+        if (!list.length && style) return;
+        tr.removeMark(a, b, type);
+        if (list.length)
+          tr.addMark(a, b, type.create({ name: list[0], extra: list.length > 1 || style ? { classes: list.slice(1), ...(style ? { style } : {}) } : null }));
+      });
+      if (dispatch) dispatch(tr);
+      return true;
+    });
+  }
+
+  /** Put one name of a family of character styles on the selection (null removes the family). */
+  setCharStyleIn(family: readonly string[], name: string | null) {
+    this.setCharFamily(family, name);
+  }
+
+  private setCharFamily(family: readonly string[], name: string | null) {
+    this.run((state, dispatch) => {
+      const { from, to, empty } = state.selection;
+      if (empty) return false;
+      const type = S.marks.char_style;
+      const tr = state.tr;
+      state.doc.nodesBetween(from, to, (n, pos) => {
+        if (!n.isText) return;
+        const a = Math.max(from, pos);
+        const b = Math.min(to, pos + n.nodeSize);
+        const m = type.isInSet(n.marks);
+        const style = m?.attrs.extra?.style as string | undefined;
+        const list = (m ? [String(m.attrs.name), ...((m.attrs.extra?.classes as string[] | undefined) ?? [])] : []).filter((x) => !family.includes(x));
+        if (name) list.push(name);
         tr.removeMark(a, b, type);
         if (list.length)
           tr.addMark(a, b, type.create({ name: list[0], extra: list.length > 1 || style ? { classes: list.slice(1), ...(style ? { style } : {}) } : null }));
@@ -1370,6 +1514,10 @@ export class WordProcessor {
   wordCount(): number {
     let n = 0;
     this.view.state.doc.descendants((node) => {
+      if (node.type === S.nodes.calligraphy) {
+        n += specWords(parseCalligraphy(node.attrs.content).spec.text).length;
+        return false;
+      }
       if (node.isText) n += node.text!.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
       return true;
     });
@@ -1893,6 +2041,12 @@ export class WordProcessor {
         const names = [block.attrs.style, ...((block.attrs.extra?.classes as string[] | undefined) ?? [])];
         return names.find((n) => n && ALIGN_NAMES.includes(n)) ?? null;
       })(),
+      lineSpacing: block.isTextblock ? [block.attrs.style, ...((block.attrs.extra?.classes as string[] | undefined) ?? [])].find((n) => n && SPACING_NAMES.includes(n)) ?? null : null,
+      indent: block.isTextblock ? [block.attrs.style, ...((block.attrs.extra?.classes as string[] | undefined) ?? [])].find((n) => n && INDENT_NAMES.includes(n)) ?? null : null,
+      charSize: charStyles.find((n) => SIZE_NAMES.includes(n)) ?? null,
+      paragraphNames: block.isTextblock ? [block.attrs.style, ...((block.attrs.extra?.classes as string[] | undefined) ?? [])].filter((n): n is string => !!n) : [],
+      code: has('code'),
+      quote: blockKind(state) === 'quote',
       painting: !!this.painter,
       underline: has('underline'),
       strong: has('strong'),

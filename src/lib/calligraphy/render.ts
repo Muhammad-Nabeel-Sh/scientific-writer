@@ -2,40 +2,72 @@
  * Calligraphy block → HTML (CL3/CL4), shared by the Markdown renderer
  * (preview, Publish, HTML export) and the editor's node view.
  */
+import { get } from 'svelte/store';
 import { escapeHtml } from '$lib/md/env';
 import { getFont } from './fonts';
-import { composeNow } from './engine';
-import { dividerSvg, getOrnament } from './ornaments';
-import { parseCalligraphy, specColor, type CalligraphySpec } from './spec';
+import { calligraphyVersion, composeNow } from './engine';
+import { balanceTiers, tierCount } from './compose';
+import { dividerSvg, getOrnament, isFrameId } from './ornaments';
+import { CUSTOM_FRAME, MAX_CALLIGRAPHY_CHARS, isDividerFrame, isOrnamentOnly, parseCalligraphy, specColor, specFrameColor, specLines, type CalligraphySpec } from './spec';
 
-/** The text in its font, while the engine loads or for fonts it cannot shape (WOFF2-only Amiri). */
+/** Split words into the tiers the drawing would use (character widths are a good fallback). */
+function fallbackTiers(words: string[]): string[][] {
+  if (words.length < 2) return [words];
+  const groups = balanceTiers(words.map((w) => w.length), tierCount(words.length), 1);
+  return groups.map((g) => g.map((i) => words[i]));
+}
+
+/** The text in its font, while the engine loads or for fonts it cannot shape (missing/broken file). */
 export function fallbackHtml(spec: CalligraphySpec): string {
   const family = getFont(spec.font)?.family;
-  const words = spec.text.split(/\s+/).filter(Boolean);
-  const text =
+  const shown = spec.text.length > MAX_CALLIGRAPHY_CHARS ? `${spec.text.slice(0, MAX_CALLIGRAPHY_CHARS)}…` : spec.text;
+  const words = shown.split(/\s+/).filter(Boolean);
+  const explicit = specLines(shown);
+  const lines =
     spec.layout === 'stack' && words.length > 1
-      ? [words.slice(0, Math.ceil(words.length / 2)), words.slice(Math.ceil(words.length / 2))].map((w) => escapeHtml(w.join(' '))).join('<br>')
-      : escapeHtml(spec.text);
+      ? fallbackTiers(words)
+      : spec.layout === 'lines' && explicit.length > 1
+        ? explicit.map((line) => line.split(/\s+/).filter(Boolean))
+        : spec.layout === 'poem' && explicit.length > 1
+          ? explicit.map((line) => line.split(/\s+/).filter(Boolean))
+          : spec.layout === 'vertical' && words.length > 1
+            ? words.map((w) => [w])
+            : [words];
+  const text = lines.map((line) => escapeHtml(line.join(' '))).join('<br>');
   const style = [
     family ? `font-family: '${family}', var(--font-serif, serif)` : '',
     `color: ${specColor(spec)}`,
+    // the drawing scales with `size`, so the fallback does too
+    `font-size: ${((2.2 * spec.size) / 100).toFixed(2)}em`,
     spec.features.length ? `font-feature-settings: ${spec.features.map((f) => `"${f}" 1`).join(', ')}` : '',
   ]
     .filter(Boolean)
     .join('; ');
-  return `<div class="calligraphy-text" dir="rtl" style="${style}">${text}</div>`;
+  return `<div class="calligraphy-text" dir="${spec.dir}" style="${style}">${text}</div>`;
 }
 
-/** The block's figure; `data-calligraphy` carries the settings for exports and the editor. */
+const htmlCache = new Map<string, string>();
+const HTML_CACHE_LIMIT = 500;
+
+/** The block's figure; settings live in the fence and are re-parsed by exports. */
 export function calligraphyHtml(content: string): string {
+  const cacheKey = `${get(calligraphyVersion)}\u0000${content}`;
+  const hit = htmlCache.get(cacheKey);
+  if (hit !== undefined) return hit;
+
   const { spec, problems } = parseCalligraphy(content);
   const width = `width: ${spec.size}%`;
   const ornament = spec.frame ? getOrnament(spec.frame) : undefined;
+  const allProblems = [...problems];
+  if (!getFont(spec.font)) allProblems.push(`الخط غير معروف: ${spec.font}`);
+  if (spec.frame && !isFrameId(spec.frame) && !ornament) allProblems.push(`الزخرفة غير معروفة: ${spec.frame}`);
+  if (spec.frame === CUSTOM_FRAME && !spec.framePath) allProblems.push('مسار الزخرفة المخصصة مفقود');
+  if (ornament?.kind === 'divider' && spec.text) allProblems.push('الزخرفة الفاصلة لا ترسم النص');
   let inner: string;
   let state = 'drawn';
   if (ornament?.kind === 'divider') {
-    inner = dividerSvg(ornament.id, specColor(spec), ornament.labelAr) ?? '';
-  } else if (!spec.text) {
+    inner = dividerSvg(ornament.id, specFrameColor(spec), ornament.labelAr) ?? '';
+  } else if (!spec.text.trim() && !isOrnamentOnly(spec)) {
     inner = '';
     state = 'empty';
   } else {
@@ -46,9 +78,11 @@ export function calligraphyHtml(content: string): string {
       state = 'text';
     }
   }
-  const note = problems.length ? ` title="${escapeHtml(problems.join(' · '))}"` : '';
-  return (
+  const note = allProblems.length ? ` title="${escapeHtml(allProblems.join(' · '))}"` : '';
+  const html =
     `<figure class="calligraphy-block calligraphy-${spec.layout}" data-state="${state}" data-font="${escapeHtml(spec.font)}"${note}>` +
-    `<div class="calligraphy-art" style="${width}">${inner}</div></figure>\n`
-  );
+    `<div class="calligraphy-art" style="${width}">${inner}</div></figure>\n`;
+  if (htmlCache.size > HTML_CACHE_LIMIT) htmlCache.clear();
+  htmlCache.set(cacheKey, html);
+  return html;
 }

@@ -5,18 +5,27 @@
  * searches the text exactly as written. Matches are highlighted as decorations
  * (never written into the note); replacing is one undo step.
  */
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
+import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
+import { parseCalligraphy, serializeCalligraphy } from '$lib/calligraphy/spec';
 
 export interface FindOptions {
   exact: boolean;
   wholeWord: boolean;
 }
 
+export interface CalligraphyMatchInfo {
+  nodePos: number;
+  textFrom: number;
+  textTo: number;
+}
+
 export interface Match {
   from: number;
   to: number;
+  /** A calligraphy atom match: the node is selected and its fence content is replaced. */
+  calligraphy?: CalligraphyMatchInfo;
 }
 
 const IGNORED = /[ً-ٰٟـۖ-ۭ]/;
@@ -37,12 +46,36 @@ export function foldText(s: string, exact: boolean): { text: string; map: number
 
 const WORD = /[\p{L}\p{N}\p{M}_]/u;
 
-/** All matches of `query` in the document's text blocks, in order. */
+/** All matches of `query` in the document's text blocks and calligraphy blocks, in order. */
 export function findAll(doc: PMNode, query: string, o: FindOptions): Match[] {
   const q = foldText(query, o.exact).text;
   if (!q) return [];
   const out: Match[] = [];
+  const pushStringMatches = (raw: string, add: (a: number, end: number) => void) => {
+    const { text, map } = foldText(raw, o.exact);
+    let from = 0;
+    for (;;) {
+      const k = text.indexOf(q, from);
+      if (k < 0) break;
+      const a = map[k];
+      const b = map[k + q.length - 1];
+      // a trailing diacritic belongs to the last letter found
+      let end = b + 1;
+      while (!o.exact && end < raw.length && IGNORED.test(raw[end])) end++;
+      const before = raw[a - 1];
+      const after = raw[end];
+      if (!o.wholeWord || ((!before || !WORD.test(before)) && (!after || !WORD.test(after)))) add(a, end);
+      from = k + Math.max(1, q.length);
+    }
+  };
   doc.descendants((node, pos) => {
+    if (node.type.name === 'calligraphy') {
+      const text = parseCalligraphy(node.attrs.content).spec.text;
+      pushStringMatches(text, (a, end) => {
+        out.push({ from: pos, to: pos + node.nodeSize, calligraphy: { nodePos: pos, textFrom: a, textTo: end } });
+      });
+      return false;
+    }
     if (!node.isTextblock) return true;
     // the block's text with atoms as one placeholder character, and each character's document position
     let raw = '';
@@ -58,23 +91,9 @@ export function findAll(doc: PMNode, query: string, o: FindOptions): Match[] {
         at.push(pos + 1 + offset);
       }
     });
-    const { text, map } = foldText(raw, o.exact);
-    let from = 0;
-    for (;;) {
-      const k = text.indexOf(q, from);
-      if (k < 0) break;
-      const a = map[k];
-      const b = map[k + q.length - 1];
-      // a trailing diacritic belongs to the last letter found
-      let end = b + 1;
-      while (!o.exact && end < raw.length && IGNORED.test(raw[end])) end++;
-      const before = raw[a - 1];
-      const after = raw[end];
-      if (!o.wholeWord || ((!before || !WORD.test(before)) && (!after || !WORD.test(after)))) {
-        out.push({ from: at[a], to: (at[end - 1] ?? at[b]) + 1 });
-      }
-      from = k + Math.max(1, q.length);
-    }
+    pushStringMatches(raw, (a, end) => {
+      out.push({ from: at[a], to: (at[end - 1] ?? at[a]) + 1 });
+    });
     return false;
   });
   return out;
@@ -91,7 +110,11 @@ export const findKey = new PluginKey<FindState>('find');
 function decorate(doc: PMNode, matches: Match[], current: number): DecorationSet {
   return DecorationSet.create(
     doc,
-    matches.map((m, i) => Decoration.inline(m.from, m.to, { class: i === current ? 'wp-find wp-find-current' : 'wp-find' })),
+    matches.map((m, i) => {
+      const cls = i === current ? 'wp-find wp-find-current' : 'wp-find';
+      // a calligraphy block is an atom: highlight the node, not a text range
+      return m.calligraphy ? Decoration.node(m.calligraphy.nodePos, m.to, { class: cls }) : Decoration.inline(m.from, m.to, { class: cls });
+    }),
   );
 }
 
@@ -127,10 +150,33 @@ export function step(state: EditorState, dir: 1 | -1): Transaction | null {
   if (!s || !s.matches.length) return null;
   const current = (s.current + dir + s.matches.length) % s.matches.length;
   const m = s.matches[current];
+  const selection = m.calligraphy ? NodeSelection.create(state.doc, m.calligraphy.nodePos) : TextSelection.create(state.doc, m.from, m.to);
   return state.tr
     .setMeta(findKey, { matches: s.matches, current })
-    .setSelection(TextSelection.create(state.doc, m.from, m.to))
+    .setSelection(selection)
     .scrollIntoView();
+}
+
+/** Rewrite matched text inside one calligraphy fence, right to left, as one node-markup change. */
+function replaceCalligraphyMatches(
+  state: EditorState,
+  matches: CalligraphyMatchInfo[],
+  replacement: string,
+  tr: Transaction,
+): boolean {
+  const first = matches[0];
+  if (!first) return false;
+  const node = state.doc.nodeAt(first.nodePos);
+  if (node?.type.name !== 'calligraphy') return false;
+  const parsed = parseCalligraphy(node.attrs.content);
+  let text = parsed.spec.text;
+  for (const m of [...matches].sort((a, b) => b.textFrom - a.textFrom)) {
+    if (m.textFrom < 0 || m.textTo > text.length || m.textFrom > m.textTo) return false;
+    text = text.slice(0, m.textFrom) + replacement + text.slice(m.textTo);
+  }
+  const content = serializeCalligraphy({ ...parsed.spec, text });
+  tr.setNodeMarkup(first.nodePos, undefined, { ...node.attrs, content });
+  return true;
 }
 
 /** Replace the current match (then the next one is current). */
@@ -138,10 +184,15 @@ export function replaceCurrent(state: EditorState, replacement: string): Transac
   const s = findKey.getState(state);
   if (!s || s.current < 0 || !s.matches[s.current]) return null;
   const m = s.matches[s.current];
-  const tr = state.tr.insertText(replacement, m.from, m.to);
+  const tr = state.tr;
+  if (m.calligraphy) {
+    if (!replaceCalligraphyMatches(state, [m.calligraphy], replacement, tr)) return null;
+  } else {
+    tr.insertText(replacement, m.from, m.to);
+  }
   const matches = s.matches
     .filter((_, i) => i !== s.current)
-    .map((x) => ({ from: tr.mapping.map(x.from), to: tr.mapping.map(x.to) }));
+    .map((x) => ({ ...x, from: tr.mapping.map(x.from), to: tr.mapping.map(x.to) }));
   const current = matches.length ? Math.min(s.current, matches.length - 1) : -1;
   return tr.setMeta(findKey, { matches, current });
 }
@@ -151,7 +202,27 @@ export function replaceAll(state: EditorState, replacement: string): { tr: Trans
   const s = findKey.getState(state);
   if (!s || !s.matches.length) return null;
   const tr = state.tr;
-  for (let i = s.matches.length - 1; i >= 0; i--) tr.insertText(replacement, s.matches[i].from, s.matches[i].to);
+  const calligraphyGroups = new Map<number, CalligraphyMatchInfo[]>();
+  for (const m of s.matches) {
+    const info = m.calligraphy;
+    if (!info) continue;
+    const group = calligraphyGroups.get(info.nodePos) ?? [];
+    group.push(info);
+    calligraphyGroups.set(info.nodePos, group);
+  }
+  const handledCalligraphy = new Set<number>();
+  for (let i = s.matches.length - 1; i >= 0; i--) {
+    const m = s.matches[i];
+    const info = m.calligraphy;
+    if (info) {
+      if (handledCalligraphy.has(info.nodePos)) continue;
+      handledCalligraphy.add(info.nodePos);
+      const group = calligraphyGroups.get(info.nodePos);
+      if (group) replaceCalligraphyMatches(state, group, replacement, tr);
+    } else {
+      tr.insertText(replacement, m.from, m.to);
+    }
+  }
   return { tr: tr.setMeta(findKey, { matches: [], current: -1 }), count: s.matches.length };
 }
 

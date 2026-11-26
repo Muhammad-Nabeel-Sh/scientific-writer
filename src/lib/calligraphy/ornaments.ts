@@ -4,6 +4,7 @@
  * its colour, so they print the same on paper in both themes.
  */
 import type { BBox } from './compose';
+import { CUSTOM_FRAME } from './spec';
 
 export interface Ornament {
   id: string;
@@ -12,23 +13,38 @@ export interface Ornament {
   kind: 'frame' | 'divider';
 }
 
+/** `custom` frames use `spec.framePath` (0–100 coordinates) instead of an id. */
+export { CUSTOM_FRAME };
+
 export const ORNAMENTS: Ornament[] = [
   { id: 'rule', labelAr: 'خطّان فوق وتحت', kind: 'frame' },
   { id: 'border', labelAr: 'إطار مزدوج', kind: 'frame' },
   { id: 'sarlawh', labelAr: 'سرلوح (خرطوشة)', kind: 'frame' },
   { id: 'medallion', labelAr: 'شمسة', kind: 'frame' },
+  { id: 'corner', labelAr: 'إطار بزوايا مزخرفة', kind: 'frame' },
+  { id: 'knotwork', labelAr: 'إطار تعاشقي', kind: 'frame' },
+  { id: 'floral', labelAr: 'إطار نباتي', kind: 'frame' },
+  { id: 'seal', labelAr: 'خاتم بيضاوي', kind: 'frame' },
   { id: 'divider-star', labelAr: 'فاصل بنجمة', kind: 'divider' },
   { id: 'divider-knot', labelAr: 'فاصل بعقدة', kind: 'divider' },
+  { id: 'divider-floral', labelAr: 'فاصل نباتي', kind: 'divider' },
+  { id: 'divider-geometric', labelAr: 'فاصل هندسي', kind: 'divider' },
+  { id: 'divider-seal', labelAr: 'فاصل بخاتم', kind: 'divider' },
 ];
 
 export function getOrnament(id: string): Ornament | undefined {
   return ORNAMENTS.find((o) => o.id === id);
 }
 
+/** A frame id the editor understands: a built-in frame, or `custom` with a path. */
+export function isFrameId(id: string): boolean {
+  return id === CUSTOM_FRAME || ORNAMENTS.some((o) => o.id === id && o.kind === 'frame');
+}
+
 const r1 = (n: number) => +n.toFixed(1);
 
 /** An eight-pointed star (two squares) centred at (cx, cy). */
-function star(cx: number, cy: number, r: number): string {
+export function starPath(cx: number, cy: number, r: number): string {
   const pts: string[] = [];
   for (let i = 0; i < 16; i++) {
     const rad = ((i * 22.5 - 90) * Math.PI) / 180;
@@ -38,16 +54,35 @@ function star(cx: number, cy: number, r: number): string {
   return `M${pts.join('L')}Z`;
 }
 
+function expand(box: BBox, by: number): BBox {
+  return { minX: box.minX - by, minY: box.minY - by, maxX: box.maxX + by, maxY: box.maxY + by };
+}
+
+/** A ring of small dots. */
+function dotRing(cx: number, cy: number, radius: number, count: number, dot: number, color: string): string {
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = (i * 2 * Math.PI) / count;
+    out.push(`<circle cx="${r1(cx + radius * Math.cos(a))}" cy="${r1(cy + radius * Math.sin(a))}" r="${r1(dot)}" fill="${color}"/>`);
+  }
+  return out.join('');
+}
+
+export interface FrameOptions {
+  /** Stroke width as a percentage of the em (default 2.5). */
+  width?: number;
+}
+
 /**
  * Draw frame `id` around `box` (composition units). Returns the SVG elements
  * (drawn under the text) and the enlarged box. Unknown ids draw nothing.
  */
-export function drawFrame(id: string, box: BBox, color: string, em: number): { svg: string; box: BBox } | null {
+export function drawFrame(id: string, box: BBox, color: string, em: number, options: FrameOptions = {}): { svg: string; box: BBox } | null {
   const w = box.maxX - box.minX;
   const h = box.maxY - box.minY;
   const cx = (box.minX + box.maxX) / 2;
   const cy = (box.minY + box.maxY) / 2;
-  const sw = r1(em * 0.025);
+  const sw = r1(em * Math.min(8, Math.max(0.5, options.width ?? 2.5)) * 0.01);
   const stroke = `fill="none" stroke="${color}" stroke-width="${sw}"`;
   switch (id) {
     case 'rule': {
@@ -69,7 +104,7 @@ export function drawFrame(id: string, box: BBox, color: string, em: number): { s
         [box.minX - p2, box.maxY + p2],
         [box.maxX + p2, box.maxY + p2],
       ]
-        .map(([x, y]) => `<path fill="${color}" d="${star(x, y, em * 0.12)}"/>`)
+        .map(([x, y]) => `<path fill="${color}" d="${starPath(x, y, em * 0.12)}"/>`)
         .join('');
       const out = p2 + em * 0.12;
       return { svg: rect(p1) + rect(p2) + corners, box: { minX: box.minX - out, minY: box.minY - out, maxX: box.maxX + out, maxY: box.maxY + out } };
@@ -87,7 +122,7 @@ export function drawFrame(id: string, box: BBox, color: string, em: number): { s
         return `M${r1(l)} ${r1(cy)}Q${r1(l + tip * 0.6)} ${r1(t)} ${r1(l + tip * 1.4)} ${r1(t)}L${r1(r - tip * 1.4)} ${r1(t)}Q${r1(r - tip * 0.6)} ${r1(t)} ${r1(r)} ${r1(cy)}Q${r1(r - tip * 0.6)} ${r1(b)} ${r1(r - tip * 1.4)} ${r1(b)}L${r1(l + tip * 1.4)} ${r1(b)}Q${r1(l + tip * 0.6)} ${r1(b)} ${r1(l)} ${r1(cy)}Z`;
       };
       const ends = [box.minX - padX * 1.3 - em * 0.15, box.maxX + padX * 1.3 + em * 0.15]
-        .map((x) => `<path fill="${color}" d="${star(x, cy, em * 0.14)}"/>`)
+        .map((x) => `<path fill="${color}" d="${starPath(x, cy, em * 0.14)}"/>`)
         .join('');
       const out = { minX: box.minX - padX * 1.3 - em * 0.3, maxX: box.maxX + padX * 1.3 + em * 0.3, minY: box.minY - padY * 1.3, maxY: box.maxY + padY * 1.3 };
       return { svg: `<path ${stroke} d="${shape(1.3)}"/><path ${stroke} d="${shape(1)}"/>` + ends, box: out };
@@ -109,8 +144,135 @@ export function drawFrame(id: string, box: BBox, color: string, em: number): { s
         box: { minX: cx - outR, maxX: cx + outR, minY: cy - outR, maxY: cy + outR },
       };
     }
+    case 'corner': {
+      // a fine rule with bracketed corners and rosettes
+      const p = em * 0.38;
+      const bracket = em * 0.55;
+      const x1 = box.minX - p;
+      const y1 = box.minY - p;
+      const x2 = box.maxX + p;
+      const y2 = box.maxY + p;
+      const corners = [
+        [x1, y1, 1, 1],
+        [x2, y1, -1, 1],
+        [x1, y2, 1, -1],
+        [x2, y2, -1, -1],
+      ]
+        .map(([x, y, sx, sy]) => `<path ${stroke} d="M${r1(x + sx * bracket)} ${r1(y)}L${r1(x)} ${r1(y)}L${r1(x)} ${r1(y + sy * bracket)}"/>`)
+        .join('');
+      const rosettes = [
+        [x1, y1],
+        [x2, y1],
+        [x1, y2],
+        [x2, y2],
+      ]
+        .map(([x, y]) => `<path fill="${color}" d="${starPath(x, y, em * 0.1)}"/>`)
+        .join('');
+      const out = bracket + em * 0.12;
+      return { svg: `<rect x="${r1(x1)}" y="${r1(y1)}" width="${r1(w + 2 * p)}" height="${r1(h + 2 * p)}" ${stroke}/>` + corners + rosettes, box: expand(box, out) };
+    }
+    case 'knotwork': {
+      // two rules with a braid of small loops between them
+      const p1 = em * 0.3;
+      const p2 = em * 0.58;
+      const rect = (p: number) => `<rect x="${r1(box.minX - p)}" y="${r1(box.minY - p)}" width="${r1(w + 2 * p)}" height="${r1(h + 2 * p)}" ${stroke}/>`;
+      const braid: string[] = [];
+      const step = em * 0.42;
+      for (let x = box.minX - p1 + step / 2; x < box.maxX + p1; x += step) {
+        for (const y of [box.minY - (p1 + p2) / 2, box.maxY + (p1 + p2) / 2]) {
+          braid.push(`<ellipse cx="${r1(x)}" cy="${r1(y)}" rx="${r1(step * 0.32)}" ry="${r1(em * 0.09)}" ${stroke}/>`);
+        }
+      }
+      for (let y = box.minY - p1 + step / 2; y < box.maxY + p1; y += step) {
+        for (const x of [box.minX - (p1 + p2) / 2, box.maxX + (p1 + p2) / 2]) {
+          braid.push(`<ellipse cx="${r1(x)}" cy="${r1(y)}" rx="${r1(em * 0.09)}" ry="${r1(step * 0.32)}" ${stroke}/>`);
+        }
+      }
+      const out = p2 + em * 0.1;
+      return { svg: rect(p1) + rect(p2) + braid.join(''), box: expand(box, out) };
+    }
+    case 'floral': {
+      // scalloped vine with rosette corners
+      const p = em * 0.45;
+      const l = box.minX - p;
+      const r = box.maxX + p;
+      const t = box.minY - p;
+      const b = box.maxY + p;
+      const scallop = em * 0.34;
+      const top: string[] = [];
+      const bottom: string[] = [];
+      for (let x = l; x < r; x += scallop * 2) {
+        const x2 = Math.min(r, x + scallop * 2);
+        const mid = (x + x2) / 2;
+        top.push(`Q${r1(mid)} ${r1(t - scallop)} ${r1(x2)} ${r1(t)}`);
+      }
+      for (let x = r; x > l; x -= scallop * 2) {
+        const x2 = Math.max(l, x - scallop * 2);
+        const mid = (x + x2) / 2;
+        bottom.push(`Q${r1(mid)} ${r1(b + scallop)} ${r1(x2)} ${r1(b)}`);
+      }
+      const left: string[] = [];
+      const right: string[] = [];
+      for (let y = t; y < b; y += scallop * 2) {
+        const y2 = Math.min(b, y + scallop * 2);
+        const mid = (y + y2) / 2;
+        right.push(`Q${r1(r + scallop)} ${r1(mid)} ${r1(r)} ${r1(y2)}`);
+      }
+      for (let y = b; y > t; y -= scallop * 2) {
+        const y2 = Math.max(t, y - scallop * 2);
+        const mid = (y + y2) / 2;
+        left.push(`Q${r1(l - scallop)} ${r1(mid)} ${r1(l)} ${r1(y2)}`);
+      }
+      const vine = `M${r1(l)} ${r1(t)}${top.join('')}${right.join('')}${bottom.join('')}${left.join('')}Z`;
+      const rosettes = [
+        [l, t],
+        [r, t],
+        [l, b],
+        [r, b],
+      ]
+        .map(([x, y]) => `<circle cx="${r1(x)}" cy="${r1(y)}" r="${r1(em * 0.11)}" ${stroke}/>` + dotRing(x, y, em * 0.2, 6, em * 0.025, color))
+        .join('');
+      return { svg: `<path ${stroke} d="${vine}"/>` + rosettes, box: expand(box, p + scallop + em * 0.22) };
+    }
+    case 'seal': {
+      // an oval stamp with an inner rule and a ring of dots
+      const rx = w / 2 + em * 0.5;
+      const ry = h / 2 + em * 0.38;
+      const out = Math.max(rx, ry) + em * 0.1;
+      return {
+        svg:
+          `<ellipse cx="${r1(cx)}" cy="${r1(cy)}" rx="${r1(rx)}" ry="${r1(ry)}" ${stroke}/>` +
+          `<ellipse cx="${r1(cx)}" cy="${r1(cy)}" rx="${r1(rx - em * 0.18)}" ry="${r1(ry - em * 0.18)}" ${stroke}/>` +
+          dotRing(cx, cy, Math.max(0, Math.min(rx, ry) - em * 0.08), 28, em * 0.025, color),
+        box: { minX: cx - out, maxX: cx + out, minY: cy - out, maxY: cy + out },
+      };
+    }
   }
   return null;
+}
+
+/**
+ * Draw a custom frame path in 0–100 coordinates. (0,0) is the top-left of a
+ * box around the text with a 0.5em margin, (100,100) its bottom-right.
+ */
+export function drawCustomFrame(path: string, box: BBox, color: string, em: number, options: FrameOptions = {}): { svg: string; box: BBox } | null {
+  const pad = em * 0.5;
+  const outer = expand(box, pad);
+  const sx = (outer.maxX - outer.minX) / 100;
+  const sy = (outer.maxY - outer.minY) / 100;
+  const sw = r1(em * Math.min(8, Math.max(0.5, options.width ?? 2.5)) * 0.01);
+  let drew = false;
+  const d = path.replace(/([MLQCZ])([^MLQCZ]*)/g, (_s, cmd: string, args: string) => {
+    const n = args.trim() ? args.trim().split(/[\s,]+/).map(Number) : [];
+    const out: number[] = [];
+    for (let i = 0; i + 1 < n.length; i += 2) {
+      out.push(r1(outer.minX + n[i] * sx), r1(outer.minY + n[i + 1] * sy));
+      drew = true;
+    }
+    return cmd + out.join(' ');
+  });
+  if (!drew) return null;
+  return { svg: `<path fill="none" stroke="${color}" stroke-width="${sw}" d="${d}"/>`, box: outer };
 }
 
 /** A stand-alone divider (one em high, `width` em wide) as a complete SVG. */
@@ -124,8 +286,8 @@ export function dividerSvg(id: string, color: string, label: string): string | n
     body =
       `<line x1="0" x2="${W / 2 - em * 0.7}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-width="${sw}"/>` +
       `<line x1="${W / 2 + em * 0.7}" x2="${W}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-width="${sw}"/>` +
-      `<path fill="${color}" d="${star(W / 2, cy, em * 0.45)}"/>` +
-      `<path fill="${color}" d="${star(W / 2 - em * 1.3, cy, em * 0.18)}"/><path fill="${color}" d="${star(W / 2 + em * 1.3, cy, em * 0.18)}"/>`;
+      `<path fill="${color}" d="${starPath(W / 2, cy, em * 0.45)}"/>` +
+      `<path fill="${color}" d="${starPath(W / 2 - em * 1.3, cy, em * 0.18)}"/><path fill="${color}" d="${starPath(W / 2 + em * 1.3, cy, em * 0.18)}"/>`;
   } else if (id === 'divider-knot') {
     const loops: string[] = [];
     for (let i = -2; i <= 2; i++) {
@@ -136,6 +298,33 @@ export function dividerSvg(id: string, color: string, label: string): string | n
       `<line x1="${em}" x2="${W / 2 - em * 1.9}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-width="${sw}"/>` +
       `<line x1="${W / 2 + em * 1.9}" x2="${W - em}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-width="${sw}"/>` +
       loops.join('');
+  } else if (id === 'divider-floral') {
+    const petals: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      petals.push(`<ellipse cx="${r1(W / 2 + Math.cos(a) * em * 0.55)}" cy="${r1(cy + Math.sin(a) * em * 0.55)}" rx="${em * 0.3}" ry="${em * 0.14}" transform="rotate(${r1((a * 180) / Math.PI)} ${r1(W / 2 + Math.cos(a) * em * 0.55)} ${r1(cy + Math.sin(a) * em * 0.55)})" fill="none" stroke="${color}" stroke-width="${sw}"/>`);
+    }
+    body =
+      `<line x1="0" x2="${W / 2 - em * 1.2}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-width="${sw}"/>` +
+      `<line x1="${W / 2 + em * 1.2}" x2="${W}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-width="${sw}"/>` +
+      `<circle cx="${W / 2}" cy="${cy}" r="${em * 0.22}" fill="${color}"/>` + petals.join('');
+  } else if (id === 'divider-geometric') {
+    const zig: string[] = [];
+    let up = true;
+    for (let x = em; x <= W - em; x += em * 0.5) {
+      zig.push(`${r1(x)} ${r1(cy + (up ? -1 : 1) * em * 0.22)}`);
+      up = !up;
+    }
+    body =
+      `<path d="M${zig.join('L')}" fill="none" stroke="${color}" stroke-width="${sw}"/>` +
+      `<path fill="${color}" d="${starPath(W / 2, cy, em * 0.38)}"/>`;
+  } else if (id === 'divider-seal') {
+    body =
+      `<line x1="0" x2="${W / 2 - em * 1.1}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-width="${sw}"/>` +
+      `<line x1="${W / 2 + em * 1.1}" x2="${W}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-width="${sw}"/>` +
+      `<circle cx="${W / 2}" cy="${cy}" r="${em * 0.62}" fill="none" stroke="${color}" stroke-width="${sw}"/>` +
+      dotRing(W / 2, cy, em * 0.48, 16, em * 0.04, color) +
+      `<path fill="${color}" d="${starPath(W / 2, cy, em * 0.3)}"/>`;
   } else return null;
   return `<svg xmlns="http://www.w3.org/2000/svg" class="calligraphy-divider" viewBox="0 0 ${W} ${em}" role="img" aria-label="${label}">${body}</svg>`;
 }

@@ -23,11 +23,12 @@ Arabic text into outlines, what that costs, and which fonts can ship.
   the render worker the first time a calligraphy block is drawn (CL4), never
   in the main bundle.
 - **Loading:** Emscripten finds the `.wasm` next to `import.meta.url`; in CL4
-  pass `locateFile` with a Vite `?url` import so the bundled file is used.
+  `locateFile` points at `static/harfbuzz/harfbuzz.wasm` (a real static asset,
+  so WebView2 fetches it as `application/wasm`).
 - harfbuzzjs reads TTF/OTF only, not WOFF2. Calligraphy fonts ship as TTF
-  (they are also what Typst and LaTeX need). Amiri ships here only as
-  Google's WOFF2 subsets, so a CL4 Naskh composition needs the full
-  `Amiri-Regular.ttf` added then.
+  (they are also what Typst and LaTeX need). Amiri ships both as the body-text
+  WOFF2 subsets and as a full `static/fonts/calligraphy/amiri/Amiri-Regular.ttf`
+  for HarfBuzz compositions.
 
 ### Rejected: opentype.js
 
@@ -66,7 +67,7 @@ must not be sold alone):
 | Kufi (كوفي) | Reem Kufi (variable, wght 400–700) | geometric Kufi |
 | Nastaliq (نستعليق) | Noto Nastaliq Urdu (variable, wght 400–700) | Urdu-oriented but fine for Persian/Arabic titles |
 | Display (عناوين) | Rakkas | bold display face, ss01–ss09 |
-| Naskh (نسخ) | Amiri (already bundled) | `jalt`, used for body text already |
+| Naskh (نسخ) | Amiri | full TTF for HarfBuzz; the body text still uses the WOFF2 subsets |
 
 Not bundled: **Thuluth and Diwani.** No OFL font of reasonable quality exists
 for either in the Google Fonts collection. These scripts come from workspace
@@ -76,15 +77,44 @@ fonts (users add a licensed font of their own). The registry keeps
 Aref Ruqaa Ink (a COLR colour font, 570 KB) was left out for now: colour
 glyphs need the paint API in CL4 and don't export to LaTeX.
 
-## As built (CL3–CL8)
+## As built (CL3–CL11)
 
 - HarfBuzz runs on the main thread, not in the render worker: a calligraphy
   block is its own editor node (not a protected raw block), and shaping a
   few words takes well under a millisecond once loaded.
-- Manual composition (CL8) is per-word nudge/scale buttons in the dialog,
-  saved as `adjust:` lines; direct dragging on the drawing is a later step.
-- Amiri (Naskh) is bundled only as WOFF2 subsets, so Naskh blocks show as
-  text in the font until a full `Amiri-Regular.ttf` is added.
+- Manual composition (CL8) is per-word nudge/scale buttons **and direct
+  dragging** in the dialog preview, both saved as `adjust:` lines.
+- Letter-level composition (`letters: word.glyph dx dy scale rotate`) uses the
+  per-glyph outlines HarfBuzz returns; each glyph is nudged, scaled and turned
+  about its own centre. The dialog renders every word as `g.cali-word` groups
+  and every glyph as `g.cali-letter`, so a click selects a word or letter and
+  a drag/arrow key moves it.
+- Layouts are `line`, `stack`, `arc`, `circle`, `mirror`, `path`, `vertical`,
+  `poem`, `lines`, `spiral` and `diamond`. `path:` takes absolute M/L/Q/C/Z
+  data in **em units** (y down); words are centred on the path and turned to
+  its tangent. The dialog offers arch/wave/crescent examples.
+- Ornaments add `frameColor`, `frameWidth` (percent of the em),
+  `framePadding` (em), a `background` wash, and `framePath` when
+  `frame: custom` (0–100 coordinates around the text). Built-in frames now
+  include corner brackets, knotwork, floral vine and an oval seal; dividers
+  include floral, geometric and seal variants.
+- **Presets** (`calligraphy/presets.ts`): built-ins cover a gilded basmala, a
+  Naskh title, a Kufi title, a divider, a circular dua, a poem, an arch and a
+  spiral dhikr. The dialog can apply a preset whole, look-only or layout-only,
+  and saves user presets to `{workspace}/calligraphy-presets.json`.
+- A block may set `dir:` (`rtl`/`ltr`), `lang:` (BCP-47) and `weight:`; the
+  weight applies the variable font's `wght` axis (Reem Kufi and Noto Nastaliq
+  expose 400–700), and a static font with a bold file uses it from 600 up.
+  Imported fonts have their GSUB features, variation axes
+  and units-per-em discovered with HarfBuzz (`font-inspect.ts`).
+- The dialog exports the current composition alone as SVG or PNG.
+- Amiri (Naskh) ships as a full TTF, so Naskh blocks are shaped like the other
+  built-ins. Workspace fonts are added from the ribbon's «إضافة خط…» dialog
+  (`FontImportDialog.svelte`), which copies the file and writes
+  `calligraphy.json`.
+- LaTeX exports the drawn composition as TikZ (`latex-tikz.ts`), so layouts,
+  frames, backgrounds and angles survive without Inkscape; only an undrawn
+  block falls back to text in its font.
 
 ## Kashida
 
@@ -94,5 +124,5 @@ Nastaliq are `none` (inserting tatweel into Nastaliq breaks its cascade;
 Kufi elongation looks wrong with a generic tatweel). `jalt` is not used for
 page justification: CSS can only switch it on for a whole run, which swaps
 every eligible letter rather than the few a line needs. A style may still
-switch it on through `fontFeatures`, and CL4 applies it per glyph with
-HarfBuzz inside calligraphy blocks.
+switch it on through `fontFeatures`. Calligraphy blocks can enable `jalt`
+through their `features:` setting; they do not insert tatweel to justify.

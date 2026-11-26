@@ -63,7 +63,9 @@
       "db/hadith.sqlite": "db/hadith.sqlite",
       "resources/hunspell/*": "hunspell/",
       "resources/reference.docx": "reference.docx",
-      "../docs/hadith-json-1.2.0/db/by_book/the_9_books/*.json": "hadith/"
+      "../docs/hadith-json-1.2.0/db/by_book/the_9_books/*.json": "hadith/",
+      "../static/fonts/calligraphy/*/*.ttf": "fonts/",
+      "../fonts-src/katib-math/dist/KatibMath-Regular.otf": "fonts/KatibMath-Regular.otf"
     }
   },
   "plugins": {}

@@ -228,7 +228,7 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         } else if (spec.text) {
           const font = block.family ? `font: ${str(block.family)}, ` : '';
           const lines = fallbackLines(block).map((l) => escapeTypst(l)).join(' \\\n');
-          out += `#align(center, text(${font}size: 2.2em, fill: rgb(${str(specColor(spec))}))[${lines}])\n\n`;
+          out += `#align(center, box(width: ${spec.size}%)[#text(${font}size: 2.2em, fill: rgb(${str(specColor(spec))}))[${lines}]])\n\n`;
         }
         break;
       }

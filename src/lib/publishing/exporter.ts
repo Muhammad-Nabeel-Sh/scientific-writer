@@ -80,5 +80,9 @@ export async function exportDocument(
   if (!exporter) {
     throw new Error(`Exporter "${exporterName}" is not registered. Available: ${[...registry.keys()].join(', ')}`);
   }
+  // calligraphy drawings must be prepared wherever an export starts, not only in the menu
+  const { prepareCalligraphyForModel } = await import('$lib/calligraphy/export');
+  const warnings = await prepareCalligraphyForModel(model);
+  if (warnings.length) console.warn('[calligraphy] export warnings:', warnings);
   return exporter.export(model);
 }

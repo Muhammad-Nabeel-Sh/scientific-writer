@@ -19,9 +19,39 @@
  */
 
 export const CALLIGRAPHY_FENCE = 'calligraphy';
+/** A composition is a title/panel, not a page: bound what can become one SVG. */
+export const MAX_CALLIGRAPHY_WORDS = 200;
+export const MAX_CALLIGRAPHY_CHARS = 5000;
 
-export type CalligraphyLayout = 'line' | 'stack' | 'arc' | 'circle' | 'mirror';
-export const LAYOUTS: readonly CalligraphyLayout[] = ['line', 'stack', 'arc', 'circle', 'mirror'];
+export type CalligraphyLayout =
+  | 'line'
+  | 'stack'
+  | 'arc'
+  | 'circle'
+  | 'mirror'
+  | 'path'
+  | 'vertical'
+  | 'poem'
+  | 'lines'
+  | 'spiral'
+  | 'diamond';
+export const LAYOUTS: readonly CalligraphyLayout[] = [
+  'line',
+  'stack',
+  'arc',
+  'circle',
+  'mirror',
+  'path',
+  'vertical',
+  'poem',
+  'lines',
+  'spiral',
+  'diamond',
+];
+
+/** Reading direction of the composition (word order, not glyph shaping). */
+export type CalligraphyDirection = 'rtl' | 'ltr';
+export const DIRECTIONS: readonly CalligraphyDirection[] = ['rtl', 'ltr'];
 
 /** Named colours (theme-independent: content is printed on white paper). */
 export const NAMED_COLORS: Record<string, string> = {
@@ -32,16 +62,53 @@ export const NAMED_COLORS: Record<string, string> = {
   blue: '#0d3c61',
 };
 
+/** Is `value` one of the named colours? Own keys only: `in` would accept `toString`. */
+export function hasNamedColor(value: string): boolean {
+  return Object.prototype.hasOwnProperty.call(NAMED_COLORS, value);
+}
+
+/** A divider ornament (`divider-…`) draws no text. */
+export function isDividerFrame(id: string): boolean {
+  return id.startsWith('divider-');
+}
+
+/** A custom frame path is drawn instead of a built-in ornament. */
+export const CUSTOM_FRAME = 'custom';
+
+/** A frame that can stand alone, with no text (a divider, or a custom ornament path). */
+export function isOrnamentOnly(spec: Pick<CalligraphySpec, 'frame' | 'framePath' | 'text'>): boolean {
+  if (spec.text.trim()) return false;
+  return isDividerFrame(spec.frame) || (spec.frame === CUSTOM_FRAME && !!spec.framePath.trim());
+}
+
 export interface CalligraphySpec {
   /** Font id from the registry ($lib/calligraphy/fonts.ts). */
   font: string;
   layout: CalligraphyLayout;
+  /** Word order: `rtl` for Arabic, `ltr` for Latin titles. */
+  dir: CalligraphyDirection;
+  /** BCP-47 language tag for shaping (`ar`, `fa`, `ur` …), or '' for the default. */
+  lang: string;
+  /** Composition weight (100–1000): a variable font’s `wght` axis, or a static font’s bold file from 600 up. */
+  weight: number;
   /** Width as a percentage of the text block (10–100). */
   size: number;
   /** A NAMED_COLORS key or #rrggbb. */
   color: string;
-  /** Ornament id (ornaments.ts) or '' for none. */
+  /** Ornament id (ornaments.ts), '' for none, or `custom` with `framePath`. */
   frame: string;
+  /** Ornament colour; '' uses the text colour. */
+  frameColor: string;
+  /** Frame stroke width as a percentage of the em (0.5–8). */
+  frameWidth: number;
+  /** Extra space between the text and the frame, in em (0–2). */
+  framePadding: number;
+  /** Background wash colour; '' draws no wash. */
+  background: string;
+  /** Custom ornament path in 0–100 coordinate space (used when `frame: custom`). */
+  framePath: string;
+  /** Text path for `layout: path`, in em units, y down. */
+  path: string;
   /** Turn the composition (degrees; arc/circle start angle). */
   angle: number;
   /** OpenType features switched on (allow-listed). */
@@ -53,6 +120,8 @@ export interface CalligraphySpec {
   source: string;
   /** Manual composition (CL8): `word-index dx dy scale` per adjusted word. */
   adjust: WordAdjust[];
+  /** Letter-level composition: `word.letter dx dy scale rotate`. */
+  letters: LetterAdjust[];
   text: string;
 }
 
@@ -65,22 +134,98 @@ export interface WordAdjust {
   scale: number;
 }
 
+export interface LetterAdjust {
+  word: number;
+  /** Index of the shaped glyph in the word (0-based, reading order). */
+  letter: number;
+  dx: number;
+  dy: number;
+  scale: number;
+  /** Degrees around the glyph centre. */
+  rotate: number;
+}
+
 export const DEFAULT_SPEC: Omit<CalligraphySpec, 'text'> = {
   font: 'ruqaa',
   layout: 'line',
+  dir: 'rtl',
+  lang: '',
+  weight: 400,
   size: 70,
   color: 'text',
   frame: '',
+  frameColor: '',
+  frameWidth: 2.5,
+  framePadding: 0,
+  background: '',
+  framePath: '',
+  path: '',
   angle: 0,
   features: [],
   source: '',
   adjust: [],
+  letters: [],
 };
 
 const FEATURE_RE = /^(ss(0[1-9]|1[0-9]|20)|cv(0[1-9]|[1-9][0-9])|salt|swsh|calt|jalt|dlig|liga)$/;
 const ID_RE = /^[a-z][a-z0-9-]{0,40}$/;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
-const KEYS = ['font', 'layout', 'size', 'color', 'frame', 'angle', 'features', 'source', 'adjust'] as const;
+export const LANG_RE = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+const KEYS = [
+  'font',
+  'layout',
+  'dir',
+  'lang',
+  'weight',
+  'size',
+  'color',
+  'frame',
+  'frameColor',
+  'frameWidth',
+  'framePadding',
+  'background',
+  'framePath',
+  'path',
+  'angle',
+  'features',
+  'source',
+  'adjust',
+  'letters',
+] as const;
+
+const MAX_PATH_CHARS = 4000;
+const MAX_PATH_COMMANDS = 500;
+const PATH_CHARS_RE = /^[MLQCZ0-9+\-.,\s]+$/;
+const PATH_NUMBER_RE = /-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
+
+/**
+ * Is this path data safe and drawable? Only absolute M/L/Q/C/Z, with finite
+ * numbers and complete coordinate groups: the transformers in compose.ts may
+ * not meet anything else.
+ */
+export function isPathData(value: string): boolean {
+  const v = value.trim();
+  if (!v || v.length > MAX_PATH_CHARS) return false;
+  if (!v.startsWith('M') || !PATH_CHARS_RE.test(v)) return false;
+  const commands = [...v.matchAll(/([MLQCZ])([^MLQCZ]*)/g)];
+  if (!commands.length || commands.length > MAX_PATH_COMMANDS) return false;
+  for (let i = 0; i < commands.length; i++) {
+    const cmd = commands[i][1];
+    if (i === 0 && cmd !== 'M') return false;
+    const numbers = commands[i][2].match(PATH_NUMBER_RE) ?? [];
+    if (numbers.some((n) => !Number.isFinite(Number(n)))) return false;
+    if (cmd === 'Z') {
+      if (numbers.length) return false;
+    } else if (cmd === 'M' || cmd === 'L') {
+      if (numbers.length < 2 || numbers.length % 2) return false;
+    } else if (cmd === 'Q') {
+      if (numbers.length < 4 || numbers.length % 4) return false;
+    } else if (cmd === 'C') {
+      if (numbers.length < 6 || numbers.length % 6) return false;
+    }
+  }
+  return true;
+}
 
 export interface ParsedCalligraphy {
   spec: CalligraphySpec;
@@ -88,7 +233,10 @@ export interface ParsedCalligraphy {
   problems: string[];
 }
 
-const num = (v: string) => (/^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : NaN);
+const num = (v: string | undefined) => {
+  const s = v?.trim() ?? '';
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+};
 
 /** One `word dx dy scale` group; several separated by `;`. */
 function parseAdjust(v: string, problems: string[]): WordAdjust[] {
@@ -109,18 +257,65 @@ function parseAdjust(v: string, problems: string[]): WordAdjust[] {
   return out;
 }
 
+/** One `word.letter dx dy scale rotate` group; several separated by `;`. */
+function parseLetters(v: string, problems: string[]): LetterAdjust[] {
+  const out: LetterAdjust[] = [];
+  for (const part of v.split(';').map((p) => p.trim()).filter(Boolean)) {
+    const [at, dx, dy, scale = '1', rotate = '0'] = part.split(/\s+/);
+    const [w, letter] = (at ?? '').split('.');
+    const a = {
+      word: num(w),
+      letter: num(letter),
+      dx: num(dx),
+      dy: num(dy),
+      scale: num(scale),
+      rotate: num(rotate),
+    };
+    if (
+      !Number.isInteger(a.word) || a.word < 0 || a.word > 200 ||
+      !Number.isInteger(a.letter) || a.letter < 0 || a.letter > MAX_CALLIGRAPHY_CHARS ||
+      ![a.dx, a.dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 50) ||
+      !(a.scale >= 0.2 && a.scale <= 5) ||
+      !(Number.isFinite(a.rotate) && Math.abs(a.rotate) <= 180)
+    ) {
+      problems.push(`ضبط حرف غير صالح: ${part}`);
+      continue;
+    }
+    out.push(a);
+  }
+  return out;
+}
+
+const SETTING_LINE_RE = /^\s*([A-Za-z]+)\s*:\s*(.*?)\s*$/;
+
+/**
+ * Does everything before a `---` line look like settings? A composition's
+ * text may itself contain a `---` rule, so only the first plausible header is
+ * used as the separator; otherwise the whole fence is text.
+ */
+function isSettingsHead(lines: string[]): boolean {
+  let known = false;
+  for (const line of lines) {
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    const m = SETTING_LINE_RE.exec(line);
+    if (!m) return false;
+    if ((KEYS as readonly string[]).includes(m[1])) known = true;
+  }
+  return known || lines.every((l) => !l.trim() || l.trim().startsWith('#'));
+}
+
 /** Parse a calligraphy fence's content (between the fence lines). */
 export function parseCalligraphy(content: string): ParsedCalligraphy {
-  const spec: CalligraphySpec = { ...DEFAULT_SPEC, features: [], adjust: [], text: '' };
+  const spec: CalligraphySpec = { ...DEFAULT_SPEC, features: [], adjust: [], letters: [], text: '' };
   const problems: string[] = [];
   const lines = content.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
-  const sep = lines.findIndex((l) => l.trim() === '---');
+  const sep = lines.findIndex((l, i) => l.trim() === '---' && isSettingsHead(lines.slice(0, i)));
   const head = sep >= 0 ? lines.slice(0, sep) : [];
   spec.text = (sep >= 0 ? lines.slice(sep + 1) : lines).join('\n').trim();
 
   for (const line of head) {
     if (!line.trim() || line.trim().startsWith('#')) continue;
-    const m = /^\s*([a-z]+)\s*:\s*(.*?)\s*$/.exec(line);
+    const m = SETTING_LINE_RE.exec(line);
     if (!m) {
       problems.push(`سطر إعداد غير مفهوم: ${line.trim()}`);
       continue;
@@ -135,6 +330,20 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
         if ((LAYOUTS as readonly string[]).includes(value)) spec.layout = value as CalligraphyLayout;
         else problems.push(`ترتيب غير معروف: ${value}`);
         break;
+      case 'dir':
+        if ((DIRECTIONS as readonly string[]).includes(value)) spec.dir = value as CalligraphyDirection;
+        else problems.push('اتجاه غير معروف: rtl أو ltr');
+        break;
+      case 'lang':
+        if (LANG_RE.test(value)) spec.lang = value;
+        else problems.push(`لغة غير صالحة: ${value}`);
+        break;
+      case 'weight': {
+        const n = num(value);
+        if (Number.isFinite(n) && n >= 100 && n <= 1000) spec.weight = n;
+        else problems.push('الوزن بين ١٠٠ و١٠٠٠');
+        break;
+      }
       case 'size': {
         const n = num(value.replace(/%$/, ''));
         if (n >= 10 && n <= 100) spec.size = n;
@@ -142,13 +351,43 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
         break;
       }
       case 'color':
-        if (value in NAMED_COLORS || COLOR_RE.test(value)) spec.color = value;
+        if (hasNamedColor(value) || COLOR_RE.test(value)) spec.color = value;
         else problems.push(`لون غير صالح: ${value}`);
         break;
       case 'frame':
         if (value === '' || value === 'none') spec.frame = '';
         else if (ID_RE.test(value)) spec.frame = value;
         else problems.push(`زخرفة غير صالحة: ${value}`);
+        break;
+      case 'frameColor':
+        if (value === '' || value === 'none') spec.frameColor = '';
+        else if (hasNamedColor(value) || COLOR_RE.test(value)) spec.frameColor = value;
+        else problems.push(`لون الزخرفة غير صالح: ${value}`);
+        break;
+      case 'frameWidth': {
+        const n = num(value.replace(/%$/, ''));
+        if (Number.isFinite(n) && n >= 0.5 && n <= 8) spec.frameWidth = n;
+        else problems.push('سماكة الإطار بين ٠٫٥ و٨٪');
+        break;
+      }
+      case 'framePadding': {
+        const n = num(value.replace(/em$/, ''));
+        if (Number.isFinite(n) && n >= 0 && n <= 2) spec.framePadding = n;
+        else problems.push('هامش الإطار بين ٠ و٢em');
+        break;
+      }
+      case 'background':
+        if (value === '' || value === 'none') spec.background = '';
+        else if (hasNamedColor(value) || COLOR_RE.test(value)) spec.background = value;
+        else problems.push(`لون الخلفية غير صالح: ${value}`);
+        break;
+      case 'framePath':
+        if (isPathData(value)) spec.framePath = value.trim();
+        else problems.push('مسار الزخرفة غير صالح');
+        break;
+      case 'path':
+        if (isPathData(value)) spec.path = value.trim();
+        else problems.push('مسار النص غير صالح');
         break;
       case 'angle': {
         const n = num(value);
@@ -170,12 +409,26 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
       case 'adjust':
         spec.adjust = parseAdjust(value, problems);
         break;
+      case 'letters':
+        spec.letters = parseLetters(value, problems);
+        break;
       default:
         problems.push(`إعداد غير معروف: ${key}`);
     }
   }
-  // a divider (frame: divider-…) is an ornament alone
-  if (!spec.text && !spec.frame.startsWith('divider')) problems.push('لا يوجد نص للوحة');
+  // an adjustment for a word the text no longer has would silently move another word
+  const wordCount = specWords(spec.text).length;
+  if (spec.text.length > MAX_CALLIGRAPHY_CHARS) problems.push(`النص أطول من ${MAX_CALLIGRAPHY_CHARS} حرفًا`);
+  if (wordCount > MAX_CALLIGRAPHY_WORDS) problems.push(`النص أطول من ${MAX_CALLIGRAPHY_WORDS} كلمة`);
+  const inRange = spec.adjust.filter((a) => a.word < wordCount);
+  if (inRange.length !== spec.adjust.length) problems.push('ضبط كلمة يشير إلى كلمة غير موجودة');
+  spec.adjust = inRange;
+  const lettersInRange = spec.letters.filter((a) => a.word < wordCount);
+  if (lettersInRange.length !== spec.letters.length) problems.push('ضبط حرف يشير إلى كلمة غير موجودة');
+  spec.letters = lettersInRange;
+  if (spec.frame === CUSTOM_FRAME && !spec.framePath) problems.push('مسار الزخرفة المخصصة مفقود');
+  // a divider (frame: divider-…) or a custom path is an ornament alone
+  if (!spec.text.trim() && !isOrnamentOnly(spec)) problems.push('لا يوجد نص للوحة');
   return { spec, problems };
 }
 
@@ -188,6 +441,7 @@ export function serializeCalligraphy(spec: CalligraphySpec): string {
     if (JSON.stringify(v) === JSON.stringify(d)) continue;
     if (key === 'features') head.push(`features: ${(v as string[]).join(' ')}`);
     else if (key === 'adjust') head.push(`adjust: ${(v as WordAdjust[]).map((a) => `${a.word} ${+a.dx.toFixed(3)} ${+a.dy.toFixed(3)} ${+a.scale.toFixed(3)}`).join('; ')}`);
+    else if (key === 'letters') head.push(`letters: ${(v as LetterAdjust[]).map((a) => `${a.word}.${a.letter} ${+a.dx.toFixed(3)} ${+a.dy.toFixed(3)} ${+a.scale.toFixed(3)} ${+a.rotate.toFixed(1)}`).join('; ')}`);
     else head.push(`${key}: ${v}`);
   }
   // `font` is always written, so a reader sees which hand the panel is in
@@ -195,17 +449,48 @@ export function serializeCalligraphy(spec: CalligraphySpec): string {
   return `${head.join('\n')}\n---\n${spec.text.trim()}`;
 }
 
-/** The whole fence, for inserting a new block. */
+/** The whole fence, for inserting a new block. The fence grows if the text contains backticks. */
 export function calligraphyMarkdown(spec: CalligraphySpec, fence = '```'): string {
-  return `${fence}${CALLIGRAPHY_FENCE}\n${serializeCalligraphy(spec)}\n${fence}`;
+  const body = serializeCalligraphy(spec);
+  const marker = fence[0] === '~' ? '~' : '`';
+  const longest = Math.max(0, ...(body.match(marker === '`' ? /`+/g : /~+/g) ?? []).map((run) => run.length));
+  const use = marker.repeat(Math.max(3, fence.length, longest + 1));
+  return `${use}${CALLIGRAPHY_FENCE}\n${body}\n${use}`;
 }
 
 /** The colour a spec draws in. */
 export function specColor(spec: Pick<CalligraphySpec, 'color'>): string {
-  return NAMED_COLORS[spec.color] ?? (COLOR_RE.test(spec.color) ? spec.color : NAMED_COLORS.text);
+  if (hasNamedColor(spec.color)) return NAMED_COLORS[spec.color];
+  return COLOR_RE.test(spec.color) ? spec.color : NAMED_COLORS.text;
+}
+
+/** A named colour key or #rrggbb, or null for an empty/invalid value. */
+export function resolveColor(value: string): string | null {
+  if (!value) return null;
+  if (hasNamedColor(value)) return NAMED_COLORS[value];
+  return COLOR_RE.test(value) ? value : null;
+}
+
+/** The frame colour: its own colour when set, otherwise the ink colour. */
+export function specFrameColor(spec: Pick<CalligraphySpec, 'color' | 'frameColor'>): string {
+  return resolveColor(spec.frameColor) ?? specColor(spec);
+}
+
+/** The background wash, or null when the composition has none. */
+export function specBackground(spec: Pick<CalligraphySpec, 'background'>): string | null {
+  return resolveColor(spec.background);
 }
 
 /** Words in reading order (the unit of stacking, arcs and manual adjustment). */
 export function specWords(text: string): string[] {
   return text.split(/\s+/).filter(Boolean);
+}
+
+/** Explicit text lines (layout: lines/poem), trimmed; empty lines are dropped. */
+export function specLines(text: string): string[] {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
 }

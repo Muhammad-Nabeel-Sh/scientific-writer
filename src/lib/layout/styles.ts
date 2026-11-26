@@ -34,6 +34,8 @@ export interface TextStyle {
   italic?: boolean;
   /** Underlined text (the U button stores the "تسطير" character style). */
   underline?: boolean;
+  /** Character styles only: raised (superscript) or lowered (subscript) text. */
+  script?: 'super' | 'sub';
   /** #rrggbb */
   color?: string;
   /** Paragraph styles only: */
@@ -63,7 +65,33 @@ export const ALIGNMENT_STYLES: Record<TextAlign, string> = {
   justify: 'ضبط',
 };
 
-const NAME_RE = /^[\p{L}\p{N}_-]+$/u;
+/**
+ * Line spacing, indent and text-size steps (the Home tab's buttons): named
+ * styles too, added beside a paragraph's or a span's own style the way the
+ * alignment styles are, so no button ever writes CSS into a note. One name
+ * from each family at a time; the order is the step order.
+ */
+export const LINE_SPACING_STYLES = ['تباعد-مفرد', 'تباعد-ونصف', 'تباعد-مزدوج'] as const;
+export const INDENT_STYLES = ['إزاحة-1', 'إزاحة-2', 'إزاحة-3', 'إزاحة-4'] as const;
+/** Smaller → larger; "no size style" sits between the first and the second. */
+export const SIZE_STYLES = ['حجم-صغير', 'حجم-كبير', 'حجم-أكبر'] as const;
+/** Font colours (one at a time). */
+export const COLOR_STYLES = ['لون-أحمر', 'لون-أزرق', 'لون-أخضر', 'لون-ذهبي', 'لون-رمادي'] as const;
+/** Superscript / subscript (one at a time). */
+export const SCRIPT_STYLES = { super: 'مرتفع', sub: 'منخفض' } as const;
+/** Paragraph toggles: first-line indent, borders, space before / after. */
+export const PARAGRAPH_TOGGLES = { firstLine: 'بادئة-أولى', border: 'حدود-فقرة', spaceBefore: 'مسافة-قبل', spaceAfter: 'مسافة-بعد' } as const;
+/** Paragraph styles that sit beside a paragraph's own style (not offered as one). */
+export const PARAGRAPH_MODIFIERS: string[] = [
+  ...Object.values(ALIGNMENT_STYLES),
+  ...LINE_SPACING_STYLES,
+  ...INDENT_STYLES,
+  ...Object.values(PARAGRAPH_TOGGLES),
+];
+/** Character styles the ribbon sets with its own buttons (not offered in the character-style box). */
+export const CHARACTER_MODIFIERS: string[] = [...SIZE_STYLES, ...COLOR_STYLES, ...Object.values(SCRIPT_STYLES), 'تسطير'];
+
+const NAME_RE =/^[\p{L}\p{N}_-]+$/u;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const FONT_RE = /^[\p{L}\p{N} _-]{1,64}$/u;
 /** Feature tags a style may switch on (the same list as $lib/calligraphy FEATURE_RE). */
@@ -89,6 +117,8 @@ export function validateStyle(s: unknown): string[] {
   if (!inRange(st.size, 0.4, 4)) e.push('الحجم النسبي بين ٠٫٤ و٤');
   if (st.color !== undefined && !COLOR_RE.test(String(st.color))) e.push('اللون بصيغة #rrggbb');
   if (st.align !== undefined && !ALIGNS.includes(st.align)) e.push('المحاذاة غير معروفة');
+  if (st.script !== undefined && st.script !== 'super' && st.script !== 'sub') e.push('الموضع: مرتفع أو منخفض');
+  if (st.script !== undefined && st.kind !== 'character') e.push('الرفع والخفض لنمط الحرف فقط');
   if (!inRange(st.lineHeight, 0.8, 4)) e.push('تباعد الأسطر بين ٠٫٨ و٤');
   for (const k of ['indentStart', 'indentEnd', 'firstLineIndent', 'spaceBefore', 'spaceAfter'] as const) {
     if (!inRange(st[k], -10, 20)) e.push('المسافات بين -١٠ و٢٠ em');
@@ -118,6 +148,17 @@ export const DEFAULT_STYLES: TextStyle[] = [
   { name: 'توسيط', kind: 'paragraph', labelAr: 'توسيط', align: 'center' },
   { name: 'محاذاة-يسار', kind: 'paragraph', labelAr: 'محاذاة لليسار', align: 'end' },
   { name: 'ضبط', kind: 'paragraph', labelAr: 'ضبط', align: 'justify' },
+  { name: 'تباعد-مفرد', kind: 'paragraph', labelAr: 'تباعد مفرد', lineHeight: 1.2 },
+  { name: 'تباعد-ونصف', kind: 'paragraph', labelAr: 'تباعد ١٫٥', lineHeight: 1.6 },
+  { name: 'تباعد-مزدوج', kind: 'paragraph', labelAr: 'تباعد مزدوج', lineHeight: 2.2 },
+  { name: 'إزاحة-1', kind: 'paragraph', labelAr: 'إزاحة ١', indentStart: 2 },
+  { name: 'إزاحة-2', kind: 'paragraph', labelAr: 'إزاحة ٢', indentStart: 4 },
+  { name: 'إزاحة-3', kind: 'paragraph', labelAr: 'إزاحة ٣', indentStart: 6 },
+  { name: 'إزاحة-4', kind: 'paragraph', labelAr: 'إزاحة ٤', indentStart: 8 },
+  { name: 'بادئة-أولى', kind: 'paragraph', labelAr: 'بادئة السطر الأول', firstLineIndent: 1.5 },
+  { name: 'حدود-فقرة', kind: 'paragraph', labelAr: 'حدود الفقرة', frame: true },
+  { name: 'مسافة-قبل', kind: 'paragraph', labelAr: 'مسافة قبل الفقرة', spaceBefore: 1 },
+  { name: 'مسافة-بعد', kind: 'paragraph', labelAr: 'مسافة بعد الفقرة', spaceAfter: 1 },
   // Calligraphic headings and spans (CL2); fonts from $lib/calligraphy (static/fonts/calligraphy/).
   { name: 'عنوان-رقعة', kind: 'paragraph', labelAr: 'عنوان بخط الرقعة', font: 'Aref Ruqaa', size: 1.8, bold: true, align: 'center', spaceBefore: 1.5, spaceAfter: 1, keepWithNext: true },
   { name: 'عنوان-كوفي', kind: 'paragraph', labelAr: 'عنوان بالخط الكوفي', font: 'Reem Kufi', size: 1.8, bold: true, align: 'center', spaceBefore: 1.5, spaceAfter: 1, keepWithNext: true },
@@ -131,6 +172,16 @@ export const DEFAULT_STYLES: TextStyle[] = [
   { name: 'تشديد', kind: 'character', labelAr: 'تشديد', italic: true },
   { name: 'تسطير', kind: 'character', labelAr: 'تسطير', underline: true },
   { name: 'متن-ممزوج', kind: 'character', labelAr: 'متن ممزوج بالشرح', bold: true, color: '#b71c1c' },
+  { name: 'حجم-صغير', kind: 'character', labelAr: 'حجم أصغر', size: 0.8 },
+  { name: 'حجم-كبير', kind: 'character', labelAr: 'حجم أكبر', size: 1.25 },
+  { name: 'حجم-أكبر', kind: 'character', labelAr: 'حجم كبير جدًا', size: 1.5 },
+  { name: 'مرتفع', kind: 'character', labelAr: 'نص مرتفع', script: 'super' },
+  { name: 'منخفض', kind: 'character', labelAr: 'نص منخفض', script: 'sub' },
+  { name: 'لون-أحمر', kind: 'character', labelAr: 'أحمر', color: '#c62828' },
+  { name: 'لون-أزرق', kind: 'character', labelAr: 'أزرق', color: '#1565c0' },
+  { name: 'لون-أخضر', kind: 'character', labelAr: 'أخضر', color: '#2e7d32' },
+  { name: 'لون-ذهبي', kind: 'character', labelAr: 'ذهبي', color: '#a67c00' },
+  { name: 'لون-رمادي', kind: 'character', labelAr: 'رمادي', color: '#616161' },
 ];
 
 /** Later definitions replace earlier ones with the same name. */
@@ -156,6 +207,10 @@ export function styleToCssDeclarations(s: TextStyle): string {
   if (s.italic !== undefined) d.push(`font-style: ${s.italic ? 'italic' : 'normal'}`);
   if (s.underline) d.push('text-decoration: underline', 'text-underline-offset: 0.2em');
   if (s.color) d.push(`color: ${s.color}`);
+  if (s.kind === 'character' && s.script) {
+    d.push(`vertical-align: ${s.script}`, 'line-height: 0');
+    if (s.size === undefined) d.push('font-size: 0.72em');
+  }
   if (s.kind === 'paragraph') {
     if (s.align) d.push(`text-align: ${s.align}`);
     if (s.lineHeight !== undefined) d.push(`line-height: ${s.lineHeight}`);
@@ -206,7 +261,11 @@ export function styleToTypst(s: TextStyle): string {
   if (s.color) text.push(`fill: rgb("${s.color}")`);
   const id = styleId(s.name);
   const setText = text.length ? `set text(${text.join(', ')}); ` : '';
-  if (s.kind === 'character') return `#let ${id}(body) = { ${setText}${s.underline ? 'underline(body)' : 'body'} }`;
+  if (s.kind === 'character') {
+    let inner = s.underline ? 'underline(body)' : 'body';
+    if (s.script) inner = `${s.script}(${inner})`;
+    return `#let ${id}(body) = { ${setText}${inner} }`;
+  }
   const par: string[] = [];
   if (s.align === 'justify') par.push('justify: true');
   if (s.lineHeight !== undefined) par.push(`leading: ${+(Math.max(0.2, s.lineHeight - 1) * 0.9).toFixed(2)}em`);
@@ -272,7 +331,9 @@ export function stylesToLatex(styles: TextStyle[]): LatexStyleSetup {
     const font = latexFont(s);
     if (s.kind === 'character') {
       if (s.size !== undefined) packages.add('xfp');
-      defs.push(`\\DeclareRobustCommand{\\${id}}[1]{{${font}${s.underline ? '\\underline{#1}' : '#1'}}}`);
+      let inner = s.underline ? '\\underline{#1}' : '#1';
+      if (s.script) inner = `\\text${s.script === 'super' ? 'superscript' : 'subscript'}{${inner}}`;
+      defs.push(`\\DeclareRobustCommand{\\${id}}[1]{{${font}${inner}}}`);
       continue;
     }
     if (s.align === 'start' || s.align === 'end') packages.add('ragged2e');

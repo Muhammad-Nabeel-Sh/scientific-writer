@@ -18,6 +18,15 @@ export const SCRIPTS: readonly CalligraphyScript[] = ['naskh', 'thuluth', 'diwan
  */
 export type StretchMode = 'tatweel' | 'none';
 
+/** One OpenType variation axis exposed by a font (only `wght` is used by compositions). */
+export interface FontAxis {
+  /** Four-character OpenType tag, e.g. `wght`. */
+  tag: string;
+  min: number;
+  default: number;
+  max: number;
+}
+
 export interface CalligraphyFont {
   /** Stable id, ASCII: `ruqaa`, `kufi` … or `ws-<name>` for workspace fonts. */
   id: string;
@@ -27,10 +36,14 @@ export interface CalligraphyFont {
   script: CalligraphyScript;
   /** Font file: a URL path for built-ins, a basename in `{workspace}/fonts/` for workspace fonts. */
   file: string;
-  /** Bold file, when the font has one (built-ins only). */
+  /** Bold file, when a static font has one; compositions use it from `weight` 600 up. */
   boldFile?: string;
   /** OpenType features the font offers that styles may switch on. */
   features?: string[];
+  /** OpenType variation axes (discovered from the font file for workspace fonts). */
+  axes?: FontAxis[];
+  /** Font units per em, used to turn preview drags into `adjust:` em values. */
+  unitsPerEm?: number;
   stretch: StretchMode;
   /** Licence, e.g. "OFL-1.1"; "user" for a workspace font of unknown licence. */
   licence: string;
@@ -41,9 +54,10 @@ export interface CalligraphyFont {
 }
 
 const ID_RE = /^[a-z][a-z0-9-]{0,40}$/;
+const AXIS_TAG_RE = /^[A-Za-z]{4}$/;
 const FAMILY_RE = /^[\p{L}\p{N} _-]{1,64}$/u;
 const FILE_RE = /^[^/\\:\0]+\.(ttf|otf)$/i;
-const BUILTIN_FILE_RE = /^\/fonts\/[a-z0-9/_[\].-]+\.(ttf|otf|woff2)$/i;
+const BUILTIN_FILE_RE = /^\/fonts\/(?!.*\.\.)[a-z0-9/_[\].-]+\.(ttf|otf|woff2)$/i;
 /** Feature tags a style may switch on (CL2). Display-only features; none rewrites the text. */
 export const FEATURE_RE = /^(ss(0[1-9]|1[0-9]|20)|cv(0[1-9]|[1-9][0-9])|salt|swsh|calt|jalt|dlig|liga)$/;
 
@@ -66,9 +80,10 @@ export const BUILTIN_FONTS: CalligraphyFont[] = [
     family: 'Amiri',
     labelAr: 'أميري (نسخ)',
     script: 'naskh',
-    file: '/fonts/amiri-v30-J7aRnpd8CGxBHpUrtLMA7w.woff2',
+    // the full TTF (not the body-text WOFF2 subsets): HarfBuzz cannot read WOFF2
+    file: '/fonts/calligraphy/amiri/Amiri-Regular.ttf',
     stretch: 'tatweel',
-    features: ['jalt', 'ss01', 'ss02', 'ss03', 'ss04', 'ss05'],
+    features: ['ss01', 'ss02', 'ss03', 'ss04', 'ss05', 'ss06', 'ss07', 'ss08'],
     licence: 'OFL-1.1',
     sample: SAMPLE,
   },
@@ -92,6 +107,8 @@ export const BUILTIN_FONTS: CalligraphyFont[] = [
     file: '/fonts/calligraphy/reem-kufi/ReemKufi-Variable.ttf',
     stretch: 'none',
     features: ['cv01', 'cv02', 'cv03'],
+    axes: [{ tag: 'wght', min: 400, default: 400, max: 700 }],
+    unitsPerEm: 1000,
     licence: 'OFL-1.1',
     sample: SAMPLE,
   },
@@ -102,6 +119,8 @@ export const BUILTIN_FONTS: CalligraphyFont[] = [
     script: 'nastaliq',
     file: '/fonts/calligraphy/noto-nastaliq-urdu/NotoNastaliqUrdu-Variable.ttf',
     stretch: 'none',
+    axes: [{ tag: 'wght', min: 400, default: 400, max: 700 }],
+    unitsPerEm: 1000,
     licence: 'OFL-1.1',
     sample: SAMPLE,
   },
@@ -133,6 +152,23 @@ export function validateFont(f: unknown): string[] {
   if (font.stretch !== 'tatweel' && font.stretch !== 'none') e.push('طريقة المد: tatweel أو none');
   if (font.features !== undefined && (!Array.isArray(font.features) || font.features.some((t) => typeof t !== 'string' || !FEATURE_RE.test(t)))) {
     e.push('خصائص الخط غير مسموح بها');
+  }
+  if (
+    font.axes !== undefined &&
+    (!Array.isArray(font.axes) ||
+      font.axes.some(
+        (a) =>
+          !a ||
+          typeof a !== 'object' ||
+          !AXIS_TAG_RE.test(a.tag ?? '') ||
+          ![a.min, a.default, a.max].every((n) => Number.isFinite(n)) ||
+          !(a.min <= a.default && a.default <= a.max),
+      ))
+  ) {
+    e.push('محاور الخط غير صالحة');
+  }
+  if (font.unitsPerEm !== undefined && (!(typeof font.unitsPerEm === 'number' && Number.isFinite(font.unitsPerEm)) || font.unitsPerEm <= 0)) {
+    e.push('وحدات الخط غير صالحة');
   }
   if (typeof font.licence !== 'string' || !font.licence.trim()) e.push('ترخيص الخط مطلوب');
   if (font.sample !== undefined && (typeof font.sample !== 'string' || font.sample.length > 120)) e.push('نص العيّنة طويل');
@@ -178,6 +214,26 @@ export function stretchFor(cssFontFamily: string): StretchMode {
   return fontByFamily(firstFamily(cssFontFamily))?.stretch ?? 'tatweel';
 }
 
+/** Internal id under which a static font's bold file is loaded in the shaper. */
+export const BOLD_FONT_SUFFIX = '\u0000bold';
+
+/** The shaper font id a composition uses: the bold file for heavy weights in static fonts. */
+export function shapeFontId(spec: { font: string; weight: number }): string {
+  const font = getFont(spec.font);
+  const variable = font?.axes?.some((axis) => axis.tag === 'wght');
+  return !variable && spec.weight >= 600 && font?.boldFile ? `${spec.font}${BOLD_FONT_SUFFIX}` : spec.font;
+}
+
+/** The registry font and file behind a shaper id (regular or `${BOLD_FONT_SUFFIX}`). */
+export function resolveFontFile(id: string): { font: CalligraphyFont; file: string } | null {
+  const bold = id.endsWith(BOLD_FONT_SUFFIX);
+  const base = bold ? id.slice(0, -BOLD_FONT_SUFFIX.length) : id;
+  const font = getFont(base);
+  if (!font) return null;
+  if (bold) return font.boldFile ? { font, file: font.boldFile } : null;
+  return { font, file: font.file };
+}
+
 /* ── workspace fonts (calligraphy.json) ── */
 
 export interface CalligraphyFile {
@@ -208,16 +264,31 @@ export function parseCalligraphyFile(json: string | null): { fonts: CalligraphyF
   } catch (e) {
     return { fonts: [], problems: [`calligraphy.json ليس JSON صالحًا: ${e instanceof Error ? e.message : e}`] };
   }
-  const list = (data as Partial<CalligraphyFile> | null)?.fonts;
+  const file = data as Partial<CalligraphyFile> | null;
+  if (file?.version !== undefined && file.version !== 1) {
+    return { fonts: [], problems: [`نسخة calligraphy.json غير مدعومة: ${String(file.version)}`] };
+  }
+  const list = file?.fonts;
   if (!Array.isArray(list)) return { fonts: [], problems: ['calligraphy.json: لا توجد قائمة fonts'] };
   const fonts: CalligraphyFont[] = [];
   const problems: string[] = [];
-  for (const raw of list) {
+  const ids = new Set<string>();
+  const families = new Set<string>();
+  const capped = list.slice(0, 64);
+  if (list.length > capped.length) problems.push('أكثر من ٦٤ خطًا في calligraphy.json؛ الزائد تُجوهل');
+  for (const raw of capped) {
     const font = { ...(raw as CalligraphyFont), workspace: true };
     const e = validateFont(font);
     if (!font.id?.startsWith?.('ws-')) e.push('معرّف خط مساحة العمل يبدأ بـ ws-');
+    const family = typeof font.family === 'string' ? font.family.trim().toLowerCase() : '';
+    if (font.id && ids.has(font.id)) e.push('معرّف خط مكرر');
+    if (family && families.has(family)) e.push('عائلة خط مكررة');
     if (e.length) problems.push(`${font.labelAr || font.family || '?'}: ${e[0]}`);
-    else fonts.push(font);
+    else {
+      ids.add(font.id);
+      families.add(family);
+      fonts.push(font);
+    }
   }
   return { fonts, problems };
 }

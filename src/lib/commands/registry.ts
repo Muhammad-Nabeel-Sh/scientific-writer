@@ -7,7 +7,7 @@
  */
 import { get } from 'svelte/store';
 import { t, type MessageKey } from '$lib/i18n';
-import { activeDialog, activeNoteId, editorApi, type EditorDialog } from '$lib/stores';
+import { activeDialog, activeNoteId, editorApi, noteContent, type EditorDialog } from '$lib/stores';
 import { calligraphyMarkdown, DEFAULT_SPEC } from '$lib/calligraphy/spec';
 import { wordProcessor, wpInfo, inspectorTab, type InspectorTab } from '$lib/wysiwyg/store';
 import { suggestMode } from '$lib/review/review-workspace';
@@ -17,6 +17,18 @@ import { REFERENCES_ID } from '$lib/note-saver';
 import { pagedMode, layoutWindows, toggleLayout } from '$lib/publish/store';
 import { bookMode } from '$lib/publish/book';
 import { zoomBy, zoomReset, toggleTheme } from '$lib/ui/view-settings';
+import { projectLayout } from '$lib/layout-workspace';
+import {
+  resolveLayout,
+  LINE_SPACING_STYLES,
+  COLOR_STYLES,
+  SCRIPT_STYLES,
+  PARAGRAPH_TOGGLES,
+  PARAGRAPH_MODIFIERS,
+  CHARACTER_MODIFIERS,
+  type TextStyle,
+} from '$lib/layout';
+import { parseFrontMatter } from '$lib/frontmatter';
 
 export type RibbonTab = 'home' | 'insert' | 'publish' | 'references' | 'review' | 'view' | 'table';
 
@@ -41,7 +53,29 @@ export interface AppCommand {
   run(): void;
   /** Drawn as pressed. */
   active?(): boolean;
+  /** Palette only: not drawn on the ribbon (a dropdown's choice). */
+  hidden?: boolean;
+  /** Drawn as a dropdown button whose choices are these commands (by id). */
+  menu?: string[];
+  /** Drawn as a select box (the Home tab's style boxes); `run` is what the palette does. */
+  select?: RibbonSelect;
+  /** Compact tabs (COMPACT_TABS): which of the group's two rows holds it. */
+  row?: 1 | 2;
+  /** A colour choice: the colour its menu item shows (taken from the named style). */
+  swatch?(): string | undefined;
 }
+
+export interface RibbonSelect {
+  /** px */
+  width: number;
+  /** [value, label] */
+  options(): [string, string][];
+  value(): string;
+  choose(value: string): void;
+}
+
+/** Tabs drawn with Word's small buttons (icon only, two rows per group). */
+export const COMPACT_TABS: RibbonTab[] = ['home'];
 
 const wp = () => get(wordProcessor);
 const dialog = (id: string) => () => activeDialog.set({ id } as EditorDialog);
@@ -49,6 +83,73 @@ const inspector = (tab: InspectorTab) => () => inspectorTab.set(get(inspectorTab
 const view = (mode: AppMode) => () => window.dispatchEvent(new CustomEvent('sw-view', { detail: { mode } }));
 const emit = (name: string, detail?: unknown) => () => window.dispatchEvent(new CustomEvent(name, { detail }));
 const inTable = () => !!get(wpInfo)?.inTable;
+const info = () => get(wpInfo);
+
+/** The named styles in force for the open note (its front-matter layout wins). */
+function stylesNow(): TextStyle[] {
+  const v = parseFrontMatter(get(noteContent)).meta.layout;
+  return resolveLayout(get(projectLayout), typeof v === 'string' ? v : undefined).styles;
+}
+const styleLabel = (s: TextStyle) => s.labelAr ?? s.name;
+
+const SCRIPTS: string[] = Object.values(SCRIPT_STYLES);
+const COLORS: readonly string[] = COLOR_STYLES;
+const hasChar = (name: string) => !!info()?.charStyles.includes(name);
+const hasPara = (name: string) => !!info()?.paragraphNames.includes(name);
+
+/** Superscript / subscript: one of the two, or neither. */
+const script = (id: string, label: MessageKey, name: string, icon: string, words: string): AppCommand => ({
+  id,
+  label,
+  keywords: words,
+  tab: 'home',
+  group: 'ribbon.gFont',
+  icon,
+  row: 2,
+  run: () => wp()?.setCharStyleIn(SCRIPTS, hasChar(name) ? null : name),
+  active: () => hasChar(name),
+});
+
+/** One font-colour choice (a COLOR_STYLES name, or null for the text's own colour). */
+const color = (id: string, label: MessageKey, name: string | null): AppCommand => ({
+  id,
+  label,
+  keywords: 'font colour color لون الخط ' + (name ?? ''),
+  tab: 'home',
+  group: 'ribbon.gFont',
+  icon: 'fontColor',
+  hidden: true,
+  swatch: () => (name ? stylesNow().find((s) => s.name === name)?.color : undefined),
+  run: () => wp()?.setCharStyleIn(COLORS, name),
+  active: () => (info()?.charStyles.find((n) => COLORS.includes(n)) ?? null) === name,
+});
+
+/** A paragraph style switched on and off beside the paragraph's own (PARAGRAPH_TOGGLES). */
+const paraToggle = (id: string, label: MessageKey, name: string, icon: string, words: string, extra: Partial<AppCommand> = {}): AppCommand => ({
+  id,
+  label,
+  keywords: words,
+  tab: 'home',
+  group: 'ribbon.gParagraph',
+  icon,
+  row: 2,
+  run: () => wp()?.toggleParagraphStyle(name),
+  active: () => hasPara(name),
+  ...extra,
+});
+
+/** One line-spacing choice (a LINE_SPACING_STYLES name, or null for the style's own). */
+const spacing = (id: string, label: MessageKey, name: string | null): AppCommand => ({
+  id,
+  label,
+  keywords: 'line spacing تباعد الأسطر',
+  tab: 'home',
+  group: 'ribbon.gParagraph',
+  icon: 'lineSpacing',
+  hidden: true,
+  run: () => wp()?.setLineSpacing(name),
+  active: () => (info()?.lineSpacing ?? null) === name,
+});
 
 /** An ornamental divider (CL8): a calligraphy block that is only an ornament. */
 function insertOrnamentDivider() {
@@ -60,24 +161,125 @@ function insertOrnamentDivider() {
 
 export function appCommands(): AppCommand[] {
   const cmds: AppCommand[] = [
-    /* الرئيسية */
-    { id: 'undo', label: 'wp.undo', keywords: 'undo تراجع', tab: 'home', group: 'ribbon.gEdit', icon: 'undo', keys: 'Ctrl+Z', run: () => wp()?.undo() },
-    { id: 'redo', label: 'wp.redo', keywords: 'redo إعادة', tab: 'home', group: 'ribbon.gEdit', icon: 'redo', keys: 'Ctrl+Y', run: () => wp()?.redo() },
-    { id: 'bold', label: 'wp.bold', keywords: 'bold strong عريض', tab: 'home', group: 'ribbon.gFont', icon: 'bold', keys: 'Ctrl+B', run: () => wp()?.toggleMark('strong'), active: () => !!get(wpInfo)?.strong },
-    { id: 'italic', label: 'wp.italic', keywords: 'italic emphasis مائل', tab: 'home', group: 'ribbon.gFont', icon: 'italic', keys: 'Ctrl+I', run: () => wp()?.toggleMark('em'), active: () => !!get(wpInfo)?.em },
-    { id: 'underline', label: 'wp.underline', keywords: 'underline تسطير خط تحت', tab: 'home', group: 'ribbon.gFont', icon: 'underline', keys: 'Ctrl+U', run: () => wp()?.toggleUnderline(), active: () => !!get(wpInfo)?.underline },
-    { id: 'strike', label: 'wp.strike', keywords: 'strike strikethrough يتوسطه', tab: 'home', group: 'ribbon.gFont', icon: 'strike', run: () => wp()?.toggleMark('strike'), active: () => !!get(wpInfo)?.strike },
-    { id: 'clear', label: 'wp.clear', keywords: 'clear formatting إزالة التنسيق', tab: 'home', group: 'ribbon.gFont', icon: 'eraser', keys: 'Ctrl+Space', run: () => wp()?.clearFormatting() },
-    { id: 'bullets', label: 'wp.bullets', keywords: 'bullets list نقطية قائمة', tab: 'home', group: 'ribbon.gParagraph', icon: 'list', run: () => wp()?.toggleList('bullet'), active: () => get(wpInfo)?.list === 'bullet' },
-    { id: 'numbers', label: 'wp.numbers', keywords: 'numbered list مرقمة ترقيم', tab: 'home', group: 'ribbon.gParagraph', icon: 'listOrdered', run: () => wp()?.toggleList('ordered'), active: () => get(wpInfo)?.list === 'ordered' },
-    { id: 'alignStart', label: 'ribbon.alignStart', keywords: 'align right محاذاة يمين', tab: 'home', group: 'ribbon.gParagraph', icon: 'alignStart', run: () => wp()?.setAlignment(get(wpInfo)?.alignment === 'محاذاة-يمين' ? null : 'محاذاة-يمين'), active: () => get(wpInfo)?.alignment === 'محاذاة-يمين' },
-    { id: 'alignCenter', label: 'ribbon.alignCenter', keywords: 'align center توسيط', tab: 'home', group: 'ribbon.gParagraph', icon: 'alignCenter', keys: 'Ctrl+E', run: () => wp()?.setAlignment(get(wpInfo)?.alignment === 'توسيط' ? null : 'توسيط'), active: () => get(wpInfo)?.alignment === 'توسيط' },
-    { id: 'alignEnd', label: 'ribbon.alignEnd', keywords: 'align left محاذاة يسار', tab: 'home', group: 'ribbon.gParagraph', icon: 'alignEnd', run: () => wp()?.setAlignment(get(wpInfo)?.alignment === 'محاذاة-يسار' ? null : 'محاذاة-يسار'), active: () => get(wpInfo)?.alignment === 'محاذاة-يسار' },
-    { id: 'justify', label: 'ribbon.justify', keywords: 'justify ضبط', tab: 'home', group: 'ribbon.gParagraph', icon: 'justify', keys: 'Ctrl+J', run: () => wp()?.setAlignment(get(wpInfo)?.alignment === 'ضبط' ? null : 'ضبط'), active: () => get(wpInfo)?.alignment === 'ضبط' },
-    { id: 'paragraphFormat', label: 'ribbon.paragraphFormat', keywords: 'paragraph spacing line spacing indent تنسيق الفقرة تباعد مسافة بادئة', tab: 'home', group: 'ribbon.gParagraph', icon: 'paragraph', run: emit('sw-paragraph-format') },
-    { id: 'painter', label: 'ribbon.painter', keywords: 'format painter نسخ التنسيق فرشاة', tab: 'home', group: 'ribbon.gFont', icon: 'brush', run: () => wp()?.togglePainter(), active: () => !!get(wpInfo)?.painting },
-    { id: 'find', label: 'find.ribbon', keywords: 'find replace search بحث استبدال', tab: 'home', group: 'ribbon.gEdit', icon: 'findReplace', keys: 'Ctrl+H', run: emit('sw-find', { replace: true }) },
-    { id: 'styles', label: 'sidePanel.styles', keywords: 'styles أنماط', tab: 'home', group: 'ribbon.gStyles', icon: 'styles', run: inspector('styles'), active: () => get(inspectorTab) === 'styles' },
+    /* الرئيسية — small buttons, two rows per group (COMPACT_TABS) */
+    { id: 'undo', label: 'wp.undo', keywords: 'undo تراجع', tab: 'home', group: 'ribbon.gEdit', icon: 'undo', keys: 'Ctrl+Z', row: 1, run: () => wp()?.undo() },
+    { id: 'redo', label: 'wp.redo', keywords: 'redo إعادة', tab: 'home', group: 'ribbon.gEdit', icon: 'redo', keys: 'Ctrl+Y', row: 1, run: () => wp()?.redo() },
+    { id: 'find', label: 'find.ribbon', keywords: 'find replace search بحث استبدال', tab: 'home', group: 'ribbon.gEdit', icon: 'findReplace', keys: 'Ctrl+H', row: 2, run: emit('sw-find', { replace: true }) },
+    { id: 'painter', label: 'ribbon.painter', keywords: 'format painter نسخ التنسيق فرشاة', tab: 'home', group: 'ribbon.gEdit', icon: 'brush', row: 2, run: () => wp()?.togglePainter(), active: () => !!info()?.painting },
+
+    {
+      id: 'charStyle',
+      label: 'ribbon.charStyleBox',
+      keywords: 'font family character style typeface خط نوع الخط نمط الحرف رقعة كوفي نستعليق',
+      tab: 'home',
+      group: 'ribbon.gFont',
+      icon: 'styles',
+      row: 1,
+      run: inspector('styles'),
+      select: {
+        width: 132,
+        options: () => [['', t('wp.charStyle')], ...stylesNow().filter((s) => s.kind === 'character' && !CHARACTER_MODIFIERS.includes(s.name)).map((s): [string, string] => [s.name, styleLabel(s)])],
+        value: () => info()?.charStyles.find((n) => !CHARACTER_MODIFIERS.includes(n)) ?? '',
+        choose: (v) => (v ? wp()?.toggleCharStyle(v) : wp()?.clearCharStyles(CHARACTER_MODIFIERS)),
+      },
+    },
+    { id: 'growFont', label: 'ribbon.growFont', keywords: 'grow font bigger increase size تكبير الخط حجم', tab: 'home', group: 'ribbon.gFont', icon: 'growFont', keys: 'Ctrl+Shift+>', row: 1, run: () => wp()?.stepCharSize(1) },
+    { id: 'shrinkFont', label: 'ribbon.shrinkFont', keywords: 'shrink font smaller decrease size تصغير الخط حجم', tab: 'home', group: 'ribbon.gFont', icon: 'shrinkFont', keys: 'Ctrl+Shift+<', row: 1, run: () => wp()?.stepCharSize(-1) },
+    {
+      id: 'fontColor',
+      label: 'ribbon.fontColor',
+      keywords: 'font colour color لون الخط',
+      tab: 'home',
+      group: 'ribbon.gFont',
+      icon: 'fontColor',
+      row: 1,
+      menu: ['colorAuto', 'colorRed', 'colorBlue', 'colorGreen', 'colorGold', 'colorGray'],
+      run: inspector('styles'),
+      active: () => !!info()?.charStyles.some((n) => COLORS.includes(n)),
+    },
+    color('colorAuto', 'ribbon.colorAuto', null),
+    color('colorRed', 'ribbon.colorRed', COLOR_STYLES[0]),
+    color('colorBlue', 'ribbon.colorBlue', COLOR_STYLES[1]),
+    color('colorGreen', 'ribbon.colorGreen', COLOR_STYLES[2]),
+    color('colorGold', 'ribbon.colorGold', COLOR_STYLES[3]),
+    color('colorGray', 'ribbon.colorGray', COLOR_STYLES[4]),
+    { id: 'bold', label: 'wp.bold', keywords: 'bold strong عريض', tab: 'home', group: 'ribbon.gFont', icon: 'bold', keys: 'Ctrl+B', row: 2, run: () => wp()?.toggleMark('strong'), active: () => !!info()?.strong },
+    { id: 'italic', label: 'wp.italic', keywords: 'italic emphasis مائل', tab: 'home', group: 'ribbon.gFont', icon: 'italic', keys: 'Ctrl+I', row: 2, run: () => wp()?.toggleMark('em'), active: () => !!info()?.em },
+    { id: 'underline', label: 'wp.underline', keywords: 'underline تسطير خط تحت', tab: 'home', group: 'ribbon.gFont', icon: 'underline', keys: 'Ctrl+U', row: 2, run: () => wp()?.toggleUnderline(), active: () => !!info()?.underline },
+    { id: 'strike', label: 'wp.strike', keywords: 'strike strikethrough يتوسطه', tab: 'home', group: 'ribbon.gFont', icon: 'strike', row: 2, run: () => wp()?.toggleMark('strike'), active: () => !!info()?.strike },
+    script('superscript', 'ribbon.superscript', SCRIPT_STYLES.super, 'superscript', 'superscript raised power أس مرتفع فوقي'),
+    script('subscript', 'ribbon.subscript', SCRIPT_STYLES.sub, 'subscript', 'subscript lowered index منخفض سفلي'),
+    { id: 'inlineCode', label: 'ribbon.inlineCode', keywords: 'inline code monospace شيفرة برمجية ضمن السطر', tab: 'home', group: 'ribbon.gFont', icon: 'codeInline', row: 2, run: () => wp()?.toggleMark('code'), active: () => !!info()?.code },
+    { id: 'clear', label: 'wp.clear', keywords: 'clear formatting إزالة التنسيق', tab: 'home', group: 'ribbon.gFont', icon: 'eraser', keys: 'Ctrl+Space', row: 2, run: () => wp()?.clearFormatting() },
+
+    { id: 'bullets', label: 'wp.bullets', keywords: 'bullets list نقطية قائمة', tab: 'home', group: 'ribbon.gParagraph', icon: 'list', row: 1, run: () => wp()?.toggleList('bullet'), active: () => info()?.list === 'bullet' },
+    { id: 'numbers', label: 'wp.numbers', keywords: 'numbered list مرقمة ترقيم', tab: 'home', group: 'ribbon.gParagraph', icon: 'listOrdered', row: 1, run: () => wp()?.toggleList('ordered'), active: () => info()?.list === 'ordered' },
+    { id: 'checklist', label: 'ribbon.checklist', keywords: 'checklist task list todo قائمة مهام مربعات', tab: 'home', group: 'ribbon.gParagraph', icon: 'checklist', row: 1, run: () => wp()?.makeTaskList() },
+    { id: 'outdent', label: 'ribbon.outdent', keywords: 'outdent decrease indent إنقاص المسافة البادئة إزاحة', tab: 'home', group: 'ribbon.gParagraph', icon: 'outdent', row: 1, run: () => wp()?.stepIndent(-1) },
+    { id: 'indent', label: 'ribbon.indent', keywords: 'indent increase indent زيادة المسافة البادئة إزاحة', tab: 'home', group: 'ribbon.gParagraph', icon: 'indent', row: 1, run: () => wp()?.stepIndent(1), active: () => !!info()?.indent },
+    {
+      id: 'lineSpacing',
+      label: 'ribbon.lineSpacing',
+      keywords: 'line spacing تباعد الأسطر',
+      tab: 'home',
+      group: 'ribbon.gParagraph',
+      icon: 'lineSpacing',
+      row: 1,
+      menu: ['spacingDefault', 'spacingSingle', 'spacingOneHalf', 'spacingDouble', 'spaceBefore', 'spaceAfter', 'paragraphFormat'],
+      run: emit('sw-paragraph-format'),
+      active: () => !!info()?.lineSpacing,
+    },
+    spacing('spacingDefault', 'ribbon.spacingDefault', null),
+    spacing('spacingSingle', 'ribbon.spacingSingle', LINE_SPACING_STYLES[0]),
+    spacing('spacingOneHalf', 'ribbon.spacingOneHalf', LINE_SPACING_STYLES[1]),
+    spacing('spacingDouble', 'ribbon.spacingDouble', LINE_SPACING_STYLES[2]),
+    paraToggle('spaceBefore', 'ribbon.spaceBefore', PARAGRAPH_TOGGLES.spaceBefore, 'spaceBefore', 'space before paragraph مسافة قبل الفقرة', { hidden: true }),
+    paraToggle('spaceAfter', 'ribbon.spaceAfter', PARAGRAPH_TOGGLES.spaceAfter, 'spaceAfter', 'space after paragraph مسافة بعد الفقرة', { hidden: true }),
+    { id: 'alignStart', label: 'ribbon.alignStart', keywords: 'align right محاذاة يمين', tab: 'home', group: 'ribbon.gParagraph', icon: 'alignStart', row: 2, run: () => wp()?.setAlignment(info()?.alignment === 'محاذاة-يمين' ? null : 'محاذاة-يمين'), active: () => info()?.alignment === 'محاذاة-يمين' },
+    { id: 'alignCenter', label: 'ribbon.alignCenter', keywords: 'align center توسيط', tab: 'home', group: 'ribbon.gParagraph', icon: 'alignCenter', keys: 'Ctrl+E', row: 2, run: () => wp()?.setAlignment(info()?.alignment === 'توسيط' ? null : 'توسيط'), active: () => info()?.alignment === 'توسيط' },
+    { id: 'alignEnd', label: 'ribbon.alignEnd', keywords: 'align left محاذاة يسار', tab: 'home', group: 'ribbon.gParagraph', icon: 'alignEnd', row: 2, run: () => wp()?.setAlignment(info()?.alignment === 'محاذاة-يسار' ? null : 'محاذاة-يسار'), active: () => info()?.alignment === 'محاذاة-يسار' },
+    { id: 'justify', label: 'ribbon.justify', keywords: 'justify ضبط', tab: 'home', group: 'ribbon.gParagraph', icon: 'justify', keys: 'Ctrl+J', row: 2, run: () => wp()?.setAlignment(info()?.alignment === 'ضبط' ? null : 'ضبط'), active: () => info()?.alignment === 'ضبط' },
+    paraToggle('firstLineIndent', 'ribbon.firstLineIndent', PARAGRAPH_TOGGLES.firstLine, 'firstLineIndent', 'first line indent بادئة السطر الأول'),
+    { id: 'blockQuote', label: 'ribbon.quote', keywords: 'quote blockquote اقتباس نقل', tab: 'home', group: 'ribbon.gParagraph', icon: 'quote', row: 2, run: () => wp()?.toggleQuote(), active: () => !!info()?.quote },
+    paraToggle('paragraphBorder', 'ribbon.paragraphBorder', PARAGRAPH_TOGGLES.border, 'paragraphBorder', 'paragraph border frame box حدود الفقرة إطار'),
+    { id: 'paragraphFormat', label: 'ribbon.paragraphFormat', keywords: 'paragraph spacing line spacing indent تنسيق الفقرة تباعد مسافة بادئة', tab: 'home', group: 'ribbon.gParagraph', icon: 'paragraph', row: 2, run: emit('sw-paragraph-format') },
+
+    {
+      id: 'heading',
+      label: 'ribbon.headingBox',
+      keywords: 'heading title level عنوان مستوى',
+      tab: 'home',
+      group: 'ribbon.gStyles',
+      icon: 'outline',
+      row: 1,
+      run: inspector('outline'),
+      select: {
+        width: 128,
+        options: () => [['0', t('wp.body')], ...[1, 2, 3, 4].map((l): [string, string] => [String(l), t('wp.heading', { level: l })])],
+        value: () => String(info()?.headingLevel ?? 0),
+        choose: (v) => wp()?.setHeading(Number(v)),
+      },
+    },
+    { id: 'styles', label: 'sidePanel.styles', keywords: 'styles أنماط', tab: 'home', group: 'ribbon.gStyles', icon: 'styles', row: 1, run: inspector('styles'), active: () => get(inspectorTab) === 'styles' },
+    {
+      id: 'paragraphStyle',
+      label: 'wp.paragraphStyle',
+      keywords: 'paragraph style نمط الفقرة متن شرح حاشية',
+      tab: 'home',
+      group: 'ribbon.gStyles',
+      icon: 'paragraph',
+      row: 2,
+      run: inspector('styles'),
+      select: {
+        width: 160,
+        options: () => [['', t('wp.noStyle')], ...stylesNow().filter((s) => s.kind === 'paragraph' && !PARAGRAPH_MODIFIERS.includes(s.name)).map((s): [string, string] => [s.name, styleLabel(s)])],
+        value: () => {
+          const s = info()?.paragraphStyle ?? '';
+          return PARAGRAPH_MODIFIERS.includes(s) ? '' : s;
+        },
+        choose: (v) => wp()?.setParagraphStyle(v || null),
+      },
+    },
 
     /* إدراج */
     { id: 'table', label: 'wp.insertTable', keywords: 'table جدول', tab: 'insert', group: 'ribbon.gTables', icon: 'table', keys: 'Ctrl+T', run: () => wp()?.insertTable() },
@@ -85,7 +287,8 @@ export function appCommands(): AppCommand[] {
     { id: 'displayMath', label: 'ribbon.displayMath', keywords: 'display equation block معادلة مستقلة', tab: 'insert', group: 'ribbon.gMath', icon: 'integral', run: () => wp()?.insertDisplayMath() },
     { id: 'equationDialog', label: 'ribbon.equationDialog', keywords: 'equation editor gallery محرر المعادلات', tab: 'insert', group: 'ribbon.gMath', icon: 'sigmaDialog', run: dialog('equation') },
     { id: 'calligraphy', label: 'ribbon.calligraphy', keywords: 'calligraphy basmala khatt lawha خط لوحة بسملة ثلث رقعة كوفي نستعليق', tab: 'insert', group: 'ribbon.gCalligraphy', icon: 'qalam', run: dialog('calligraphy') },
-    { id: 'calligraphyDivider', label: 'ribbon.calligraphyDivider', keywords: 'ornament divider separator زخرفة فاصل مزخرف نجمة', tab: 'insert', group: 'ribbon.gCalligraphy', icon: 'ornament', run: () => insertOrnamentDivider() },
+    { id: 'calligraphyDivider', label: 'ribbon.calligraphyDivider', keywords: 'ornament divider separator زخرفة فاصل مزخرف نجمة عقدة', tab: 'insert', group: 'ribbon.gCalligraphy', icon: 'ornament', run: () => insertOrnamentDivider() },
+    { id: 'importFont', label: 'ribbon.importFont', keywords: 'font import workspace ttf otf خط استيراد إضافة', tab: 'insert', group: 'ribbon.gCalligraphy', icon: 'import', run: dialog('fontImport') },
     { id: 'quran', label: 'slash.quran', keywords: 'quran ayah verse قرآن آية', tab: 'insert', group: 'ribbon.gSources', icon: 'book', run: dialog('quran') },
     { id: 'hadith', label: 'slash.hadith', keywords: 'hadith حديث', tab: 'insert', group: 'ribbon.gSources', icon: 'quote', run: dialog('hadith') },
     { id: 'poem', label: 'slash.poetry', keywords: 'poem poetry verse شعر قصيدة بيت', tab: 'insert', group: 'ribbon.gSources', icon: 'feather', run: () => wp()?.insertPoem() },
@@ -176,6 +379,11 @@ export function commandLabel(c: AppCommand): string {
 /** Commands grouped for one ribbon tab, in order. */
 export function ribbonGroups(tab: RibbonTab, cmds = appCommands()): [MessageKey, AppCommand[]][] {
   const groups = new Map<MessageKey, AppCommand[]>();
-  for (const c of cmds) if (c.tab === tab) groups.set(c.group, [...(groups.get(c.group) ?? []), c]);
+  for (const c of cmds) if (c.tab === tab && !c.hidden) groups.set(c.group, [...(groups.get(c.group) ?? []), c]);
   return [...groups];
+}
+
+/** A dropdown command's choices, in its order. */
+export function menuChoices(c: AppCommand, cmds = appCommands()): AppCommand[] {
+  return (c.menu ?? []).map((id) => cmds.find((x) => x.id === id)).filter((x): x is AppCommand => !!x);
 }

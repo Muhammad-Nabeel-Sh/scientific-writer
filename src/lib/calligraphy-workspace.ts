@@ -5,11 +5,10 @@
  * so the CSP's font-src needs no asset-protocol entry (docs/cl0-calligraphy-spike.md).
  * Kept out of `$lib/calligraphy` so that module stays free of Tauri calls.
  */
-import { importFontFile, readCalligraphyFile, readFontFile, writeCalligraphyFile } from './fs';
+import { importFontFile, readCalligraphyFile, readFontFile, removeFontFile, writeCalligraphyFile } from './fs';
 import {
   applyWorkspaceFonts,
   fontByFamily,
-  listFonts,
   parseCalligraphyFile,
   readFontFamily,
   serializeCalligraphyFile,
@@ -20,14 +19,15 @@ import {
   type StretchMode,
 } from './calligraphy';
 import { t } from './i18n';
-import { provideFontBytes } from './calligraphy/engine';
+import { inspectFont } from './calligraphy/font-inspect';
+import { provideFontBytes, resetCalligraphyEngine } from './calligraphy/engine';
 
 /** FontFaces this module added, so a workspace switch removes the old ones. */
 let loadedFaces: FontFace[] = [];
 
 async function addFace(font: CalligraphyFont): Promise<void> {
   const bytes = await readFontFile(font.file);
-  const face = new FontFace(font.family, bytes);
+  const face = new FontFace(font.family, bytes, { display: "swap" });
   await face.load();
   document.fonts.add(face);
   loadedFaces.push(face);
@@ -39,6 +39,8 @@ async function addFace(font: CalligraphyFont): Promise<void> {
 export async function reloadWorkspaceFonts(): Promise<string[]> {
   for (const f of loadedFaces) document.fonts.delete(f);
   loadedFaces = [];
+  // the old workspace's bytes must not keep drawing blocks in the new one
+  resetCalligraphyEngine();
   let json: string | null;
   try {
     json = await readCalligraphyFile();
@@ -77,23 +79,54 @@ export async function importWorkspaceFont(fileName: string, data: Uint8Array, op
   if (!family) throw new Error(t('calligraphy.notAFont'));
   const existing = fontByFamily(family);
   if (existing && !existing.workspace) throw new Error(t('calligraphy.familyBuiltIn', { family }));
+  const base = fileName.split(/[\\/]/).pop() ?? fileName;
+  // discover what the editor can offer for this font: stylistic sets and variation axes.
+  // A HarfBuzz failure only omits the metadata; copying the font still succeeds.
+  let inspection: ReturnType<typeof inspectFont> | null = null;
+  try {
+    const hb = await import('harfbuzzjs?calligraphy=1');
+    inspection = inspectFont(hb, data);
+  } catch (e) {
+    console.warn('[calligraphy] could not inspect imported font:', e);
+  }
   const font: CalligraphyFont = {
     id: workspaceFontId(family),
     family,
     labelAr: opts.labelAr.trim() || family,
     script: opts.script,
-    file: '',
+    file: base,
+    features: inspection?.features.length ? inspection.features : undefined,
+    axes: inspection?.axes.length ? inspection.axes : undefined,
+    unitsPerEm: inspection?.unitsPerEm,
     stretch: opts.stretch ?? (opts.script === 'nastaliq' || opts.script === 'kufi' ? 'none' : 'tatweel'),
     licence: opts.licence?.trim() || 'user',
     workspace: true,
   };
-  const rel = await importFontFile(fileName, data);
-  font.file = rel.replace(/^fonts\//, '');
+  // validate before copying, so a bad label/script does not leave an orphan file
   const errors = validateFont(font);
   if (errors.length) throw new Error(errors[0]);
-  const others = listFonts().filter((f) => f.workspace && f.id !== font.id);
+  const rel = await importFontFile(fileName, data);
+  font.file = rel.replace(/^fonts\//, '');
+  // keep entries whose FontFace failed to load; only this id is replaced
+  const existingJson = await readCalligraphyFile();
+  const current = parseCalligraphyFile(existingJson).fonts;
+  const others = current.filter((f) => f.id !== font.id);
   await writeCalligraphyFile(serializeCalligraphyFile([...others, font]));
   const problems = await reloadWorkspaceFonts();
   if (problems.length) console.warn('[calligraphy] calligraphy.json:', problems);
   return font;
+}
+
+/** Remove a workspace font from calligraphy.json and the fonts folder. */
+export async function removeWorkspaceFont(id: string): Promise<string[]> {
+  const parsed = parseCalligraphyFile(await readCalligraphyFile());
+  const font = parsed.fonts.find((f) => f.id === id);
+  if (!font) throw new Error(t('calligraphy.fontNotInWorkspace'));
+  await writeCalligraphyFile(serializeCalligraphyFile(parsed.fonts.filter((f) => f.id !== id)));
+  try {
+    await removeFontFile(font.file);
+  } catch (e) {
+    console.warn(`[calligraphy] could not remove ${font.file}:`, e);
+  }
+  return reloadWorkspaceFonts();
 }

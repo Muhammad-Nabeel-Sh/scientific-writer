@@ -4,8 +4,9 @@ const host = process.env.TAURI_DEV_HOST;
 
 /**
  * harfbuzzjs (calligraphy, CL4) starts its WASM with no options, so
- * Emscripten looks for harfbuzz.wasm beside the bundled chunk, where Vite
- * never puts it. Hand it the URL of the emitted asset instead.
+ * Emscripten looks for harfbuzz.wasm beside the bundled chunk. Use a real
+ * static asset (`static/harfbuzz/harfbuzz.wasm`) instead of Vite's `?url`
+ * module wrapper: WebAssembly must be fetched as application/wasm.
  */
 function harfbuzzWasm() {
   return {
@@ -17,9 +18,10 @@ function harfbuzzWasm() {
       const call = "init(await createHarfBuzz());";
       if (!code.includes(call)) throw new Error("harfbuzzjs changed: update harfbuzzWasm() in vite.config.js");
       return {
-        code:
-          'import __hbWasmUrl from "./harfbuzz.wasm?url";\n' +
-          code.replace(call, "init(await createHarfBuzz({ locateFile: () => __hbWasmUrl }));"),
+        code: code.replace(
+          call,
+          'init(await createHarfBuzz({ locateFile: () => "/harfbuzz/harfbuzz.wasm" }));',
+        ),
         map: null,
       };
     },

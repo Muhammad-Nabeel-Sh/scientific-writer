@@ -1,30 +1,57 @@
 <script lang="ts">
   /**
    * Insert or edit a calligraphy block (CL5): text, font, layout, size,
-   * colour, ornament, font features, Quran source (CL6) and manual word
-   * adjustment (CL8), with a live drawing. Writes the ```calligraphy fence:
-   * a new block at the caret, or the block at `pos` in the word processor.
+   * colour, ornament, font features, Quran source (CL6), presets (CL9),
+   * custom paths, letter-level composition (CL10), and direct manipulation
+   * (CL11) with a live drawing. Writes the ```calligraphy fence: a new block
+   * at the caret, or the block at `pos` in the word processor.
    */
-  import { createEventDispatcher, onDestroy } from "svelte";
+  import { createEventDispatcher, onDestroy, onMount, tick } from "svelte";
   import { t, type MessageKey } from "$lib/i18n";
   import { sanitizeHtml } from "$lib/sanitize";
-  import { listFonts, getFont } from "$lib/calligraphy";
+  import { listFonts, getFont, shapeFontId } from "$lib/calligraphy";
   import { calligraphyHtml } from "$lib/calligraphy/render";
-  import { calligraphyVersion, isUnshapeable } from "$lib/calligraphy/engine";
-  import { ORNAMENTS } from "$lib/calligraphy/ornaments";
+  import {
+    calligraphyError,
+    calligraphyVersion,
+    composeNow,
+    composeWhenReady,
+    isMissingFont,
+    isUnshapeable,
+    retryEngine,
+  } from "$lib/calligraphy/engine";
+  import { CUSTOM_FRAME, ORNAMENTS } from "$lib/calligraphy/ornaments";
   import {
     DEFAULT_SPEC,
+    DIRECTIONS,
+    LANG_RE,
     LAYOUTS,
+    MAX_CALLIGRAPHY_CHARS,
+    MAX_CALLIGRAPHY_WORDS,
     NAMED_COLORS,
     calligraphyMarkdown,
+    hasNamedColor,
+    isDividerFrame,
+    isOrnamentOnly,
+    isPathData,
     parseCalligraphy,
     serializeCalligraphy,
     specWords,
+    type CalligraphyDirection,
     type CalligraphyLayout,
     type CalligraphySpec,
+    type LetterAdjust,
     type WordAdjust,
   } from "$lib/calligraphy/spec";
   import { checkCalligraphyQuran, quranSource, type CalligraphyQuranCheck } from "$lib/calligraphy/quran-check";
+  import {
+    BUILTIN_PRESETS,
+    applyPreset,
+    presetFromSpec,
+    type CalligraphyPreset,
+    type PresetApplyMode,
+  } from "$lib/calligraphy/presets";
+  import { loadWorkspacePresets, saveWorkspacePresets } from "$lib/calligraphy-presets";
 
   /** Fence content of the block being edited; empty for a new block. */
   export let content = "";
@@ -36,19 +63,46 @@
 
   const dispatch = createEventDispatcher<{ close: void }>();
   const editing = pos !== undefined && !!content;
+  const initial = content ? parseCalligraphy(content) : null;
 
-  let spec: CalligraphySpec = content
-    ? parseCalligraphy(content).spec
-    : { ...DEFAULT_SPEC, features: [], adjust: [], text: "بسم الله الرحمن الرحيم", source: quranSource("الفاتحة", 1) };
+  let spec: CalligraphySpec = initial?.spec ?? {
+    ...DEFAULT_SPEC,
+    features: [],
+    adjust: [],
+    letters: [],
+    text: "بسم الله الرحمن الرحيم",
+    source: "",
+  };
+  /** Problems in the source fence, shown until the user edits it. */
+  let problems = initial?.problems ?? [];
+  /** The word selected for manual adjustment. */
+  let word = 0;
+  /** The shaped glyph selected for letter-level adjustment, or null. */
+  let letter: number | null = null;
+  /** Whether dragging/arrow keys move the selected word or its selected letter. */
+  let editLevel: "word" | "letter" = "word";
+  /** The live preview element, for drag-to-adjust and standalone export. */
+  let previewEl: HTMLElement;
 
-  const fonts = listFonts();
-  const frames = ORNAMENTS.filter((o) => o.kind === "frame");
+  const fontList = (_version: number) => listFonts();
+  $: fonts = fontList($calligraphyVersion);
+  const frames = ORNAMENTS;
   const LAYOUT_LABEL: Record<CalligraphyLayout, MessageKey> = {
     line: "calligraphy.layoutLine",
     stack: "calligraphy.layoutStack",
     arc: "calligraphy.layoutArc",
     circle: "calligraphy.layoutCircle",
     mirror: "calligraphy.layoutMirror",
+    path: "calligraphy.layoutPath",
+    vertical: "calligraphy.layoutVertical",
+    poem: "calligraphy.layoutPoem",
+    lines: "calligraphy.layoutLines",
+    spiral: "calligraphy.layoutSpiral",
+    diamond: "calligraphy.layoutDiamond",
+  };
+  const DIR_LABEL: Record<CalligraphyDirection, MessageKey> = {
+    rtl: "calligraphy.dirRtl",
+    ltr: "calligraphy.dirLtr",
   };
   const COLOR_LABEL: Record<string, MessageKey> = {
     text: "calligraphy.colorText",
@@ -62,9 +116,21 @@
     { label: "calligraphy.hamdala", text: "الحمد لله رب العالمين", source: quranSource("الفاتحة", 2) },
     { label: "calligraphy.salawat", text: "اللهم صل على محمد وعلى آل محمد", source: "" },
   ];
+  const PATH_EXAMPLES: { label: MessageKey; d: string }[] = [
+    { label: "calligraphy.pathArch", d: "M-5 0 Q0 -4 5 0" },
+    { label: "calligraphy.pathWave", d: "M-5 0 C-3 -2 -1 2 1 0 S3 -2 5 0" },
+    { label: "calligraphy.pathCrescent", d: "M-4 0 C-2 -4 2 -4 4 0 C2 -2 -2 -2 -4 0 Z" },
+  ];
 
-  $: font = getFont(spec.font);
+  const fontAt = (id: string, _version: number) => getFont(id);
+  $: font = fontAt(spec.font, $calligraphyVersion);
   $: offered = font?.features ?? [];
+  // a variable font exposes its real axis; a static font with a bold file offers 400/700
+  $: weightAxis = font?.axes?.find((axis) => axis.tag === "wght") ??
+    (font?.boldFile ? { tag: "wght", min: 400, default: 400, max: 700 } : undefined);
+  $: weightStep = font?.axes?.some((axis) => axis.tag === "wght")
+    ? Math.max(1, Math.round(((weightAxis?.max ?? 700) - (weightAxis?.min ?? 400)) / 100))
+    : 300;
   $: words = specWords(spec.text);
   $: fence = serializeCalligraphy(spec);
   // the drawing; $calligraphyVersion redraws it when the engine or font has loaded
@@ -72,31 +138,136 @@
   $: preview = draw(fence, $calligraphyVersion);
   $: drawnAsText = preview.includes('data-state="text"');
   // the drawing can stay the same text while the engine learns the font cannot be shaped
-  const cannotShape = (id: string, _version: number) => isUnshapeable(id);
-  $: textOnly = drawnAsText && cannotShape(spec.font, $calligraphyVersion);
+  const missingFontAt = (id: string, _version: number) => isMissingFont(id);
+  const unshapeableAt = (id: string, _version: number) => isUnshapeable(id);
+  $: missingFont = missingFontAt(spec.font, $calligraphyVersion);
+  $: activeFont = shapeFontId(spec);
+  $: textOnly = drawnAsText && (unshapeableAt(activeFont, $calligraphyVersion) || missingFont);
+  const retry = () => retryEngine();
+
+  /* glyph counts per word (letter-level selection) */
+  const composedAt = (src: string, _version: number) => {
+    try {
+      return composeNow(parseCalligraphy(src).spec);
+    } catch {
+      return null;
+    }
+  };
+  $: composition = composedAt(fence, $calligraphyVersion);
+  $: glyphs = composition?.glyphs ?? [];
+  $: glyphCount = glyphs[word] ?? 0;
+  $: pathOk = !spec.path || isPathData(spec.path);
+  $: framePathOk = !spec.framePath || isPathData(spec.framePath);
+
+  /* CL9: composition presets */
+  let userPresets: CalligraphyPreset[] = [];
+  let presetProblems: string[] = [];
+  let presetNotice = "";
+  let presetName = "";
+  $: presets = [...BUILTIN_PRESETS, ...userPresets.filter((p) => !BUILTIN_PRESETS.some((b) => b.id === p.id))];
+  const presetPreviewsAt = (list: CalligraphyPreset[], _version: number) =>
+    list.map((p) => sanitizeHtml(calligraphyHtml(serializeCalligraphy(p.spec))));
+  $: presetPreviews = presetPreviewsAt(presets, $calligraphyVersion);
+
+  onMount(() => {
+    void (async () => {
+      const loaded = await loadWorkspacePresets();
+      if (destroyed) return;
+      userPresets = loaded.presets;
+      presetProblems = loaded.problems;
+    })();
+  });
+  const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+  function applyPresetToSpec(preset: CalligraphyPreset, mode: PresetApplyMode) {
+    problems = [];
+    presetNotice = "";
+    spec = applyPreset(spec, preset, mode);
+    if (mode === "all") {
+      word = 0;
+      letter = null;
+    }
+  }
+
+  async function savePreset() {
+    const check = parseCalligraphy(serializeCalligraphy(spec));
+    if (check.problems.length) {
+      presetProblems = check.problems;
+      return;
+    }
+    const name = presetName.trim() || t("calligraphy.presetDefaultName", { n: userPresets.length + 1 });
+    const preset = presetFromSpec(name, check.spec);
+    const next = [...userPresets, preset];
+    try {
+      await saveWorkspacePresets(next);
+      userPresets = next;
+      presetName = "";
+      presetNotice = t("calligraphy.presetSaved", { name: preset.nameAr });
+      presetProblems = [];
+    } catch (e) {
+      presetProblems = [t("calligraphy.presetSaveFailed", { error: errorText(e) })];
+    }
+  }
+
+  async function removePreset(preset: CalligraphyPreset) {
+    const next = userPresets.filter((p) => p.id !== preset.id);
+    try {
+      await saveWorkspacePresets(next);
+      userPresets = next;
+      presetNotice = "";
+      presetProblems = [];
+    } catch (e) {
+      presetProblems = [t("calligraphy.presetSaveFailed", { error: errorText(e) })];
+    }
+  }
 
   /* CL6: Quran source check (debounced) */
   let check: CalligraphyQuranCheck | null = null;
   let checkTimer: ReturnType<typeof setTimeout> | undefined;
   let checkSeq = 0;
+  let destroyed = false;
   $: scheduleCheck(spec.source, spec.text);
   function scheduleCheck(source: string, text: string) {
     clearTimeout(checkTimer);
+    check = null;
     const seq = ++checkSeq;
     checkTimer = setTimeout(async () => {
-      const r = await checkCalligraphyQuran({ source, text });
-      if (seq === checkSeq) check = r;
+      try {
+        const r = await checkCalligraphyQuran({ source, text });
+        if (!destroyed && seq === checkSeq) check = r;
+      } catch {
+        if (!destroyed && seq === checkSeq) check = "unknown";
+      }
     }, 250);
   }
-  onDestroy(() => clearTimeout(checkTimer));
+  onDestroy(() => {
+    destroyed = true;
+    clearTimeout(checkTimer);
+    window.removeEventListener("pointermove", dragMove);
+    window.removeEventListener("pointerup", dragEnd);
+    window.removeEventListener("pointercancel", dragEnd);
+  });
 
   function set<K extends keyof CalligraphySpec>(key: K, value: CalligraphySpec[K]) {
+    problems = [];
+    if (key === "text") {
+      const count = specWords(String(value)).length;
+      const adjust = spec.adjust.filter((a) => a.word < count);
+      const letters = spec.letters.filter((a) => a.word < count);
+      spec = { ...spec, text: String(value), adjust, letters };
+      if (word >= count) word = Math.max(0, count - 1);
+      if (letter !== null && letter >= (glyphs[word] ?? 0)) letter = null;
+      return;
+    }
     spec = { ...spec, [key]: value };
   }
 
   function pickFont(id: string) {
     const next = getFont(id);
-    spec = { ...spec, font: id, features: spec.features.filter((f) => next?.features?.includes(f)) };
+    const axis = next?.axes?.find((a) => a.tag === "wght");
+    const range = axis ?? (next?.boldFile ? { min: 400, max: 700 } : undefined);
+    const weight = range ? Math.min(range.max, Math.max(range.min, spec.weight)) : 400;
+    spec = { ...spec, font: id, weight, features: spec.features.filter((f) => next?.features?.includes(f)) };
   }
 
   function toggleFeature(tag: string) {
@@ -104,30 +275,289 @@
   }
 
   function quick(q: (typeof QUICK)[number]) {
-    spec = { ...spec, text: q.text, source: q.source, adjust: [] };
+    problems = [];
+    spec = { ...spec, text: q.text, source: q.source, adjust: [], letters: [] };
+    word = 0;
+    letter = null;
   }
 
   /* CL8: manual adjustment of one word */
-  let word = 0;
   $: if (word >= words.length) word = Math.max(0, words.length - 1);
+  $: if (letter !== null && letter >= glyphCount) letter = null;
   $: current = spec.adjust.find((a) => a.word === word);
+  $: currentLetter = spec.letters.find((a) => a.word === word && a.letter === letter);
+
   function nudge(dx: number, dy: number, ds: number) {
     const a: WordAdjust = current ?? { word, dx: 0, dy: 0, scale: 1 };
-    const next = { word, dx: +(a.dx + dx).toFixed(2), dy: +(a.dy + dy).toFixed(2), scale: Math.min(5, Math.max(0.2, +(a.scale + ds).toFixed(2))) };
+    const next = {
+      word,
+      dx: Math.min(50, Math.max(-50, +(a.dx + dx).toFixed(2))),
+      dy: Math.min(50, Math.max(-50, +(a.dy + dy).toFixed(2))),
+      scale: Math.min(5, Math.max(0.2, +(a.scale + ds).toFixed(2))),
+    };
     const rest = spec.adjust.filter((x) => x.word !== word);
     const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1;
     set("adjust", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word));
   }
-  const resetWord = () => set("adjust", spec.adjust.filter((x) => x.word !== word));
 
-  function save() {
-    if (!spec.text.trim()) return;
-    const out = serializeCalligraphy(spec);
-    if (editing && updateAt && pos !== undefined && updateAt(pos, out)) {
-      dispatch("close");
+  function nudgeLetter(dx: number, dy: number, ds: number, dr = 0) {
+    if (letter === null) return;
+    const a: LetterAdjust = currentLetter ?? { word, letter, dx: 0, dy: 0, scale: 1, rotate: 0 };
+    const next: LetterAdjust = {
+      word,
+      letter,
+      dx: Math.min(50, Math.max(-50, +(a.dx + dx).toFixed(2))),
+      dy: Math.min(50, Math.max(-50, +(a.dy + dy).toFixed(2))),
+      scale: Math.min(5, Math.max(0.2, +(a.scale + ds).toFixed(2))),
+      rotate: Math.min(180, Math.max(-180, +(a.rotate + dr).toFixed(1))),
+    };
+    const rest = spec.letters.filter((x) => !(x.word === word && x.letter === letter));
+    const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1 && next.rotate === 0;
+    set("letters", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word || x.letter - y.letter));
+  }
+
+  function move(dx: number, dy: number, ds = 0, dr = 0) {
+    if (editLevel === "letter" && letter !== null) nudgeLetter(dx, dy, ds, dr);
+    else if (!dr) nudge(dx, dy, ds);
+  }
+
+  const resetWord = () => set("adjust", spec.adjust.filter((x) => x.word !== word));
+  const resetLetter = () => {
+    if (letter !== null) set("letters", spec.letters.filter((x) => !(x.word === word && x.letter === letter)));
+  };
+  const resetAll = () => {
+    set("adjust", []);
+    set("letters", []);
+  };
+  function setLevel(level: "word" | "letter") {
+    editLevel = level;
+    if (level === "letter" && letter === null && glyphCount > 0) letter = 0;
+  }
+  const selectWord = (i: number) => {
+    word = i;
+    letter = editLevel === "letter" && (glyphs[i] ?? 0) > 0 ? 0 : null;
+  };
+
+  /* CL11: direct manipulation: click a word or letter, drag it, or nudge with arrows */
+  let dragging: {
+    pointerId: number;
+    kind: "word" | "letter";
+    word: number;
+    letter: number | null;
+    startX: number;
+    startY: number;
+    dx: number;
+    dy: number;
+    emPerPx: number;
+  } | null = null;
+
+  function previewEmPerPx(): number {
+    const svg = previewEl?.querySelector("svg");
+    if (!svg) return 0;
+    const vb = svg.getAttribute("viewBox")?.split(/[\s,]+/).map(Number);
+    const rect = svg.getBoundingClientRect();
+    if (!vb || vb.length !== 4 || !rect.width) return 0;
+    return (vb[2] / rect.width) / (font?.unitsPerEm ?? 1000);
+  }
+
+  /** Select the word/letter under the pointer (letter click also switches to letter level). */
+  function pickFromEvent(event: PointerEvent) {
+    const el = event.target as Element | null;
+    const letterEl = el?.closest?.("[data-letter]") as Element | null;
+    if (letterEl) {
+      const w = Number(letterEl.getAttribute("data-word"));
+      const l = Number(letterEl.getAttribute("data-letter"));
+      if (Number.isInteger(w) && Number.isInteger(l)) {
+        word = w;
+        // in word mode a click picks the word; switch to "حرف" to pick a glyph
+        letter = editLevel === "letter" ? l : null;
+      }
       return;
     }
-    insertAtCursor("\n" + calligraphyMarkdown(spec) + "\n");
+    const wordEl = el?.closest?.("[data-word]") as Element | null;
+    if (wordEl) {
+      const w = Number(wordEl.getAttribute("data-word"));
+      if (Number.isInteger(w)) {
+        word = w;
+        letter = null;
+      }
+    }
+  }
+
+  function dragStart(event: PointerEvent) {
+    if (event.button !== 0 || !previewEl) return;
+    pickFromEvent(event);
+    if (!words.length) return;
+    const emPerPx = previewEmPerPx();
+    if (!emPerPx) return;
+    const kind: "word" | "letter" = editLevel === "letter" && letter !== null ? "letter" : "word";
+    const base = kind === "letter"
+      ? spec.letters.find((a) => a.word === word && a.letter === letter)
+      : spec.adjust.find((a) => a.word === word);
+    dragging = {
+      pointerId: event.pointerId,
+      kind,
+      word,
+      letter: kind === "letter" ? letter : null,
+      startX: event.clientX,
+      startY: event.clientY,
+      dx: base?.dx ?? 0,
+      dy: base?.dy ?? 0,
+      emPerPx,
+    };
+    event.preventDefault();
+    window.addEventListener("pointermove", dragMove);
+    window.addEventListener("pointerup", dragEnd);
+    window.addEventListener("pointercancel", dragEnd);
+  }
+
+  /** Screen-space movement → composition units (undo the whole-turn angle). */
+  function toCompositionDelta(sx: number, sy: number): { x: number; y: number } {
+    const rad = (spec.angle * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    return { x: c * sx + s * sy, y: -s * sx + c * sy };
+  }
+
+  function dragMove(event: PointerEvent) {
+    if (!dragging || event.pointerId !== dragging.pointerId) return;
+    const sx = (event.clientX - dragging.startX) * dragging.emPerPx;
+    const sy = (event.clientY - dragging.startY) * dragging.emPerPx;
+    const delta = toCompositionDelta(sx, sy);
+    const dx = +Math.min(50, Math.max(-50, dragging.dx + delta.x)).toFixed(2);
+    const dy = +Math.min(50, Math.max(-50, dragging.dy + delta.y)).toFixed(2);
+    if (dragging.kind === "letter" && dragging.letter !== null) {
+      const at = { word: dragging.word, letter: dragging.letter };
+      const base = spec.letters.find((a) => a.word === at.word && a.letter === at.letter);
+      const next: LetterAdjust = {
+        ...at,
+        dx,
+        dy,
+        scale: base?.scale ?? 1,
+        rotate: base?.rotate ?? 0,
+      };
+      const rest = spec.letters.filter((x) => !(x.word === at.word && x.letter === at.letter));
+      const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1 && next.rotate === 0;
+      set("letters", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word || x.letter - y.letter));
+      return;
+    }
+    const base = spec.adjust.find((a) => a.word === dragging!.word);
+    const rest = spec.adjust.filter((x) => x.word !== dragging!.word);
+    const next: WordAdjust = { word: dragging.word, dx, dy, scale: base?.scale ?? 1 };
+    const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1;
+    set("adjust", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word));
+  }
+
+  function dragEnd(event: PointerEvent) {
+    if (dragging && event.pointerId !== dragging.pointerId) return;
+    dragging = null;
+    window.removeEventListener("pointermove", dragMove);
+    window.removeEventListener("pointerup", dragEnd);
+    window.removeEventListener("pointercancel", dragEnd);
+  }
+
+  function previewKeydown(event: KeyboardEvent) {
+    const step = event.shiftKey ? 0.25 : event.altKey ? 0.01 : 0.05;
+    let dx = 0;
+    let dy = 0;
+    if (event.key === "ArrowLeft") dx = -step;
+    else if (event.key === "ArrowRight") dx = step;
+    else if (event.key === "ArrowUp") dy = -step;
+    else if (event.key === "ArrowDown") dy = step;
+    else return;
+    event.preventDefault();
+    const delta = toCompositionDelta(dx, dy);
+    move(delta.x, delta.y);
+  }
+
+  /** Mark the selected word/letter on the rendered SVG (after @html updates). */
+  function markSelection(_html: string, w: number, l: number | null, _version: number) {
+    void tick().then(() => {
+      if (!previewEl) return;
+      for (const g of previewEl.querySelectorAll("g[data-picked]")) g.removeAttribute("data-picked");
+      const wordEl = previewEl.querySelector(`g.cali-word[data-word="${w}"]`);
+      wordEl?.setAttribute("data-picked", "word");
+      if (l !== null) wordEl?.querySelector(`g.cali-letter[data-letter="${l}"]`)?.setAttribute("data-picked", "letter");
+    });
+  }
+  $: markSelection(preview, word, letter, $calligraphyVersion);
+
+  /* Standalone SVG/PNG: the same composition as the preview, without the note */
+  $: exportable = preview.includes("<svg") && !drawnAsText && !$calligraphyError;
+  function fileStem(): string {
+    const stem = spec.text.trim().replace(/[\r\n]+/g, " ").replace(/[\\/:*?"<>|]+/g, "").slice(0, 40);
+    return stem || "calligraphy";
+  }
+  function download(blob: Blob, name: string) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  async function exportSvg() {
+    const composition = await composeWhenReady(spec);
+    if (!composition?.svg) return;
+    download(new Blob([composition.svg], { type: "image/svg+xml;charset=utf-8" }), `${fileStem()}.svg`);
+  }
+  async function exportPng() {
+    const composition = await composeWhenReady(spec);
+    if (!composition?.svg) return;
+    const svgBlob = new Blob([composition.svg], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(svgBlob);
+    try {
+      const image = new Image();
+      image.decoding = "async";
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error("SVG rasterisation failed"));
+        image.src = url;
+      });
+      const width = 1600;
+      const height = Math.max(200, Math.round((width * composition.height) / composition.width));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(image, 0, 0, width, height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (blob) download(blob, `${fileStem()}.png`);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  function save() {
+    if (spec.lang && !LANG_RE.test(spec.lang)) {
+      problems = [`لغة غير صالحة: ${spec.lang}`];
+      return;
+    }
+    if (spec.text.length > MAX_CALLIGRAPHY_CHARS || specWords(spec.text).length > MAX_CALLIGRAPHY_WORDS) {
+      problems = [`النص أطول من الحد المسموح (${MAX_CALLIGRAPHY_WORDS} كلمة / ${MAX_CALLIGRAPHY_CHARS} حرف)`];
+      return;
+    }
+    if (!spec.text.trim() && !isOrnamentOnly(spec)) return;
+    const parsed = parseCalligraphy(serializeCalligraphy(spec));
+    if (parsed.problems.length) {
+      problems = parsed.problems;
+      return;
+    }
+    const out = serializeCalligraphy(parsed.spec);
+    if (editing && pos !== undefined && updateAt) {
+      if (updateAt(pos, out)) {
+        dispatch("close");
+        return;
+      }
+      problems = ["لم تعد اللوحة موجودة؛ لم يُحفظ التعديل"];
+      return;
+    }
+    insertAtCursor("\n" + calligraphyMarkdown(parsed.spec) + "\n");
     dispatch("close");
   }
 
@@ -136,6 +566,7 @@
     differs: "calligraphy.quranDiffers",
     unknown: "calligraphy.quranUnknown",
   };
+  const colorChoice = (value: string) => (value === "" ? "" : hasNamedColor(value) ? value : "custom");
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -146,9 +577,40 @@
 
     <div class="body">
       <div class="controls">
+        <details class="presets">
+          <summary>{t("calligraphy.presets")}</summary>
+          <p class="hint">{t("calligraphy.presetHint")}</p>
+          <div class="preset-grid">
+            {#each presets as p, i (p.id)}
+              <div class="preset">
+                <div class="preset-thumb" title={t("calligraphy.presetPreview")}>{@html presetPreviews[i]}</div>
+                <div class="preset-name">
+                  {p.nameAr}
+                  {#if p.builtin}<span class="badge">{t("calligraphy.presetBuiltin")}</span>{/if}
+                </div>
+                <div class="row">
+                  <button class="chip" on:click={() => applyPresetToSpec(p, "all")}>{t("calligraphy.presetAll")}</button>
+                  <button class="chip" on:click={() => applyPresetToSpec(p, "look")}>{t("calligraphy.presetLook")}</button>
+                  <button class="chip" on:click={() => applyPresetToSpec(p, "layout")}>{t("calligraphy.presetLayout")}</button>
+                  {#if !p.builtin}
+                    <button class="chip" on:click={() => removePreset(p)}>{t("calligraphy.presetDelete")}</button>
+                  {/if}
+                </div>
+              </div>
+            {/each}
+          </div>
+          <div class="row preset-save">
+            <input value={presetName} placeholder={t("calligraphy.presetName")} on:input={(e) => (presetName = e.currentTarget.value)} />
+            <button class="chip" on:click={savePreset}>{t("calligraphy.presetSave")}</button>
+          </div>
+          {#if presetNotice}<p class="check check-ok" aria-live="polite">{presetNotice}</p>{/if}
+          {#if presetProblems.length}<p class="check check-unknown">{presetProblems.join(" · ")}</p>{/if}
+          {#if !userPresets.length && !presetProblems.length}<p class="hint">{t("calligraphy.presetsEmpty")}</p>{/if}
+        </details>
+
         <label>
           <span>{t("calligraphy.text")}</span>
-          <textarea dir="rtl" rows="2" value={spec.text} title={t("calligraphy.textHint")} on:input={(e) => set("text", e.currentTarget.value)}></textarea>
+          <textarea dir={spec.dir} rows="2" value={spec.text} title={t("calligraphy.textHint")} on:input={(e) => set("text", e.currentTarget.value)}></textarea>
         </label>
         <div class="row" role="group" aria-label={t("calligraphy.quick")}>
           {#each QUICK as q}
@@ -176,25 +638,65 @@
           </div>
         </div>
 
+        {#if spec.layout === "path"}
+          <label>
+            <span>{t("calligraphy.path")}</span>
+            <textarea class="code" dir="ltr" rows="2" value={spec.path} title={t("calligraphy.pathHint")} on:input={(e) => set("path", e.currentTarget.value)}></textarea>
+          </label>
+          <div class="row">
+            {#each PATH_EXAMPLES as ex}
+              <button class="chip" on:click={() => set("path", ex.d)}>{t(ex.label)}</button>
+            {/each}
+          </div>
+          {#if !pathOk}<p class="check check-unknown">{t("calligraphy.pathInvalid")}</p>{/if}
+        {/if}
+
+        <div class="field">
+          <span>{t("calligraphy.direction")}</span>
+          <div class="row" role="radiogroup" aria-label={t("calligraphy.direction")}>
+            {#each DIRECTIONS as d}
+              <button role="radio" aria-checked={spec.dir === d} class="chip" class:on={spec.dir === d} on:click={() => set("dir", d)}>{t(DIR_LABEL[d])}</button>
+            {/each}
+          </div>
+        </div>
+
+        <label>
+          <span>{t("calligraphy.language")}</span>
+          <input dir="ltr" value={spec.lang} placeholder="ar / fa / ur" title={t("calligraphy.languageHint")} on:input={(e) => set("lang", e.currentTarget.value.trim())} />
+        </label>
+
         <div class="grid">
           <label>
             <span>{t("calligraphy.size")}: {spec.size}</span>
             <input type="range" min="10" max="100" step="5" value={spec.size} on:input={(e) => set("size", Number(e.currentTarget.value))} />
           </label>
+          {#if weightAxis}
+            <label>
+              <span>{t("calligraphy.weight")}: {spec.weight}</span>
+              <input
+                type="range"
+                min={weightAxis.min}
+                max={weightAxis.max}
+                step={weightStep}
+                value={spec.weight}
+                on:input={(e) => set("weight", Number(e.currentTarget.value))}
+              />
+            </label>
+          {/if}
           <label>
             <span>{t("calligraphy.angle")}: {spec.angle}°</span>
-            <input type="range" min="-180" max="180" step="5" value={spec.angle} on:input={(e) => set("angle", Number(e.currentTarget.value))} />
+            <input type="range" min="-360" max="360" step="5" value={spec.angle} on:input={(e) => set("angle", Number(e.currentTarget.value))} />
           </label>
           <label>
             <span>{t("calligraphy.color")}</span>
-            <select value={spec.color in NAMED_COLORS ? spec.color : "custom"} on:change={(e) => set("color", e.currentTarget.value === "custom" ? "#5d4037" : e.currentTarget.value)}>
+            <select value={colorChoice(spec.color)} on:change={(e) => set("color", e.currentTarget.value === "custom" ? "#5d4037" : e.currentTarget.value)}>
               {#each Object.keys(NAMED_COLORS) as c}
                 <option value={c}>{t(COLOR_LABEL[c])}</option>
               {/each}
               <option value="custom">#…</option>
             </select>
           </label>
-          {#if !(spec.color in NAMED_COLORS)}
+          {#if !hasNamedColor(spec.color)}
             <label>
               <span>#rrggbb</span>
               <input type="color" value={spec.color} on:change={(e) => set("color", e.currentTarget.value)} />
@@ -207,8 +709,61 @@
               {#each frames as o}
                 <option value={o.id}>{o.labelAr}</option>
               {/each}
+              <option value={CUSTOM_FRAME}>{t("calligraphy.frameCustom")}</option>
+              {#if spec.frame && spec.frame !== CUSTOM_FRAME && !frames.some((o) => o.id === spec.frame)}
+                <option value={spec.frame}>{spec.frame}</option>
+              {/if}
             </select>
           </label>
+          {#if spec.frame}
+            <label>
+              <span>{t("calligraphy.frameColor")}</span>
+              <select value={colorChoice(spec.frameColor)} on:change={(e) => set("frameColor", e.currentTarget.value === "custom" ? "#a67c00" : e.currentTarget.value)}>
+                <option value="">{t("calligraphy.frameColorInk")}</option>
+                {#each Object.keys(NAMED_COLORS) as c}
+                  <option value={c}>{t(COLOR_LABEL[c])}</option>
+                {/each}
+                <option value="custom">#…</option>
+              </select>
+            </label>
+            {#if spec.frameColor && !hasNamedColor(spec.frameColor)}
+              <label>
+                <span>#rrggbb</span>
+                <input type="color" value={spec.frameColor} on:change={(e) => set("frameColor", e.currentTarget.value)} />
+              </label>
+            {/if}
+            <label>
+              <span>{t("calligraphy.frameWidth")}: {spec.frameWidth}</span>
+              <input type="range" min="0.5" max="8" step="0.5" value={spec.frameWidth} on:input={(e) => set("frameWidth", Number(e.currentTarget.value))} />
+            </label>
+            <label>
+              <span>{t("calligraphy.framePadding")}: {spec.framePadding}</span>
+              <input type="range" min="0" max="2" step="0.05" value={spec.framePadding} on:input={(e) => set("framePadding", Number(e.currentTarget.value))} />
+            </label>
+          {/if}
+          {#if spec.frame === CUSTOM_FRAME}
+            <label class="wide">
+              <span>{t("calligraphy.framePath")}</span>
+              <textarea class="code" dir="ltr" rows="2" value={spec.framePath} title={t("calligraphy.framePathHint")} on:input={(e) => set("framePath", e.currentTarget.value)}></textarea>
+            </label>
+            {#if !framePathOk}<p class="check check-unknown">{t("calligraphy.framePathInvalid")}</p>{/if}
+          {/if}
+          <label>
+            <span>{t("calligraphy.background")}</span>
+            <select value={colorChoice(spec.background)} on:change={(e) => set("background", e.currentTarget.value === "custom" ? "#fdf6df" : e.currentTarget.value)}>
+              <option value="">{t("calligraphy.backgroundNone")}</option>
+              {#each Object.keys(NAMED_COLORS) as c}
+                <option value={c}>{t(COLOR_LABEL[c])}</option>
+              {/each}
+              <option value="custom">#…</option>
+            </select>
+          </label>
+          {#if spec.background && !hasNamedColor(spec.background)}
+            <label>
+              <span>#rrggbb</span>
+              <input type="color" value={spec.background} on:change={(e) => set("background", e.currentTarget.value)} />
+            </label>
+          {/if}
         </div>
 
         {#if offered.length}
@@ -227,27 +782,58 @@
           <input dir="rtl" value={spec.source} placeholder="quran الفاتحة:1" title={t("calligraphy.sourceHint")} on:input={(e) => set("source", e.currentTarget.value)} />
         </label>
         {#if check}
-          <p class="check check-{check}">{t(checkLabel[check])}</p>
+          <p class="check check-{check}" aria-live="polite">{t(checkLabel[check])}</p>
+        {/if}
+        {#if problems.length}
+          <p class="check check-unknown">{problems.join(" · ")}</p>
+        {/if}
+        {#if spec.frame && spec.frame !== CUSTOM_FRAME && !frames.some((o) => o.id === spec.frame)}
+          <p class="check check-unknown">الزخرفة غير معروفة: {spec.frame}</p>
+        {/if}
+        {#if isDividerFrame(spec.frame) && spec.text.trim()}
+          <p class="check check-unknown">{t("calligraphy.dividerText")}</p>
         {/if}
 
         {#if words.length > 1}
-          <details class="adjust">
+          <details class="adjust" open>
             <summary>{t("calligraphy.adjust")}</summary>
             <p class="hint">{t("calligraphy.adjustHint")}</p>
+            <p class="hint">{t("calligraphy.dragHint")}</p>
+            <p class="hint">{t("calligraphy.keyboardHint")}</p>
+            <div class="row" role="radiogroup" aria-label={t("calligraphy.editLevel")}>
+              <button role="radio" aria-checked={editLevel === "word"} class="chip" class:on={editLevel === "word"} on:click={() => setLevel("word")}>{t("calligraphy.editWord")}</button>
+              <button role="radio" aria-checked={editLevel === "letter"} class="chip" class:on={editLevel === "letter"} on:click={() => setLevel("letter")}>{t("calligraphy.editLetter")}</button>
+            </div>
             <div class="row" role="radiogroup" aria-label={t("calligraphy.word")}>
               {#each words as w, i}
-                <button role="radio" aria-checked={word === i} class="chip" class:on={word === i} class:adjusted={spec.adjust.some((a) => a.word === i)} on:click={() => (word = i)}>{w}</button>
+                <button role="radio" aria-checked={word === i} class="chip" class:on={word === i} class:adjusted={spec.adjust.some((a) => a.word === i)} on:click={() => selectWord(i)}>{w}</button>
               {/each}
             </div>
+            {#if editLevel === "letter"}
+              <p class="hint">{t("calligraphy.letterHint")}</p>
+              <div class="row" role="radiogroup" aria-label={t("calligraphy.letter")}>
+                {#each Array(glyphCount) as _glyph, i}
+                  <button role="radio" aria-checked={letter === i} class="chip" class:on={letter === i} class:adjusted={spec.letters.some((a) => a.word === word && a.letter === i)} on:click={() => (letter = i)}>{i + 1}</button>
+                {/each}
+                {#if !glyphCount}<span class="hint">{t("calligraphy.loading")}</span>{/if}
+              </div>
+            {/if}
             <div class="row">
-              <button class="chip" on:click={() => nudge(0, -0.1, 0)}>{t("calligraphy.moveUp")}</button>
-              <button class="chip" on:click={() => nudge(0, 0.1, 0)}>{t("calligraphy.moveDown")}</button>
-              <button class="chip" on:click={() => nudge(0.1, 0, 0)}>{t("calligraphy.moveRight")}</button>
-              <button class="chip" on:click={() => nudge(-0.1, 0, 0)}>{t("calligraphy.moveLeft")}</button>
-              <button class="chip" on:click={() => nudge(0, 0, 0.1)}>{t("calligraphy.bigger")}</button>
-              <button class="chip" on:click={() => nudge(0, 0, -0.1)}>{t("calligraphy.smaller")}</button>
-              <button class="chip" disabled={!current} on:click={resetWord}>{t("calligraphy.resetWord")}</button>
-              <button class="chip" disabled={!spec.adjust.length} on:click={() => set("adjust", [])}>{t("calligraphy.resetAll")}</button>
+              <button class="chip" on:click={() => move(0, -0.1)}>{t("calligraphy.moveUp")}</button>
+              <button class="chip" on:click={() => move(0, 0.1)}>{t("calligraphy.moveDown")}</button>
+              <button class="chip" on:click={() => move(0.1, 0)}>{t("calligraphy.moveRight")}</button>
+              <button class="chip" on:click={() => move(-0.1, 0)}>{t("calligraphy.moveLeft")}</button>
+              <button class="chip" on:click={() => move(0, 0, 0.1)}>{t("calligraphy.bigger")}</button>
+              <button class="chip" on:click={() => move(0, 0, -0.1)}>{t("calligraphy.smaller")}</button>
+              <button class="chip" disabled={editLevel !== "letter" || letter === null} on:click={() => move(0, 0, 0, -5)}>{t("calligraphy.rotateLeft")}</button>
+              <button class="chip" disabled={editLevel !== "letter" || letter === null} on:click={() => move(0, 0, 0, 5)}>{t("calligraphy.rotateRight")}</button>
+              <button class="chip" disabled={editLevel === "letter" ? letter === null : !current} on:click={() => (editLevel === "letter" ? resetLetter() : resetWord())}>
+                {t(editLevel === "letter" ? "calligraphy.resetLetter" : "calligraphy.resetWord")}
+              </button>
+              <button class="chip" disabled={!spec.adjust.length && !spec.letters.length} on:click={resetAll}>{t("calligraphy.resetAll")}</button>
+              {#if spec.letters.length}
+                <button class="chip" on:click={() => set("letters", [])}>{t("calligraphy.resetLetters")}</button>
+              {/if}
             </div>
           </details>
         {/if}
@@ -255,8 +841,31 @@
 
       <div class="preview-pane">
         <span class="caption">{t("calligraphy.preview")}</span>
-        <div class="eq-preview calligraphy-preview">{@html preview}</div>
-        {#if textOnly}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+          class="eq-preview calligraphy-preview"
+          bind:this={previewEl}
+          role="group"
+          tabindex="0"
+          aria-label={t("calligraphy.preview")}
+          on:pointerdown={dragStart}
+          on:keydown={previewKeydown}
+        >{@html preview}</div>
+        <div class="export-row">
+          <button class="chip" disabled={!exportable} on:click={exportSvg}>{t("calligraphy.exportSvg")}</button>
+          <button class="chip" disabled={!exportable} on:click={exportPng}>{t("calligraphy.exportPng")}</button>
+        </div>
+        {#if words.length}
+          <p class="hint">{t("calligraphy.dragHint")}</p>
+        {/if}
+        {#if $calligraphyError}
+          <p class="check check-differs" aria-live="polite">{t("calligraphy.engineFailed", { error: $calligraphyError })}</p>
+          <button class="chip" on:click={retry}>{t("calligraphy.retry")}</button>
+        {:else if missingFont}
+          <p class="hint">{t("calligraphy.fontMissing", { font: spec.font })}</p>
+        {:else if textOnly}
           <p class="hint">{t("calligraphy.asText")}</p>
         {:else if drawnAsText}
           <p class="hint">{t("calligraphy.loading")}</p>
@@ -266,7 +875,7 @@
 
     <div class="dialog-actions">
       <button class="btn-cancel" on:click={() => dispatch("close")}>{t("common.cancel")}</button>
-      <button class="btn-insert" disabled={!spec.text.trim()} on:click={save}>{t(editing ? "calligraphy.update" : "calligraphy.insert")}</button>
+      <button class="btn-insert" disabled={!spec.text.trim() && !isOrnamentOnly(spec)} on:click={save}>{t(editing ? "calligraphy.update" : "calligraphy.insert")}</button>
     </div>
   </div>
 </div>
@@ -291,12 +900,12 @@
     gap: 12px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
     backdrop-filter: blur(18px);
-    width: min(960px, 94vw);
+    width: min(1020px, 94vw);
     max-height: 90vh;
     overflow: auto;
   }
   h3 { margin: 0; }
-  .body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 16px; }
+  .body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 16px; }
   .controls { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   label, .field { display: flex; flex-direction: column; gap: 4px; color: var(--fg-muted); font-size: 0.85rem; }
   textarea, input:not([type="range"]):not([type="color"]), select {
@@ -309,8 +918,10 @@
     font-size: 1rem;
   }
   textarea { resize: vertical; }
+  textarea.code { font-family: var(--font-mono); font-size: 0.8rem; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .grid .wide { grid-column: 1 / -1; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .chip, .fonts button {
     padding: 3px 10px;
     border: 1px solid var(--glass-edge, var(--border));
@@ -329,6 +940,34 @@
   .fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px; }
   .fonts button { border-radius: 8px; padding: 4px 8px; }
   .sample { font-size: 1.2rem; line-height: 1.8; }
+  .presets summary { cursor: pointer; color: var(--fg); font-weight: 600; }
+  .presets { display: flex; flex-direction: column; gap: 8px; }
+  .preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+  .preset {
+    border: 1px solid var(--glass-edge, var(--border));
+    border-radius: 10px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+  .preset-thumb {
+    background: #fff;
+    border-radius: 6px;
+    height: 86px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 4px;
+  }
+  .preset-thumb :global(.calligraphy-block) { margin: 0; width: 100%; }
+  .preset-thumb :global(.calligraphy-art) { width: 100% !important; }
+  .preset-thumb :global(svg) { max-height: 76px; width: 100%; }
+  .preset-name { font-size: 0.85rem; color: var(--fg); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .badge { font-size: 0.7rem; color: var(--fg-muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
+  .preset-save input { flex: 1 1 120px; }
   .preview-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .caption { color: var(--fg-muted); font-size: 0.85rem; }
   .calligraphy-preview {
@@ -340,7 +979,22 @@
     align-items: center;
     justify-content: center;
     padding: 12px;
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+    outline: none;
   }
+  .calligraphy-preview:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+  .calligraphy-preview:active { cursor: grabbing; }
+  .calligraphy-preview :global(g.cali-word[data-picked] path),
+  .calligraphy-preview :global(g.cali-letter[data-picked] path) {
+    stroke: var(--accent);
+    stroke-width: 2px;
+    vector-effect: non-scaling-stroke;
+    paint-order: stroke;
+  }
+  .calligraphy-preview :global(g.cali-letter[data-picked] path) { stroke-dasharray: 3 2; }
+  .export-row { display: flex; flex-wrap: wrap; gap: 4px; }
   .calligraphy-preview :global(.calligraphy-block) { margin: 0; width: 100%; }
   .hint { margin: 0; color: var(--fg-muted); font-size: 0.8rem; }
   .check { margin: 0; font-size: 0.85rem; }

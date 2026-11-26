@@ -1,6 +1,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import * as hb from 'harfbuzzjs';
+import { inspectFont } from '$lib/calligraphy/font-inspect';
 import {
   BUILTIN_FONTS,
   applyWorkspaceFonts,
@@ -62,8 +64,23 @@ describe('built-in calligraphy fonts', () => {
   it('have an @font-face rule in app.css', () => {
     const css = readFileSync(ROOT + 'src/app.css', 'utf8');
     for (const f of BUILTIN_FONTS.filter((f) => f.file.startsWith('/fonts/calligraphy/'))) {
-      expect(css).toContain(`font-family: '${f.family}'; src: url('${f.file}')`);
+      // Naskh uses the body-text Amiri faces (WOFF2 subsets), the rest have their own TTF face
+      if (f.id === 'naskh') expect(css).toContain("font-family: 'Amiri'");
+      else expect(css).toContain(`font-family: '${f.family}'; src: url('${f.file}')`);
     }
+  });
+
+  it('serves the HarfBuzz WASM as a real static asset', () => {
+    expect(existsSync(ROOT + 'static/harfbuzz/harfbuzz.wasm')).toBe(true);
+    expect(readFileSync(ROOT + 'vite.config.js', 'utf8')).toContain('/harfbuzz/harfbuzz.wasm');
+    // Vite marks dependency modules immutable; a new query escapes the WebView cache
+    expect(readFileSync(ROOT + 'src/lib/calligraphy/engine.ts', 'utf8')).toContain("import('harfbuzzjs?calligraphy=1')");
+  });
+
+  it('declare their variable weight axes', () => {
+    expect(getFont('kufi')?.axes).toEqual([{ tag: 'wght', min: 400, default: 400, max: 700 }]);
+    expect(getFont('nastaliq')?.axes).toEqual([{ tag: 'wght', min: 400, default: 400, max: 700 }]);
+    expect(validateFont(wsFont({ axes: [{ tag: 'wght', min: 700, default: 400, max: 500 }] }))).not.toEqual([]);
   });
 
   it('Nastaliq and Kufi are never stretched with tatweel', () => {
@@ -88,15 +105,21 @@ describe('validateFont', () => {
     expect(validateFont(wsFont({ stretch: 'jalt' as never }))).not.toEqual([]);
     // a built-in must point under /fonts/
     expect(validateFont({ ...wsFont(), workspace: undefined, file: 'C:/x.ttf' })).not.toEqual([]);
+    expect(validateFont({ ...wsFont(), workspace: undefined, file: '/fonts/../x.ttf' })).not.toEqual([]);
   });
 });
 
 describe('calligraphy.json', () => {
   it('round-trips workspace fonts and skips bad entries', () => {
-    const json = serializeCalligraphyFile([wsFont(), ...BUILTIN_FONTS]);
+    const discovered = wsFont({
+      features: ['ss01', 'jalt'],
+      axes: [{ tag: 'wght', min: 400, default: 400, max: 700 }],
+      unitsPerEm: 1000,
+    });
+    const json = serializeCalligraphyFile([discovered, ...BUILTIN_FONTS]);
     const parsed = parseCalligraphyFile(json);
     expect(parsed.problems).toEqual([]);
-    expect(parsed.fonts).toEqual([wsFont()]);
+    expect(parsed.fonts).toEqual([discovered]);
     expect(JSON.parse(json).fonts[0].workspace).toBeUndefined();
 
     const bad = parseCalligraphyFile(JSON.stringify({ version: 1, fonts: [wsFont({ file: '../x.ttf' }), wsFont({ id: 'naskh' })] }));
@@ -108,6 +131,13 @@ describe('calligraphy.json', () => {
     expect(parseCalligraphyFile(null)).toEqual({ fonts: [], problems: [] });
     expect(parseCalligraphyFile('{').problems).toHaveLength(1);
     expect(parseCalligraphyFile('{"fonts": 3}').problems).toHaveLength(1);
+    expect(parseCalligraphyFile(JSON.stringify({ version: 2, fonts: [] })).problems).toHaveLength(1);
+  });
+
+  it('skips duplicate ids and families', () => {
+    const dup = parseCalligraphyFile(JSON.stringify({ version: 1, fonts: [wsFont(), wsFont({ file: 'other.ttf' })] }));
+    expect(dup.fonts).toHaveLength(1);
+    expect(dup.problems).toHaveLength(1);
   });
 
   it('applyWorkspaceFonts replaces workspace fonts and keeps built-ins', () => {
@@ -135,5 +165,13 @@ describe('font file helpers', () => {
     expect(readFontFamily(new Uint8Array([0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0]))).toBeNull();
     const real = new Uint8Array(readFileSync(staticPath('/fonts/calligraphy/rakkas/Rakkas-Regular.ttf')));
     expect(readFontFamily(real.subarray(0, 300))).toBeNull();
+    // import-time discovery: stylistic sets and units-per-em
+    const inspection = inspectFont(hb, real);
+    expect(inspection.unitsPerEm).toBeGreaterThan(0);
+    expect(inspection.features).toEqual(expect.arrayContaining(['ss01', 'ss09']));
+    expect(inspection.axes).toEqual([]);
+    const variable = inspectFont(hb, new Uint8Array(readFileSync(staticPath('/fonts/calligraphy/reem-kufi/ReemKufi-Variable.ttf'))));
+    expect(variable.axes).toEqual([{ tag: 'wght', min: 400, default: 400, max: 700 }]);
+    expect(variable.features).toEqual(['cv01', 'cv02', 'cv03']);
   });
 });

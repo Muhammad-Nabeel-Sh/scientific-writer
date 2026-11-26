@@ -106,6 +106,23 @@ export const ICONS: Record<string, IconPart[]> = {
   crop: [p('M6 2v14a2 2 0 0 0 2 2h14'), p('M18 22V8a2 2 0 0 0-2-2H2')],
   spread: [['rect', 2, 5, 9, 14, 1], ['rect', 13, 5, 9, 14, 1]],
   sigmaDialog: [['rect', 3, 3, 18, 18, 3], p('M15 8H9l3 4-3 4h6')],
+  growFont: [p('M2 20 7.5 6 13 20'), p('M4.4 15h6.2'), p('M16 10l3-3 3 3'), p('M19 7v9')],
+  shrinkFont: [p('M2 20 7.5 6 13 20'), p('M4.4 15h6.2'), p('M16 13l3 3 3-3'), p('M19 7v9')],
+  // RTL: lines start at the right, the indent pushes them to the left
+  indent: [p('M3 5h18M3 19h18'), p('M3 10h12M3 14h12'), p('M21 9l-3 3 3 3')],
+  outdent: [p('M3 5h18M3 19h18'), p('M3 10h12M3 14h12'), p('M18 9l3 3-3 3')],
+  lineSpacing: [p('M11 6h10M11 12h10M11 18h10'), p('M3 8l2.5-3L8 8'), p('M3 16l2.5 3L8 16'), p('M5.5 5v14')],
+  superscript: [p('M3 8l9 11M12 8l-9 11'), p('M16 6a2 2 0 0 1 4 0c0 1.5-4 2.5-4 5h4')],
+  subscript: [p('M3 5l9 11M12 5l-9 11'), p('M16 15a2 2 0 0 1 4 0c0 1.5-4 2.5-4 5h4')],
+  codeInline: [p('M9 8l-4 4 4 4'), p('M15 8l4 4-4 4')],
+  fontColor: [p('M6 16 12 3l6 13'), p('M8.3 11h7.4'), ['rect', 4, 19, 16, 2, 1]],
+  checklist: [p('M3 6l1.5 1.5L7 5'), p('M3 12l1.5 1.5L7 11'), p('M3 18l1.5 1.5L7 17'), p('M10 6h11M10 12h11M10 18h11')],
+  // RTL: the first line starts further in, at the right
+  firstLineIndent: [p('M3 5h12'), p('M3 10h18M3 15h18M3 20h18'), p('M21 3v4')],
+  paragraphBorder: [['rect', 3, 3, 18, 18, 2], p('M7 8h10M7 12h10M7 16h6')],
+  spaceBefore: [p('M3 12h18M3 17h18M3 21h12'), p('M12 3v5'), p('M9.5 5.5 12 8l2.5-2.5')],
+  spaceAfter: [p('M3 3h18M3 7h18M3 12h12'), p('M12 16v5'), p('M9.5 18.5 12 16l2.5 2.5')],
+  more: [['circle', 5, 12, 1.3], ['circle', 12, 12, 1.3], ['circle', 19, 12, 1.3]],
 };
 
 /** An icon as an SVG element (for menus built in TypeScript, e.g. the slash menu). */

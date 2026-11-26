@@ -323,7 +323,8 @@
       const { parseDocument } = await import('$lib/publishing/document');
       // calligraphy blocks are drawn into the export: load their fonts first (CL7)
       const { prepareCalligraphy } = await import('$lib/calligraphy/export');
-      await prepareCalligraphy($noteContent || '');
+      const calligraphyWarnings = await prepareCalligraphy($noteContent || '');
+      if (calligraphyWarnings.length) console.warn('[calligraphy] export warnings:', calligraphyWarnings);
       const doc = parseDocument($noteContent || '', $bibEntries);
       doc.meta.lang = doc.meta.lang || 'ar';
       doc.meta.direction = doc.meta.direction || 'rtl';

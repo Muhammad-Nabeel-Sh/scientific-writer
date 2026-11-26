@@ -3,7 +3,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { WordProcessor } from '$lib/wysiwyg/editor';
 import { wordProcessorApi } from '$lib/wysiwyg/editor-api';
-import { calligraphyMarkdown, DEFAULT_SPEC } from '$lib/calligraphy/spec';
+import { calligraphyMarkdown, DEFAULT_SPEC, parseCalligraphy } from '$lib/calligraphy/spec';
+import { findAll } from '$lib/wysiwyg/find';
 import { appCommands } from '$lib/commands/registry';
 
 beforeEach(() => {
@@ -82,5 +83,34 @@ describe('calligraphy in the word processor (CL5)', () => {
     const api = wordProcessorApi(wp, null);
     api.insertAtCursor('\n' + calligraphyMarkdown({ ...DEFAULT_SPEC, features: [], adjust: [], text: 'بسم الله' }) + '\n');
     expect(wp.view.state.doc.child(1)?.type.name).toBe('calligraphy');
+  });
+
+  it('counts the words inside a calligraphy block', () => {
+    make(`فقرة\n\n${FENCE}\n`);
+    expect(wp.wordCount()).toBe(5); // فقرة + بسم الله الرحمن الرحيم
+  });
+
+  it('finds and replaces text inside a calligraphy block', () => {
+    make(`فقرة\n\n${FENCE}\n`);
+    expect(findAll(wp.view.state.doc, 'الله', { exact: false, wholeWord: false })).toHaveLength(1);
+    const found = wp.find('الله', { exact: false, wholeWord: false });
+    expect(found.count).toBe(1);
+    expect(wp.replaceEvery('رب')).toBe(1);
+    wp.flush();
+    const fence = /```calligraphy\n([\s\S]*?)\n```/.exec(written);
+    expect(fence).toBeTruthy();
+    const { spec } = parseCalligraphy(fence![1]);
+    expect(spec.text).toBe('بسم رب الرحمن الرحيم');
+  });
+
+  it('replaces every match inside one calligraphy block in a single rewrite', () => {
+    make('فقرة\n\n```calligraphy\nfont: ruqaa\n---\nالله الله\n```\n');
+    expect(findAll(wp.view.state.doc, 'الله', { exact: false, wholeWord: false })).toHaveLength(2);
+    expect(wp.find('الله', { exact: false, wholeWord: false }).count).toBe(2);
+    expect(wp.replaceEvery('رب')).toBe(2);
+    wp.flush();
+    const fence = /```calligraphy\n([\s\S]*?)\n```/.exec(written);
+    expect(fence).toBeTruthy();
+    expect(parseCalligraphy(fence![1]).spec.text).toBe('رب رب');
   });
 });

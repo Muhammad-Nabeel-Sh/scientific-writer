@@ -19,7 +19,8 @@ import { bodyWithoutTitle } from './title';
 import { pageLayoutToLatex, type LatexPageSetup } from '../layout/page';
 import { stylesToLatex, styleId } from '../layout/styles';
 import { fallbackLines } from '../calligraphy/export';
-import { specColor } from '../calligraphy/spec';
+import { calligraphyToTikz } from '../calligraphy/latex-tikz';
+import { isDividerFrame, specColor } from '../calligraphy/spec';
 
 const LATEX_ESCAPES: Record<string, string> = {
   '\\': '\\textbackslash{}',
@@ -175,6 +176,8 @@ interface Ctx {
   headingShift: number;
   /** Named styles defined in the preamble: name → LaTeX id (F3). */
   styleIds: Map<string, string>;
+  /** fontspec/polyglossia are loaded (Arabic or an Arabic symbol is present). */
+  xelatex: boolean;
 }
 
 /** Direct formatting (already allow-listed) that LaTeX can express: colour, bold, italic. */
@@ -394,14 +397,34 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
       case 'footnoteDefinition':
         break; // rendered inline at the reference as \footnote{…}
       case 'calligraphy': {
-        // LaTeX has no SVG without Inkscape: the text, set in the block's font (CL7)
+        // The drawn composition becomes TikZ: layout, frames and angles survive
+        // without Inkscape. Only an undrawn block falls back to text in the font.
         const { spec } = block;
-        if (!spec.text) break;
-        const font = block.family && /^[A-Za-z0-9 ._-]+$/.test(block.family) ? `\\fontspec{${block.family}}` : '';
-        const feats = spec.features.length && font ? font.replace('\\fontspec{', `\\fontspec[${spec.features.map((f) => `RawFeature=+${f}`).join(',')}]{`) : font;
+        const tikz = block.svg ? calligraphyToTikz(block.svg) : null;
+        if (tikz) {
+          const width = (spec.size / 100).toFixed(2);
+          out += `\\begin{center}\n${tikz.definitions}\n\\resizebox{${width}\\linewidth}{!}{\n${tikz.picture}\n}\n\\end{center}\n\n`;
+          break;
+        }
+        if (!spec.text) {
+          // a divider is only an ornament; keep a rule so it does not vanish from the export
+          if (isDividerFrame(spec.frame)) {
+            const width = Math.max(0.1, (spec.size / 100) * 0.9).toFixed(2);
+            const color = `\\color[HTML]{${specColor(spec).slice(1).toUpperCase()}}`;
+            out += `\\begin{center}\n{${color}\\rule{${width}\\linewidth}{0.4pt}}\n\\end{center}\n\n`;
+          }
+          break;
+        }
+        const family = block.family && /^[A-Za-z0-9 ._-]+$/.test(block.family) ? block.family : '';
+        const feats = spec.features.length ? `[${spec.features.map((f) => `RawFeature=+${f}`).join(',')}]` : '';
+        const fontspec = family ? `\\fontspec${feats}{${family}}` : '';
+        // a missing user font must not abort the whole document
+        const font = fontspec && ctx.xelatex ? `\\IfFontExistsTF{${family}}{${fontspec}}{}` : '';
         const color = `\\color[HTML]{${specColor(spec).slice(1).toUpperCase()}}`;
         const lines = fallbackLines(block).map((l) => escapeLatex(l)).join(' \\\\\n');
-        out += `\\begin{center}\n{${feats}${color}\\Huge ${lines}}\n\\end{center}\n\n`;
+        const pt = (24.88 * spec.size) / 70;
+        const lead = (28 * spec.size) / 70;
+        out += `\\begin{center}\n{${font}${color}\\fontsize{${pt.toFixed(1)}pt}{${lead.toFixed(1)}pt}\\selectfont ${lines}}\n\\end{center}\n\n`;
         break;
       }
       case 'poetry':
@@ -554,7 +577,7 @@ export class LatexExporter implements Exporter {
     const usedStyles = (model.meta.styles ?? []).filter((s) => styleNames.has(s.name));
     const styleSetup = stylesToLatex(usedStyles);
     const styleIds = new Map(usedStyles.map((s) => [s.name, styleId(s.name)]));
-    const ctx: Ctx = { rtl, wrapRuns: needsXelatex, footnotes, eqLabels, headingShift, styleIds };
+    const ctx: Ctx = { rtl, wrapRuns: needsXelatex, footnotes, eqLabels, headingShift, styleIds, xelatex: needsXelatex };
     const page = model.meta.layout ? pageLayoutToLatex(model.meta.layout) : undefined;
 
     const preamble = buildLatexPreamble({
@@ -571,8 +594,9 @@ export class LatexExporter implements Exporter {
         ...(JSON.stringify(model.blocks).includes('"rowspan"') ? ['multirow'] : []),
         // cropped pictures
         ...(JSON.stringify(model.blocks).includes('"crop":[') ? ['adjustbox'] : []),
-        // calligraphy blocks are coloured
+        // a drawn calligraphy block becomes a TikZ picture; text fallbacks need xcolor only
         ...(JSON.stringify(model.blocks).includes('"type":"calligraphy"') ? ['xcolor'] : []),
+        ...(JSON.stringify(model.blocks).includes('"svg":') ? ['tikz'] : []),
         // pictures with text around them
         ...(JSON.stringify(model.blocks).includes('"wrap":true') ? ['wrapfig'] : []),
         // sections in columns

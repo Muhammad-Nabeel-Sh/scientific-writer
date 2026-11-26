@@ -1289,5 +1289,6 @@ html, body { height: 100%; overflow: hidden; direction: rtl; background: var(--b
 .calligraphy-divider { display: block; width: 100%; height: auto; }
 .wp-calligraphy { cursor: pointer; border-radius: 8px; }
 .wp-calligraphy:hover { background: var(--hover-tint); }
+.wp-calligraphy:focus-visible { outline: 2px solid var(--accent, #4a90d9); outline-offset: 2px; }
 .ProseMirror-selectednode.wp-calligraphy { background: var(--sel); box-shadow: var(--sel-edge); }
 .wp-calligraphy.calligraphy-quran-differs { box-shadow: inset 0 0 0 2px var(--warn); }

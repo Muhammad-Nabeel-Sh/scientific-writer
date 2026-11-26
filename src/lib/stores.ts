@@ -148,7 +148,7 @@ export const renderWarnings = writable<RenderWarning[]>([]);
 /** Editor dialogs: at most one is open (X2). `table-editor` carries its table. */
 export type EditorDialog =
   | { id: 'quran' | 'hadith' | 'citation' | 'equation' | 'environment' | 'diacritic' | 'tafqit' | 'date'
-      | 'dictionary' | 'code' | 'spellcheck' | 'typography' | 'wikilink' | 'table' }
+      | 'dictionary' | 'code' | 'spellcheck' | 'typography' | 'wikilink' | 'table' | 'fontImport' }
   | { id: 'table-editor'; table: any; start: number; end: number }
   /** CL5: a new calligraphy block, or the one at `pos` in the word processor (its fence content). */
   | { id: 'calligraphy'; content?: string; pos?: number };

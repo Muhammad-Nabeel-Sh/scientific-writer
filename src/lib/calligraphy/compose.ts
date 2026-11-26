@@ -2,14 +2,30 @@
  * Calligraphy compositions (CL4): a spec + a shaper → one SVG.
  *
  * Every word is shaped once (HarfBuzz), then placed by the layout: on a line,
- * in balanced tiers (stack), along an arc or a circle, or mirrored. Points
- * are transformed here, so the SVG holds absolute coordinates and its
- * viewBox is the composition's real bounding box (control points included).
- * Pure: no DOM; the same string serves the preview, the editor and exports.
+ * in balanced tiers (stack), along an arc, circle, custom path, spiral or
+ * diamond, in poetry columns, or mirrored. Points are transformed here, so
+ * the SVG holds absolute coordinates and its viewBox is the composition's
+ * real bounding box (control points included). Pure: no DOM; the same string
+ * serves the preview, the editor and exports.
  */
-import { specColor, specWords, type CalligraphySpec, type WordAdjust } from './spec';
-import { drawFrame } from './ornaments';
-import type { FontMetrics, Shaper, ShapedWord } from './shaper';
+import { shapeFontId } from './fonts';
+import {
+  CUSTOM_FRAME,
+  MAX_CALLIGRAPHY_CHARS,
+  MAX_CALLIGRAPHY_WORDS,
+  isPathData,
+  specBackground,
+  specColor,
+  specFrameColor,
+  specLines,
+  specWords,
+  type CalligraphyDirection,
+  type CalligraphySpec,
+  type LetterAdjust,
+  type WordAdjust,
+} from './spec';
+import { drawCustomFrame, drawFrame } from './ornaments';
+import { type FontMetrics, type Shaper, type ShapedWord, type GlyphPart } from './shaper';
 
 /** Affine matrix [a, b, c, d, e, f]: (x, y) → (a·x + c·y + e, b·x + d·y + f). */
 export type Mat = [number, number, number, number, number, number];
@@ -49,6 +65,11 @@ function grow(b: BBox, x: number, y: number) {
 
 const r1 = (n: number) => +n.toFixed(1);
 
+/** Map a point through an affine matrix. */
+export function pointOf(m: Mat, x: number, y: number): { x: number; y: number } {
+  return { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
+}
+
 /** Transform an absolute path (M/L/Q/C/Z) and grow `box` by its points. */
 export function transformPath(d: string, m: Mat, box: BBox): string {
   const [a, b, c, dd, e, f] = m;
@@ -67,6 +88,8 @@ export function transformPath(d: string, m: Mat, box: BBox): string {
 
 interface Placed {
   word: ShapedWord;
+  /** Index in reading order (0-based). */
+  index: number;
   /** Word outline (font units, y up, left baseline origin) → composition (y down). */
   m: Mat;
 }
@@ -74,22 +97,43 @@ interface Placed {
 const FLIP: Mat = scale(1, -1);
 
 /** A word at (x, baseline y), with its manual adjustment (CL8) about its baseline centre. */
-function placeWord(w: ShapedWord, x: number, y: number, adj: WordAdjust | undefined, em: number): Mat {
+function placeWord(w: ShapedWord, x: number, y: number, adj: WordAdjust | undefined, em: number, index: number): Placed {
   let m = mul(translate(x, y), FLIP);
   if (adj) {
     const cx = w.advance / 2;
     m = mul(translate(x + adj.dx * em, y + adj.dy * em), mul(translate(cx, 0), mul(scale(adj.scale, -adj.scale), translate(-cx, 0))));
   }
-  return m;
+  return { word: w, index, m };
 }
 
-/** Words on one line, right to left, the first word at the right. Returns placements and width. */
-function lineOf(words: ShapedWord[], metrics: FontMetrics, y: number, startIndex: number, adjust: Map<number, WordAdjust>, centre: boolean): Placed[] {
-  const width = words.reduce((s, w) => s + w.advance, 0) + metrics.space * Math.max(0, words.length - 1);
+/** Width of a run of words, spaces included. */
+function runWidth(words: ShapedWord[], space: number): number {
+  return words.reduce((s, w) => s + w.advance, 0) + space * Math.max(0, words.length - 1);
+}
+
+/** Words on one line in reading order (RTL starts at the right, LTR at the left). */
+function lineOf(
+  words: ShapedWord[],
+  metrics: FontMetrics,
+  y: number,
+  startIndex: number,
+  adjust: Map<number, WordAdjust>,
+  centre: boolean,
+  dir: CalligraphyDirection,
+): Placed[] {
+  const width = runWidth(words, metrics.space);
+  if (dir === 'ltr') {
+    let x = centre ? -width / 2 : 0;
+    return words.map((w, i) => {
+      const placed = placeWord(w, x, y, adjust.get(startIndex + i), metrics.upem, startIndex + i);
+      x += w.advance + metrics.space;
+      return placed;
+    });
+  }
   let x = centre ? width / 2 : width;
   return words.map((w, i) => {
     x -= w.advance;
-    const placed = { word: w, m: placeWord(w, x, y, adjust.get(startIndex + i), metrics.upem) };
+    const placed = placeWord(w, x, y, adjust.get(startIndex + i), metrics.upem, startIndex + i);
     x -= metrics.space;
     return placed;
   });
@@ -124,25 +168,249 @@ export function tierCount(words: number): number {
   return words <= 1 ? 1 : words <= 4 ? 2 : 3;
 }
 
-/** Words around a circle (or an arc of it), reading right to left over the top. */
-function aroundCircle(words: ShapedWord[], metrics: FontMetrics, spanDeg: number, startDeg: number, adjust: Map<number, WordAdjust>): Placed[] {
+/** Words around a circle (or an arc of it), in the composition's reading direction. */
+function aroundCircle(
+  words: ShapedWord[],
+  metrics: FontMetrics,
+  spanDeg: number,
+  startDeg: number,
+  adjust: Map<number, WordAdjust>,
+  dir: CalligraphyDirection,
+): Placed[] {
   const gap = metrics.space * 1.2;
-  const length = words.reduce((s, w) => s + w.advance, 0) + gap * Math.max(0, words.length - 1);
+  const length = Math.max(1, words.reduce((s, w) => s + w.advance, 0) + gap * Math.max(0, words.length - 1));
   const full = spanDeg >= 360;
-  const circumference = full ? length + gap * 2 : (length * 360) / spanDeg;
+  const circumference = Math.max(1, full ? length + gap * 2 : (length * 360) / spanDeg);
   const radius = Math.max(circumference / (2 * Math.PI), metrics.upem * 0.6);
   let s = 0;
   return words.map((w, i) => {
     const mid = s + w.advance / 2;
     s += w.advance + gap;
-    // degrees from the top, positive to the right; reading goes from right to left
-    const theta = full ? startDeg - (mid / circumference) * 360 : startDeg + spanDeg / 2 - (mid / length) * spanDeg;
+    // degrees from the top, positive to the right: RTL runs over the top from right to left
+    const theta = full
+      ? startDeg + (dir === 'rtl' ? -1 : 1) * (mid / circumference) * 360
+      : startDeg + (dir === 'rtl' ? 1 : -1) * (spanDeg / 2 - (mid / length) * spanDeg);
     const rad = (theta * Math.PI) / 180;
     const px = radius * Math.sin(rad);
     const py = -radius * Math.cos(rad);
-    const local = placeWord(w, -w.advance / 2, 0, adjust.get(i), metrics.upem);
-    return { word: w, m: mul(translate(px, py), mul(rotate(theta), local)) };
+    const local = placeWord(w, -w.advance / 2, 0, adjust.get(i), metrics.upem, i);
+    return { word: w, index: i, m: mul(translate(px, py), mul(rotate(theta), local.m)) };
   });
+}
+
+export interface SamplePoint {
+  x: number;
+  y: number;
+  /** Distance from the path's start. */
+  s: number;
+}
+
+/** Absolute M/L/Q/C/Z path → dense polyline with cumulative lengths. */
+export function samplePath(d: string, scaleBy = 1): SamplePoint[] {
+  const points: { x: number; y: number }[] = [];
+  let x = 0;
+  let y = 0;
+  let startX = 0;
+  let startY = 0;
+  const add = (px: number, py: number) => points.push({ x: px * scaleBy, y: py * scaleBy });
+  for (const m of d.matchAll(/([MLQCZ])([^MLQCZ]*)/g)) {
+    const cmd = m[1];
+    const n = (m[2].trim() ? m[2].trim().split(/[\s,]+/) : []).map(Number);
+    if (cmd === 'M') {
+      for (let i = 0; i + 1 < n.length; i += 2) {
+        x = n[i];
+        y = n[i + 1];
+        if (i === 0) {
+          startX = x;
+          startY = y;
+          add(x, y);
+        } else add(x, y);
+      }
+    } else if (cmd === 'L') {
+      for (let i = 0; i + 1 < n.length; i += 2) {
+        x = n[i];
+        y = n[i + 1];
+        add(x, y);
+      }
+    } else if (cmd === 'Q' || cmd === 'C') {
+      const step = 14;
+      const group = cmd === 'Q' ? 4 : 6;
+      for (let i = 0; i + group - 1 < n.length; i += group) {
+        const x0 = x;
+        const y0 = y;
+        const c1x = n[i];
+        const c1y = n[i + 1];
+        const c2x = cmd === 'C' ? n[i + 2] : c1x;
+        const c2y = cmd === 'C' ? n[i + 3] : c1y;
+        const ex = n[i + group - 2];
+        const ey = n[i + group - 1];
+        for (let t = 1; t <= step; t++) {
+          const u = t / step;
+          const v = 1 - u;
+          if (cmd === 'Q') {
+            add(v * v * x0 + 2 * v * u * c1x + u * u * ex, v * v * y0 + 2 * v * u * c1y + u * u * ey);
+          } else {
+            add(
+              v * v * v * x0 + 3 * v * v * u * c1x + 3 * v * u * u * c2x + u * u * u * ex,
+              v * v * v * y0 + 3 * v * v * u * c1y + 3 * v * u * u * c2y + u * u * u * ey,
+            );
+          }
+        }
+        x = ex;
+        y = ey;
+      }
+    } else if (cmd === 'Z') {
+      if (x !== startX || y !== startY) add(startX, startY);
+      x = startX;
+      y = startY;
+    }
+  }
+  return withLengths(points);
+}
+
+/** Give each point its distance along the polyline. */
+export function withLengths(points: { x: number; y: number }[]): SamplePoint[] {
+  const out: SamplePoint[] = [];
+  let s = 0;
+  for (let i = 0; i < points.length; i++) {
+    if (i) s += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    out.push({ ...points[i], s });
+  }
+  return out;
+}
+
+function pointAt(points: SamplePoint[], at: number): { x: number; y: number; angle: number } | null {
+  if (!points.length) return null;
+  if (points.length === 1) return { ...points[0], angle: 0 };
+  const total = points[points.length - 1].s;
+  const s = Math.min(Math.max(0, at), total);
+  let i = 1;
+  while (i < points.length - 1 && points[i].s < s) i++;
+  const a = points[i - 1];
+  const b = points[i];
+  const span = b.s - a.s;
+  const t = span > 0 ? (s - a.s) / span : 0;
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
+  };
+}
+
+/** Words centred on a path, each turned to its tangent. */
+function placeAlongPath(
+  words: ShapedWord[],
+  metrics: FontMetrics,
+  points: SamplePoint[],
+  adjust: Map<number, WordAdjust>,
+): Placed[] {
+  if (points.length < 2 || !words.length) return [];
+  const pathLength = points[points.length - 1].s;
+  if (!(pathLength > 0)) return [];
+  const gap = metrics.space;
+  const total = words.reduce((s, w) => s + w.advance, 0) + gap * Math.max(0, words.length - 1);
+  if (!(total > 0)) return [];
+  const inset = Math.min(pathLength * 0.02, metrics.upem * 0.5);
+  const usable = Math.max(0, pathLength - inset * 2);
+  let run = 0;
+  return words.map((w, i) => {
+    const t = (run + w.advance / 2) / total;
+    run += w.advance + gap;
+    const at = pointAt(points, inset + t * usable);
+    if (!at) return placeWord(w, 0, 0, adjust.get(i), metrics.upem, i);
+    return {
+      word: w,
+      index: i,
+      m: mul(translate(at.x, at.y), mul(rotate(at.angle), placeWord(w, -w.advance / 2, 0, adjust.get(i), metrics.upem, i).m)),
+    };
+  });
+}
+
+/** An outward spiral long enough for `needed` font units, returned from the outside inward. */
+function spiralPoints(em: number, needed: number): SamplePoint[] {
+  const points: { x: number; y: number }[] = [];
+  const r0 = em * 1.15;
+  const pitch = em * 2.4;
+  const step = 0.03;
+  let theta = 0;
+  let length = 0;
+  points.push({ x: r0, y: 0 });
+  while (theta < Math.PI * 30 && length < needed) {
+    theta += step;
+    const r = r0 + (pitch * theta) / (2 * Math.PI);
+    const x = r * Math.cos(theta);
+    const y = r * Math.sin(theta);
+    const p = points[points.length - 1];
+    length += Math.hypot(x - p.x, y - p.y);
+    points.push({ x, y });
+  }
+  // text spirals inward: the outer end is the start of the reading path
+  if (points.length > 2) points.reverse();
+  return withLengths(points);
+}
+
+/** Words centred on a straight edge, each turned to it. */
+function placeOnEdge(
+  words: ShapedWord[],
+  metrics: FontMetrics,
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  startIndex: number,
+  adjust: Map<number, WordAdjust>,
+): Placed[] {
+  if (!words.length) return [];
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const width = runWidth(words, metrics.space);
+  let run = -width / 2;
+  return words.map((w, i) => {
+    const t = run + w.advance / 2;
+    run += w.advance + metrics.space;
+    const x = (start.x + end.x) / 2 + (dx / length) * t;
+    const y = (start.y + end.y) / 2 + (dy / length) * t;
+    const local = placeWord(w, -w.advance / 2, 0, adjust.get(startIndex + i), metrics.upem, startIndex + i);
+    return { word: w, index: startIndex + i, m: mul(translate(x, y), mul(rotate(angle), local.m)) };
+  });
+}
+
+/**
+ * A diamond whose four edges carry balanced groups, never a word across a
+ * corner. Top→right→bottom→left (LTR) or top→left→bottom→right (RTL).
+ */
+function diamondLayout(words: ShapedWord[], metrics: FontMetrics, adjust: Map<number, WordAdjust>, dir: CalligraphyDirection): Placed[] {
+  if (!words.length) return [];
+  const groups = balanceTiers(words.map((w) => w.advance), 4, metrics.space);
+  const widths = groups.map((g) => runWidth(g.map((i) => words[i]), metrics.space));
+  const total = runWidth(words, metrics.space);
+  const edge = Math.max(metrics.upem * 2.5, total / 4, ...widths) + metrics.space * 3;
+  const a = edge / Math.SQRT2;
+  const corners = [
+    { x: 0, y: -a },
+    { x: a, y: 0 },
+    { x: 0, y: a },
+    { x: -a, y: 0 },
+  ];
+  const edges = dir === 'rtl'
+    ? [
+        [corners[0], corners[3]],
+        [corners[3], corners[2]],
+        [corners[2], corners[1]],
+        [corners[1], corners[0]],
+      ]
+    : [
+        [corners[0], corners[1]],
+        [corners[1], corners[2]],
+        [corners[2], corners[3]],
+        [corners[3], corners[0]],
+      ];
+  const placed: Placed[] = [];
+  groups.forEach((group, g) => {
+    const [start, end] = edges[g];
+    placed.push(...placeOnEdge(group.map((i) => words[i]), metrics, start, end, group[0], adjust));
+  });
+  return placed;
 }
 
 export interface Composition {
@@ -150,12 +418,24 @@ export interface Composition {
   /** Composition size in font units (for tests and exports). */
   width: number;
   height: number;
-  /** Words the font could not shape (not loaded). */
-  missing: boolean;
+  /** Shaped glyph count per word, in reading order (letter-level UI). */
+  glyphs: number[];
 }
 
 function escapeAttr(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** Rotation/scale of one glyph about its outline centre, in composition space. */
+function letterMatrix(base: Mat, part: GlyphPart, adj: LetterAdjust, em: number): Mat {
+  const b = part.bounds;
+  const centre = pointOf(base, (b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2);
+  const tx = centre.x + adj.dx * em;
+  const ty = centre.y + adj.dy * em;
+  return mul(
+    translate(tx, ty),
+    mul(rotate(adj.rotate), mul(scale(adj.scale), mul(translate(-centre.x, -centre.y), base))),
+  );
 }
 
 /**
@@ -163,41 +443,97 @@ function escapeAttr(s: string): string {
  * (the caller shows the text in the font meanwhile).
  */
 export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | null {
-  const metrics = shaper.metrics(spec.font);
+  // a static font with a bold file uses it at weight 600+; a variable font uses its axis
+  const fontId = shapeFontId(spec);
+  const metrics = shaper.metrics(fontId);
   if (!metrics) return null;
+  if (spec.text.length > MAX_CALLIGRAPHY_CHARS) return null;
   const texts = specWords(spec.text);
-  const shaped = texts.map((t) => shaper.shapeWord(spec.font, t, spec.features));
+  if (texts.length > MAX_CALLIGRAPHY_WORDS) return null;
+  const shaped = texts.map((t) =>
+    shaper.shapeWord(fontId, t, spec.features, { direction: spec.dir, lang: spec.lang || undefined, weight: spec.weight }),
+  );
   if (shaped.some((w) => !w)) return null;
   const words = shaped as ShapedWord[];
   const adjust = new Map(spec.adjust.map((a) => [a.word, a]));
+  const em = metrics.upem;
   const lead = (metrics.ascender - metrics.descender) * 0.85;
 
   let placed: Placed[] = [];
   switch (spec.layout) {
     case 'line':
-      placed = lineOf(words, metrics, 0, 0, adjust, true);
+      placed = lineOf(words, metrics, 0, 0, adjust, true, spec.dir);
       break;
     case 'stack': {
       const groups = balanceTiers(words.map((w) => w.advance), tierCount(words.length), metrics.space);
       groups.forEach((g, tier) => {
-        placed.push(...lineOf(g.map((i) => words[i]), metrics, tier * lead, g[0], adjust, true));
+        placed.push(...lineOf(g.map((i) => words[i]), metrics, tier * lead, g[0], adjust, true, spec.dir));
       });
       break;
     }
     case 'arc':
-      placed = aroundCircle(words, metrics, 150, 0, adjust);
+      placed = aroundCircle(words, metrics, 150, 0, adjust, spec.dir);
       break;
     case 'circle':
-      placed = aroundCircle(words, metrics, 360, 0, adjust);
+      placed = aroundCircle(words, metrics, 360, 0, adjust, spec.dir);
       break;
     case 'mirror': {
-      // the line on the right, its mirror image on the left, meeting in the middle
-      const line = lineOf(words, metrics, 0, 0, adjust, false);
+      // the line on its reading side, its mirror image on the other, meeting in the middle
+      const line = lineOf(words, metrics, 0, 0, adjust, false, spec.dir);
+      const width = runWidth(words, metrics.space);
       const gap = metrics.space * 0.5;
+      const shift = spec.dir === 'rtl' ? gap : -width - gap;
       placed = [
-        ...line.map((p) => ({ word: p.word, m: mul(translate(gap, 0), p.m) })),
-        ...line.map((p) => ({ word: p.word, m: mul(scale(-1, 1), mul(translate(gap, 0), p.m)) })),
+        ...line.map((p) => ({ ...p, m: mul(translate(shift, 0), p.m) })),
+        ...line.map((p) => ({ ...p, m: mul(scale(-1, 1), mul(translate(shift, 0), p.m)) })),
       ];
+      break;
+    }
+    case 'vertical':
+      placed = words.map((w, i) => placeWord(w, -w.advance / 2, i * lead, adjust.get(i), em, i));
+      break;
+    case 'poem': {
+      const lines = specLines(spec.text);
+      const split = lines.length > 1 ? specWords(lines[0]).length : Math.ceil(words.length / 2);
+      const first = words.slice(0, split);
+      const second = words.slice(split);
+      const w1 = runWidth(first, metrics.space);
+      const w2 = runWidth(second, metrics.space);
+      const gap = metrics.space * 4;
+      const shift1 = spec.dir === 'rtl' ? gap / 2 : -(gap / 2 + w1);
+      const shift2 = spec.dir === 'rtl' ? -(gap / 2 + w2) : gap / 2;
+      placed = [
+        ...lineOf(first, metrics, 0, 0, adjust, false, spec.dir).map((p) => ({ ...p, m: mul(translate(shift1, 0), p.m) })),
+        ...lineOf(second, metrics, 0, split, adjust, false, spec.dir).map((p) => ({ ...p, m: mul(translate(shift2, 0), p.m) })),
+      ];
+      break;
+    }
+    case 'lines': {
+      const lines = specLines(spec.text);
+      const groups = lines.map((line) => specWords(line).length);
+      if (lines.length < 2 || groups.reduce((s, n) => s + n, 0) !== words.length) {
+        placed = lineOf(words, metrics, 0, 0, adjust, true, spec.dir);
+      } else {
+        let start = 0;
+        groups.forEach((count, line) => {
+          placed.push(...lineOf(words.slice(start, start + count), metrics, line * lead, start, adjust, true, spec.dir));
+          start += count;
+        });
+      }
+      break;
+    }
+    case 'path': {
+      if (isPathData(spec.path)) placed = placeAlongPath(words, metrics, samplePath(spec.path, em), adjust);
+      if (!placed.length) placed = lineOf(words, metrics, 0, 0, adjust, true, spec.dir);
+      break;
+    }
+    case 'spiral': {
+      const total = runWidth(words, metrics.space);
+      placed = placeAlongPath(words, metrics, spiralPoints(em, total * 1.15), adjust);
+      break;
+    }
+    case 'diamond': {
+      placed = diamondLayout(words, metrics, adjust, spec.dir);
       break;
     }
   }
@@ -205,21 +541,62 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
   // `angle` turns the whole composition (for arcs and circles: where they start)
   const turn = spec.angle ? rotate(spec.angle) : IDENTITY;
   const box = emptyBox();
-  const paths = placed.map((p) => transformPath(p.word.path, mul(turn, p.m), box)).join('');
+  const color = specColor(spec);
+  const letters = new Map<number, Map<number, LetterAdjust>>();
+  for (const a of spec.letters) {
+    let forWord = letters.get(a.word);
+    if (!forWord) letters.set(a.word, (forWord = new Map()));
+    forWord.set(a.letter, a);
+  }
+  const wordSvg = placed
+    .map((p) => {
+      const adjusted = letters.get(p.index);
+      if (!p.word.parts.length) {
+        const d = transformPath(p.word.path, mul(turn, p.m), box);
+        return `<g class="cali-word" data-word="${p.index}"><path fill="${color}" d="${d}"/></g>`;
+      }
+      const glyphs = p.word.parts
+        .map((part, j) => {
+          const base = mul(turn, mul(p.m, translate(part.x, part.y)));
+          const adj = adjusted?.get(j);
+          const m = adj ? letterMatrix(base, part, adj, em) : base;
+          const d = transformPath(part.path, m, box);
+          return `<g class="cali-letter" data-word="${p.index}" data-letter="${j}"><path fill="${color}" d="${d}"/></g>`;
+        })
+        .join('');
+      return `<g class="cali-word" data-word="${p.index}">${glyphs}</g>`;
+    })
+    .join('');
   if (!Number.isFinite(box.minX)) {
     // nothing drawable (spaces only): a one-em box
-    Object.assign(box, { minX: 0, minY: -metrics.upem, maxX: metrics.upem, maxY: 0 });
+    Object.assign(box, { minX: 0, minY: -em, maxX: em, maxY: 0 });
   }
-  const color = specColor(spec);
-  const frame = spec.frame ? drawFrame(spec.frame, box, color, metrics.upem) : null;
+  const frameColor = specFrameColor(spec);
+  const pad = em * 0.08;
+  const frameBox = spec.framePadding ? {
+    minX: box.minX - spec.framePadding * em,
+    minY: box.minY - spec.framePadding * em,
+    maxX: box.maxX + spec.framePadding * em,
+    maxY: box.maxY + spec.framePadding * em,
+  } : box;
+  let frame: { svg: string; box: BBox } | null = null;
+  if (spec.frame === CUSTOM_FRAME) {
+    if (isPathData(spec.framePath)) frame = drawCustomFrame(spec.framePath, frameBox, frameColor, em, { width: spec.frameWidth });
+  } else if (spec.frame) {
+    frame = drawFrame(spec.frame, frameBox, frameColor, em, { width: spec.frameWidth });
+  }
   const outer = frame?.box ?? box;
-  const pad = metrics.upem * 0.08;
   const vb = [outer.minX - pad, outer.minY - pad, outer.maxX - outer.minX + 2 * pad, outer.maxY - outer.minY + 2 * pad].map(r1);
+  const background = specBackground(spec);
+  const bg = background
+    ? `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="${background}"/>`
+    : '';
   const label = escapeAttr(spec.text.replace(/\s+/g, ' '));
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" class="calligraphy-svg" viewBox="${vb.join(' ')}" ` +
     `role="img" aria-label="${label}" preserveAspectRatio="xMidYMid meet">` +
+    bg +
     (frame?.svg ?? '') +
-    `<path fill="${color}" d="${paths}"/></svg>`;
-  return { svg, width: vb[2], height: vb[3], missing: false };
+    `<g fill="${color}">${wordSvg}</g></svg>`;
+  return { svg, width: vb[2], height: vb[3], glyphs: words.map((w) => w.parts.length) };
 }

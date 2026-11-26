@@ -205,17 +205,23 @@ fn import_workspace_font(ws: Ws, workspace: String, file_name: String, data: Vec
 /// webview registers them with `new FontFace(…, bytes)`, so `font-src` in the
 /// CSP needs no asset-protocol entry.
 #[tauri::command]
-async fn read_workspace_font(app: tauri::AppHandle, workspace: String, file_name: String) -> Result<Vec<u8>, String> {
+async fn read_workspace_font(
+    app: tauri::AppHandle,
+    workspace: String,
+    file_name: String,
+) -> Result<tauri::ipc::Response, String> {
     let name = validate_file_name(&file_name)?;
     let registry = app.state::<WorkspaceRegistry>();
     let path = registry.resolve(&registry.resolve(&workspace)?.join("fonts").join(&name).to_string_lossy())?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let data = tauri::async_runtime::spawn_blocking(move || {
         let data = fs::read(&path).map_err(|e| format!("read font: {}", e))?;
         validate_font_file(&name, &data)?;
-        Ok(data)
+        Ok::<Vec<u8>, String>(data)
     })
     .await
-    .map_err(|e| format!("read font task: {}", e))?
+    .map_err(|e| format!("read font task: {}", e))??;
+    // raw IPC (not a JSON array): workspace fonts can be many megabytes
+    Ok(tauri::ipc::Response::new(data))
 }
 
 fn list_files_in(dir: &Path) -> Result<Vec<String>, String> {
@@ -458,7 +464,10 @@ fn typst_pdf_blocking(typst_bin: String, workspace_path: PathBuf, font_dirs: Vec
 async fn export_typst_pdf(app: tauri::AppHandle, workspace: String, source: String) -> Result<Vec<u8>, String> {
     let typst_bin = find_typst(&app);
     let ws_path = app.state::<WorkspaceRegistry>().resolve(&workspace)?;
-    let font_dirs = vec![ws_path.join("fonts"), resource_path(&app, "fonts", "static/fonts")];
+    let mut font_dirs = vec![ws_path.join("fonts"), resource_path(&app, "fonts", "static/fonts")];
+    // the dev fallback font folder has the WOFF2 web fonts only; Typst needs the OTF
+    #[cfg(debug_assertions)]
+    font_dirs.push(project_root().join("fonts-src/katib-math/dist"));
     tauri::async_runtime::spawn_blocking(move || typst_pdf_blocking(typst_bin, ws_path, font_dirs, source))
         .await
         .map_err(|e| format!("typst task error: {}", e))?

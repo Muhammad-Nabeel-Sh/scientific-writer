@@ -8,6 +8,7 @@
   import { t } from "$lib/i18n";
   import { validateStyle, styleToCssDeclarations, type TextStyle, type TextAlign } from "$lib/layout";
   import { listFonts, fontByFamily, SCRIPT_LABELS } from "$lib/calligraphy";
+  import { calligraphyVersion } from "$lib/calligraphy/engine";
 
   export let style: TextStyle;
   export let isNew = false;
@@ -22,8 +23,9 @@
   const ALIGN_LABEL: Record<TextAlign, string> = { start: "بداية", center: "وسط", end: "نهاية", justify: "ضبط" };
 
   // Font gallery (CL2): the calligraphy registry, each shown in its own face.
-  // Read when the editor opens, so workspace fonts loaded at start are listed.
-  const fonts = listFonts();
+  // Re-read when the engine/font registry version changes (workspace font import).
+  const fontList = (_version: number) => listFonts();
+  $: fonts = fontList($calligraphyVersion);
   $: chosenFont = draft.font ? fontByFamily(draft.font) : undefined;
   $: otherFont = !!draft.font && !chosenFont;
   $: offeredFeatures = chosenFont?.features ?? [];

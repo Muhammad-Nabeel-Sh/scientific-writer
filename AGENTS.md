@@ -74,6 +74,12 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 - **The ribbon is the only toolbar** (`Ribbon.svelte`, under `TitleBar.svelte`).
   Its commands live in `src/lib/commands/registry.ts`, which the command
   palette also searches: add a command there, never as a button in an editor.
+  The ribbon stays on one row: `Ribbon.svelte`'s `fit()` drops labels group by
+  group, then folds the last groups into a "…" menu — never let groups wrap.
+  `COMPACT_TABS` (Home) draw small buttons in two rows (`row: 1 | 2`), with
+  `select` boxes and `menu` dropdowns; `hidden` commands are palette-only.
+  Home-tab spacing, indent and size buttons set named modifier styles
+  (`LINE_SPACING_STYLES`, `INDENT_STYLES`, `SIZE_STYLES` in `layout/styles.ts`).
   The نشر tab is the Publish view. Icons are monochrome line icons
   (`src/lib/ui/icons.ts`, `Icon.svelte`); don't add emoji or coloured icons.
   The look is the glassmorphism layer in `src/theme-glass.css`: frosted
@@ -164,7 +170,7 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 - **`$$[rtl] … $$` is experimental RTL math** (MathML + the bundled Katib Math
   font). See `docs/rtl-math-spike.md`; `$$ … $$` remains LTR.
 
-## Calligraphy (CL0–CL8, docs/cl0-calligraphy-spike.md)
+## Calligraphy (CL0–CL11, docs/cl0-calligraphy-spike.md)
 - **Fonts go through the registry** (`src/lib/calligraphy/fonts.ts`, import from
   `$lib/calligraphy`): `CalligraphyFont` + `validateFont()`. Built-ins are OFL
   TTFs in `static/fonts/calligraphy/<font>/` with their `OFL.txt` and an
@@ -175,20 +181,42 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   and read only through `import_workspace_font` / `read_workspace_font`
   (basename, `.ttf`/`.otf`, signature, 32 MB cap) and registered with
   `new FontFace(family, bytes)`, so `font-src` stays `'self' data:`.
+  On import, HarfBuzz discovers their GSUB feature tags, variation axes and
+  units-per-em (`font-inspect.ts`) into `CalligraphyFont`.
 - Named styles take `fontFeatures` (allow-listed tags; display only). Each
   font's `stretch` decides kashida: `none` (Nastaliq, Kufi) is never stretched.
 - No Thuluth/Diwani font is bundled (no usable OFL one): users add their own.
 - **Calligraphy blocks** are ```` ```calligraphy ```` fences: settings, `---`, the
-  text (`calligraphy/spec.ts`; the text is never changed). Editor node
-  `calligraphy` keeps the fence content verbatim; edits go through
-  `CalligraphyDialog.svelte` and `WordProcessor.updateCalligraphy()`.
+  text (`calligraphy/spec.ts`; the text is never changed). Settings include
+  `dir`, `lang` and `weight`: variable fonts use their `wght` axis, and a
+  static font with `boldFile` uses that file from weight 600 up. Layouts are
+  `line`, `stack`, `arc`, `circle`, `mirror`, `path` (custom M/L/Q/C/Z path in
+  em units), `vertical`, `poem`, `lines`, `spiral` and `diamond`. Ornaments add
+  `frameColor`, `frameWidth`, `framePadding`, a `background` wash and a
+  `framePath` for `frame: custom`. Word/letter offsets are `adjust:` and
+  `letters:`; the text itself is never changed. Editor node `calligraphy` keeps
+  the fence content verbatim; edits go through `CalligraphyDialog.svelte` and
+  `WordProcessor.updateCalligraphy()`. The dialog supports presets, direct
+  word/letter dragging (or arrow-key nudging), and standalone SVG/PNG export;
+  editor find/replace also searches and rewrites the block's text
+  (`wysiwyg/find.ts`).
+- **Presets** are `CalligraphyPreset`s (`calligraphy/presets.ts`): built-ins
+  ship in code; the dialog saves user presets to
+  `{workspace}/calligraphy-presets.json` (`calligraphy-presets.ts`). A preset
+  applies whole, look-only (font/colour/frame/background) or layout-only, so a
+  gallery entry never has to overwrite the current text.
 - Drawing: `compose.ts` (pure layouts → one SVG) with `HbShaper` (HarfBuzz);
-  `engine.ts` loads the WASM and fonts lazily, draws synchronously once
-  ready and bumps `calligraphyVersion` (views re-render). Draw through
-  `calligraphyHtml()` only. The CSP has `'wasm-unsafe-eval'` for this, and
-  `vite.config.js` (`harfbuzzWasm()`) points harfbuzzjs at its emitted WASM.
+  every word keeps its per-glyph outlines (`GlyphPart`) so letter-level
+  adjustment is exact, and the SVG wraps words/letters in
+  `g.cali-word`/`g.cali-letter` groups for selection. `engine.ts` loads the
+  WASM and fonts lazily, draws synchronously once ready and bumps
+  `calligraphyVersion` (views re-render). Draw through `calligraphyHtml()` only.
+  The CSP has `'wasm-unsafe-eval'` for this, and `vite.config.js`
+  (`harfbuzzWasm()`) points harfbuzzjs at `static/harfbuzz/harfbuzz.wasm`.
 - Exports: call `prepareCalligraphy(markdown)` before `parseDocument`; Typst
-  and Pandoc embed the SVG, LaTeX sets the text in the font.
+  and Pandoc embed the SVG, and LaTeX translates the SVG to TikZ
+  (`latex-tikz.ts`) so layout, frames, backgrounds and angles survive without
+  Inkscape.
 - A block with `source: quran <sura>:<ayah>` is checked against Tanzil
   (`quran-check.ts`): diacritics may be dropped, letters may not change.
 

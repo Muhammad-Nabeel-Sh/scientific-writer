@@ -27,6 +27,7 @@
   import TableEditor from "./TableEditor.svelte";
   import TypographySettings from "./TypographySettings.svelte";
   import CalligraphyDialog from "./CalligraphyDialog.svelte";
+  import FontImportDialog from "./FontImportDialog.svelte";
 
   $: dialog = $activeDialog;
   $: id = dialog?.id ?? null;
@@ -135,6 +136,8 @@
     updateAt={usesWordProcessor($appMode) && $wordProcessor ? (p, c) => $wordProcessor?.updateCalligraphy(p, c) ?? false : undefined}
     on:close={close}
   />
+{:else if id === "fontImport"}
+  <FontImportDialog on:close={close} />
 {:else if id === "spellcheck"}
   <SpellCheckDialog
     text={api?.getValue() ?? $noteContent}
