@@ -77,7 +77,7 @@ fonts (users add a licensed font of their own). The registry keeps
 Aref Ruqaa Ink (a COLR colour font, 570 KB) was left out for now: colour
 glyphs need the paint API in CL4 and don't export to LaTeX.
 
-## As built (CL3–CL11)
+## As built (CL3–CL17)
 
 - HarfBuzz runs on the main thread, not in the render worker: a calligraphy
   block is its own editor node (not a protected raw block), and shaping a
@@ -102,6 +102,26 @@ glyphs need the paint API in CL4 and don't export to LaTeX.
   Naskh title, a Kufi title, a divider, a circular dua, a poem, an arch and a
   spiral dhikr. The dialog can apply a preset whole, look-only or layout-only,
   and saves user presets to `{workspace}/calligraphy-presets.json`.
+- **Seal generator** (`calligraphy/seal.ts`): a name or phrase becomes a
+  tughra, circular seal, rectangular stamp or mirrored seal. The result is a
+  normal spec, so the existing direct manipulation, presets and exports apply.
+- **Sources**: `source:` accepts `quran`, `hadith`, `poem` and `bib <key>`.
+  Quran text is picked and searched in the dialog, optionally with diacritics
+  stripped for drawing; the source caption sits under the preview. Checking
+  uses Tanzil letters, the bundled hadith index, quoted poetry text or the
+  bibliography keys.
+- **Font gallery**: fonts are grouped by family, every variation axis is
+  exposed through `variations:`, and imported fonts store HarfBuzz coverage
+  flags (Arabic, Quranic marks, Latin) that the dialog surfaces as warnings.
+  Feature tags have Arabic labels, descriptions and default-on markers
+  (`feature-info.ts`).
+- **Ink**: `color2` is a second ink colour (gradient), `palette` cycles
+  per-word colours, `outlineColor`/`outlineWidth` stroke the glyphs, and
+  `shadowColor` draws a translucent offset shadow. TikZ keeps gradients,
+  outlines and opacity.
+- **Export**: PNG at 800/1600/3200 px with white, transparent or paper
+  background; copy SVG/PNG/TikZ; save into `{workspace}/assets/`; export every
+  calligraphy block in the note as an SVG file.
 - A block may set `dir:` (`rtl`/`ltr`), `lang:` (BCP-47) and `weight:`; the
   weight applies the variable font's `wght` axis (Reem Kufi and Noto Nastaliq
   expose 400–700), and a static font with a bold file uses it from 600 up.

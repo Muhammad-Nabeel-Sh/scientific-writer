@@ -9,6 +9,7 @@ import {
   firstFamily,
   fontByFamily,
   getFont,
+  groupFonts,
   listFonts,
   parseCalligraphyFile,
   readFontFamily,
@@ -88,6 +89,15 @@ describe('built-in calligraphy fonts', () => {
     expect(stretchFor("'Reem Kufi'")).toBe('none');
     expect(stretchFor('Aref Ruqaa')).toBe('tatweel');
     expect(stretchFor('Some Unknown Font, serif')).toBe('tatweel');
+  });
+
+  it('groups fonts by family and validates coverage metadata', () => {
+    const groups = groupFonts(listFonts());
+    expect(groups.length).toBeGreaterThan(0);
+    expect(groups.flatMap((g) => g.fonts).length).toBe(listFonts().length);
+    expect(new Set(groups.map((g) => g.family)).size).toBe(groups.length);
+    expect(validateFont(wsFont({ coverage: { arabic: true, quran: false, latin: true } }))).toEqual([]);
+    expect(validateFont(wsFont({ coverage: { arabic: 'yes' } as never }))).not.toEqual([]);
   });
 });
 
@@ -170,6 +180,8 @@ describe('font file helpers', () => {
     expect(inspection.unitsPerEm).toBeGreaterThan(0);
     expect(inspection.features).toEqual(expect.arrayContaining(['ss01', 'ss09']));
     expect(inspection.axes).toEqual([]);
+    expect(inspection.coverage.arabic).toBe(true);
+    expect(typeof inspection.coverage.quran).toBe('boolean');
     const variable = inspectFont(hb, new Uint8Array(readFileSync(staticPath('/fonts/calligraphy/reem-kufi/ReemKufi-Variable.ttf'))));
     expect(variable.axes).toEqual([{ tag: 'wght', min: 400, default: 400, max: 700 }]);
     expect(variable.features).toEqual(['cv01', 'cv02', 'cv03']);

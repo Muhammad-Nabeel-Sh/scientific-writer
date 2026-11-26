@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkCalligraphyQuran, lettersOf, parseQuranSource, quranSource } from '$lib/calligraphy/quran-check';
+import { checkCalligraphyQuran, checkCalligraphySource, lettersOf, parseQuranSource, quranSource, sourceLabel, withoutDiacritics } from '$lib/calligraphy/quran-check';
 
 describe('Quran text in calligraphy blocks (CL6)', () => {
   it('reads Quran sources', () => {
@@ -24,5 +24,20 @@ describe('Quran text in calligraphy blocks (CL6)', () => {
     expect(await checkCalligraphyQuran({ source: 'quran الفاتحة:99', text: 'نص' })).toBe('unknown');
     expect(await checkCalligraphyQuran({ source: 'quran خطأ', text: 'نص' })).toBe('unknown');
     expect(await checkCalligraphyQuran({ source: '', text: 'نص' })).toBeNull();
+  });
+
+  it('recognizes hadith/poetry source labels and strips diacritics for drawing', async () => {
+    expect(sourceLabel('quran الفاتحة:1-3')).toBe('الفاتحة: 1-3');
+    expect(sourceLabel('hadith البخاري:1')).toBe('البخاري:1');
+    expect(sourceLabel('poem المتنبي')).toBe('poem المتنبي');
+    expect(withoutDiacritics('بِسْمِ اللَّهِ')).toBe('بسم الله');
+    expect(await checkCalligraphySource({ source: 'quran الفاتحة:1', text: 'بسم الله الرحمن الرحيم' })).toBe('ok');
+    expect(await checkCalligraphySource({ source: '', text: 'نص' })).toBeNull();
+    expect(await checkCalligraphySource({ source: 'poem', text: 'نص' })).toBe('unknown');
+    expect(await checkCalligraphySource({ source: 'poem إذا الشعب يوما', text: 'إذا الشعبُ يومًا أرادَ الحياةَ' })).toBe('ok');
+    expect(await checkCalligraphySource({ source: 'poem كلام آخر', text: 'إذا الشعبُ يومًا أرادَ الحياةَ' })).toBe('differs');
+    expect(await checkCalligraphySource({ source: 'bib smith2020', text: 'نص' }, { bibKeys: ['smith2020'] })).toBe('ok');
+    expect(await checkCalligraphySource({ source: 'bib smith2020', text: 'نص' }, { bibKeys: ['other'] })).toBe('differs');
+    expect(await checkCalligraphySource({ source: 'bib smith2020', text: 'نص' })).toBe('unknown');
   });
 });

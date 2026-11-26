@@ -37,6 +37,11 @@ export function lettersOf(s: string): string {
   return s.replace(DIACRITICS, '').replace(/[ٱ]/g, 'ا').replace(/\s+/g, ' ').trim();
 }
 
+/** Remove diacritics and Quranic marks but keep the letters' written forms (for drawing). */
+export function withoutDiacritics(s: string): string {
+  return s.replace(DIACRITICS, '').replace(/\s+/g, ' ').trim();
+}
+
 /** The verses' Tanzil text joined by spaces, or null when the reference is unknown. */
 export async function quranText(src: QuranSource): Promise<string | null> {
   const { verses, getVersesInRange } = await import('$lib/quran');
@@ -54,4 +59,50 @@ export async function checkCalligraphyQuran(spec: { source: string; text: string
   const expected = await quranText(src);
   if (expected === null) return 'unknown';
   return lettersOf(spec.text) === lettersOf(expected) ? 'ok' : 'differs';
+}
+
+/** A readable source label for the preview: `الفاتحة: 1-2`, `hadith …`, or the raw source. */
+export function sourceLabel(source: string): string {
+  const q = parseQuranSource(source);
+  if (q) return `${q.sname}: ${q.from}${q.to !== q.from ? `-${q.to}` : ''}`;
+  const h = /^hadith\s+(.+)$/u.exec(source.trim());
+  if (h) return h[1].trim();
+  const b = /^bib\s+(.+)$/u.exec(source.trim());
+  if (b) return b[1].trim();
+  return source.trim();
+}
+
+/**
+ * Check a composition against its declared source. Quran verses are compared
+ * letter by letter; a hadith is checked by searching the bundled hadith data
+ * for the composition's text. Poetry/bibliography sources are metadata only.
+ */
+export async function checkCalligraphySource(
+  spec: { source: string; text: string },
+  context: { bibKeys?: string[] } = {},
+): Promise<CalligraphyQuranCheck | null> {
+  const source = spec.source.trim();
+  if (parseQuranSource(source) || source.startsWith('quran')) return checkCalligraphyQuran(spec);
+  if (source.startsWith('poem')) {
+    const quote = source.replace(/^poem\s*/u, '').trim();
+    if (!quote) return 'unknown';
+    return lettersOf(spec.text).includes(lettersOf(quote)) ? 'ok' : 'differs';
+  }
+  if (source.startsWith('bib')) {
+    const key = source.replace(/^bib\s*/u, '').trim();
+    if (!key || !context.bibKeys?.length) return 'unknown';
+    return context.bibKeys.includes(key) ? 'ok' : 'differs';
+  }
+  if (!source.startsWith('hadith')) return null;
+  if (!spec.text.trim()) return 'unknown';
+  try {
+    const hadith = await import('$lib/hadith');
+    await hadith.initHadithSearch();
+    const hits = await hadith.searchHadiths(spec.text, 20);
+    if (!hits.length) return 'differs';
+    const want = lettersOf(spec.text);
+    return hits.some((h) => lettersOf(h.arabic).includes(want)) ? 'ok' : 'differs';
+  } catch {
+    return 'unknown';
+  }
 }

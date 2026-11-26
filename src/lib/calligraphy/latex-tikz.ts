@@ -49,6 +49,22 @@ function shapes(svg: string): Shape[] {
   return out;
 }
 
+/** SVG linear gradients by id (the compositions use a single two-stop ink gradient). */
+function gradients(svg: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const m of svg.matchAll(/<linearGradient\b([^>]*)>([\s\S]*?)<\/linearGradient>/g)) {
+    const id = attrs(m[1]).id;
+    const stops = [...m[2].matchAll(/stop-color="([^"]+)"/g)].map((s) => s[1]);
+    if (id && stops.length) out.set(id, stops);
+  }
+  return out;
+}
+
+function gradientId(fill: string | undefined): string | null {
+  const m = fill ? /^url\(#([^)]+)\)$/.exec(fill) : null;
+  return m?.[1] ?? null;
+}
+
 function numbers(args: string): number[] {
   return args
     .trim()
@@ -102,6 +118,7 @@ export function calligraphyToTikz(svg: string): TikzComposition | null {
   const [minX, minY] = viewBox(svg);
   const list = shapes(svg);
   if (!list.length) return null;
+  const inkGradients = gradients(svg);
 
   const colors = new Map<string, string>();
   const color = (value: string | undefined): string => {
@@ -120,6 +137,10 @@ export function calligraphyToTikz(svg: string): TikzComposition | null {
     return Number.isFinite(n) && n > 0 ? `line width=${r2(n * 0.01)}pt` : null;
   };
   const options = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(',');
+  const fillOpacity = (a: Record<string, string>): string | null => {
+    const n = Number(a['fill-opacity']);
+    return Number.isFinite(n) && n >= 0 && n < 1 ? `opacity=${r2(n)}` : null;
+  };
 
   const commands: string[] = [];
   for (const shape of list) {
@@ -151,13 +172,24 @@ export function calligraphyToTikz(svg: string): TikzComposition | null {
       else if (fill) commands.push(`\\fill[${fill}] ${ellipse}`);
       else commands.push(`\\draw[${options(stroke, lineWidth(a))}] ${ellipse}`);
     } else if (shape.tag === 'path' && a.d) {
-      const fill = a.fill && a.fill !== 'none' ? color(a.fill) : null;
+      const gid = gradientId(a.fill);
+      const stops = gid ? inkGradients.get(gid) : undefined;
+      const fill = !stops && a.fill && a.fill !== 'none' ? color(a.fill) : null;
       const stroke = a.stroke && a.stroke !== 'none' ? color(a.stroke) : null;
-      const body = pathBody(a.d, minX, minY, !!fill || /Z/.test(a.d));
+      const shade = stops?.length ? { from: color(stops[0]), to: color(stops[stops.length - 1]), opacity: fillOpacity(a) } : null;
+      const body = pathBody(a.d, minX, minY, !!fill || !!shade || /Z/.test(a.d));
       if (!body) continue;
-      if (fill && stroke) commands.push(`\\filldraw[${options(`fill=${fill}`, `draw=${stroke}`, lineWidth(a))}] ${body};`);
-      else if (fill) commands.push(`\\fill[${fill}] ${body};`);
-      else if (stroke) commands.push(`\\draw[${options(stroke, lineWidth(a))}] ${body};`);
+      if (shade && stroke) {
+        commands.push(`\\shadedraw[${options(`left color=${shade.from}`, `right color=${shade.to}`, `draw=${stroke}`, lineWidth(a), shade.opacity)}] ${body};`);
+      } else if (shade) {
+        commands.push(`\\shade[${options(`left color=${shade.from}`, `right color=${shade.to}`, shade.opacity)}] ${body};`);
+      } else if (fill && stroke) {
+        commands.push(`\\filldraw[${options(`fill=${fill}`, `draw=${stroke}`, lineWidth(a), fillOpacity(a))}] ${body};`);
+      } else if (fill) {
+        commands.push(`\\fill[${options(fill, fillOpacity(a))}] ${body};`);
+      } else if (stroke) {
+        commands.push(`\\draw[${options(stroke, lineWidth(a))}] ${body};`);
+      }
     }
   }
   if (!commands.length) return null;

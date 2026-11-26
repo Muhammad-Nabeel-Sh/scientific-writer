@@ -63,6 +63,8 @@ export interface ShapeOptions {
   lang?: string;
   /** `wght` axis position for variable fonts; static bold is loaded as a separate font id. */
   weight?: number;
+  /** Other variation axes by tag (the shaper ignores tags the font does not expose). */
+  variations?: Record<string, number>;
 }
 
 export interface Shaper {
@@ -152,7 +154,7 @@ export class HbShaper implements Shaper {
   shapeWord(fontId: string, word: string, features: string[], options: ShapeOptions = {}): ShapedWord | null {
     const loaded = this.fonts.get(fontId);
     if (!loaded) return null;
-    const key = `${fontId}\u0000${options.direction ?? ''}\u0000${options.lang ?? ''}\u0000${options.weight ?? ''}\u0000${features.join(',')}\u0000${word}`;
+    const key = `${fontId}\u0000${options.direction ?? ''}\u0000${options.lang ?? ''}\u0000${options.weight ?? ''}\u0000${JSON.stringify(options.variations ?? {})}\u0000${features.join(',')}\u0000${word}`;
     const hit = this.cache.get(key);
     if (hit) return hit;
     const { hb } = this;
@@ -162,9 +164,12 @@ export class HbShaper implements Shaper {
     if (options.direction) buf.setDirection(options.direction === 'rtl' ? hb.Direction.RTL : hb.Direction.LTR);
     if (options.lang) buf.setLanguage(options.lang);
     const weightAxis = loaded.axes.find((a) => a.tag === 'wght');
-    if (weightAxis) {
-      // always set the axis: a later no-option call must not inherit the last weight
-      loaded.font.setVariations([new hb.Variation('wght', options.weight ?? weightAxis.default)]);
+    if (loaded.axes.length) {
+      // always set every axis: a later call must not inherit the last values
+      const wanted = loaded.axes.map(
+        (axis) => new hb.Variation(axis.tag, axis.tag === 'wght' ? (options.weight ?? weightAxis?.default ?? axis.default) : (options.variations?.[axis.tag] ?? axis.default)),
+      );
+      loaded.font.setVariations(wanted);
     }
     const feats = features.map((f) => new hb.Feature(f, 1));
     hb.shape(loaded.font, buf, feats);

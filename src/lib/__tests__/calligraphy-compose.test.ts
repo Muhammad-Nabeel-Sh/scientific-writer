@@ -213,4 +213,24 @@ describe('compose', () => {
     expect(points[points.length - 1].s).toBeGreaterThan(40);
     expect(pointOf(translate(1, 2), 3, 4)).toEqual({ x: 4, y: 6 });
   });
+
+  it('draws gradient ink, outlines and a shadow', () => {
+    const gradient = compose(spec({ color: 'gold', color2: 'accent' }), shaper)!;
+    expect(gradient.svg).toContain('<linearGradient id="caliInk');
+    expect(gradient.svg).toMatch(/fill="url\(#caliInk\d+\)"/);
+    const second = compose(spec({ color: 'gold', color2: 'accent' }), shaper)!;
+    expect(second.svg.match(/id="(caliInk\d+)"/)?.[1]).not.toBe(gradient.svg.match(/id="(caliInk\d+)"/)?.[1]);
+    const outlined = compose(spec({ color: 'gold', outlineColor: '#123456', outlineWidth: 4, shadowColor: 'green' }), shaper)!;
+    expect(outlined.svg).toContain('stroke="#123456"');
+    expect(outlined.svg).toContain('stroke-width="40"');
+    expect(outlined.svg).toContain('fill="#1b5e20"');
+    expect(outlined.svg).toContain('fill-opacity="0.45"');
+    const palette = compose(spec({ color: 'text', palette: ['gold', 'green'] }), shaper)!;
+    expect(palette.svg).toContain('fill="#a67c00"');
+    expect(palette.svg).toContain('fill="#1b5e20"');
+    // TikZ keeps the gradient and the translucent shadow
+    const tikz = calligraphyToTikz(outlined.svg)!;
+    expect(tikz.picture).toContain('\\fill[swcali');
+    expect(calligraphyToTikz(gradient.svg)!.picture).toContain('\\shade[');
+  });
 });

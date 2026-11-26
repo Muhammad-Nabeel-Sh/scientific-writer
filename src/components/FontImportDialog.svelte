@@ -129,7 +129,12 @@
           · —
         {/if}
         {#if inspection.axes.length}
-          · {inspection.axes.map((axis) => `${axis.tag} ${axis.min}–${axis.max}`).join(" ")}
+          · {inspection.axes.map((axis) => `${axis.tag} ${axis.min}-${axis.max}`).join(" ")}
+        {/if}
+        {#if !inspection.coverage.arabic}
+          <span class="warn"> · {t("calligraphy.coverageNoArabic")}</span>
+        {:else if !inspection.coverage.quran}
+          <span class="warn"> · {t("calligraphy.coverageNoQuran")}</span>
         {/if}
       </p>
     {/if}
@@ -191,6 +196,7 @@
     font-size: 1rem;
   }
   .hint { margin: 0; color: var(--fg-muted); font-size: 0.8rem; }
+  .warn { color: var(--warn); }
   .file { margin: 0; font-family: var(--font-mono); font-size: 0.8rem; }
   .field { display: flex; flex-direction: column; gap: 4px; color: var(--fg-muted); font-size: 0.85rem; }
   .fonts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }

@@ -11,6 +11,7 @@ import { LatexExporter } from '$lib/publishing/latex-exporter';
 import { MarkdownExporter } from '$lib/publishing/markdown-exporter';
 import { documentToPandocMarkdown } from '$lib/publishing/pandoc-markdown';
 import { parseCalligraphy, serializeCalligraphy, calligraphyMarkdown, DEFAULT_SPEC, CUSTOM_FRAME, isPathData } from '$lib/calligraphy/spec';
+import { calligraphyFences } from '$lib/calligraphy/export';
 import { sanitizeHtml } from '$lib/sanitize';
 
 const FENCE = '```calligraphy\nfont: kufi\nlayout: stack\nsize: 80\ncolor: gold\nframe: sarlawh\nfeatures: ss01 jalt\n---\nبسم الله الرحمن الرحيم\n```';
@@ -123,6 +124,37 @@ describe('calligraphy spec (CL3)', () => {
     expect(parseCalligraphy(`frame: ${CUSTOM_FRAME}\nframePath: M0 0L100 0L100 100Z\n---\n`).problems).toEqual([]);
     expect(parseCalligraphy('---\n').problems).toHaveLength(1);
   });
+
+  it('round-trips variation axes and advanced ink settings', () => {
+    const spec = {
+      ...DEFAULT_SPEC,
+      features: [],
+      adjust: [],
+      letters: [],
+      text: 'نص',
+      variations: { wdth: 92, opsz: 14 },
+      color2: 'gold',
+      palette: ['accent', 'green'],
+      outlineColor: '#112233',
+      outlineWidth: 3.5,
+      shadowColor: 'green',
+    };
+    const body = serializeCalligraphy(spec);
+    const parsed = parseCalligraphy(body);
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.spec).toMatchObject({
+      variations: { wdth: 92, opsz: 14 },
+      color2: 'gold',
+      palette: ['accent', 'green'],
+      outlineColor: '#112233',
+      outlineWidth: 3.5,
+      shadowColor: 'green',
+    });
+    expect(serializeCalligraphy(parsed.spec)).toBe(body);
+    expect(parseCalligraphy('variations: wght=700 wdth=99\n---\nنص').problems).toHaveLength(1);
+    expect(parseCalligraphy('outlineWidth: 20\n---\nنص').problems).toHaveLength(1);
+    expect(parseCalligraphy('variations: toolong=1\n---\nنص').problems).toHaveLength(1);
+  });
 });
 
 describe('calligraphy block in the editor and the file (CL3)', () => {
@@ -212,6 +244,14 @@ describe('calligraphy block rendering and exports (CL3, CL7)', () => {
   it('recognises a calligraphy fence with info attributes', () => {
     const { doc } = markdownToDoc('```calligraphy {#dedication}\n---\nنص\n```\n');
     expect(doc.child(0).type.name).toBe('calligraphy');
+  });
+
+  it('lists every calligraphy fence for bulk export', () => {
+    const md = `# عنوان\n\n${FENCE}\n\n\`\`\`calligraphy\nfont: naskh\n---\nنص آخر\n\`\`\`\n`;
+    const fences = calligraphyFences(md);
+    expect(fences).toHaveLength(2);
+    expect(parseCalligraphy(fences[0]).spec.font).toBe('kufi');
+    expect(parseCalligraphy(fences[1]).spec.text).toBe('نص آخر');
   });
 
   it('a drawn block goes into Typst and Word as its SVG', () => {

@@ -91,10 +91,22 @@ export interface CalligraphySpec {
   lang: string;
   /** Composition weight (100–1000): a variable font’s `wght` axis, or a static font’s bold file from 600 up. */
   weight: number;
+  /** Additional variation axes (tag → value); `wght` is set through `weight`. */
+  variations: Record<string, number>;
   /** Width as a percentage of the text block (10–100). */
   size: number;
   /** A NAMED_COLORS key or #rrggbb. */
   color: string;
+  /** Second ink colour: when set, the text is filled with a gradient. */
+  color2: string;
+  /** Optional per-word ink colours (cycled through the words). */
+  palette: string[];
+  /** Text outline colour; '' for no outline. */
+  outlineColor: string;
+  /** Text outline width as a percentage of the em (0.5–10). */
+  outlineWidth: number;
+  /** Drop-shadow colour; '' for no shadow. */
+  shadowColor: string;
   /** Ornament id (ornaments.ts), '' for none, or `custom` with `framePath`. */
   frame: string;
   /** Ornament colour; '' uses the text colour. */
@@ -151,8 +163,14 @@ export const DEFAULT_SPEC: Omit<CalligraphySpec, 'text'> = {
   dir: 'rtl',
   lang: '',
   weight: 400,
+  variations: {},
   size: 70,
   color: 'text',
+  color2: '',
+  palette: [],
+  outlineColor: '',
+  outlineWidth: 2,
+  shadowColor: '',
   frame: '',
   frameColor: '',
   frameWidth: 2.5,
@@ -177,8 +195,14 @@ const KEYS = [
   'dir',
   'lang',
   'weight',
+  'variations',
   'size',
   'color',
+  'color2',
+  'palette',
+  'outlineColor',
+  'outlineWidth',
+  'shadowColor',
   'frame',
   'frameColor',
   'frameWidth',
@@ -286,7 +310,7 @@ function parseLetters(v: string, problems: string[]): LetterAdjust[] {
   return out;
 }
 
-const SETTING_LINE_RE = /^\s*([A-Za-z]+)\s*:\s*(.*?)\s*$/;
+const SETTING_LINE_RE = /^\s*([A-Za-z][A-Za-z0-9]*)\s*:\s*(.*?)\s*$/;
 
 /**
  * Does everything before a `---` line look like settings? A composition's
@@ -344,6 +368,20 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
         else problems.push('الوزن بين ١٠٠ و١٠٠٠');
         break;
       }
+      case 'variations': {
+        const out: Record<string, number> = {};
+        for (const part of value.split(/[\s,]+/).filter(Boolean)) {
+          const [tag, raw] = part.split('=');
+          const n = num(raw);
+          if (!/^[A-Za-z]{4}$/.test(tag ?? '') || tag === 'wght' || !Number.isFinite(n) || n < -1000 || n > 1000) {
+            problems.push(`محور خط غير صالح: ${part}`);
+            continue;
+          }
+          out[tag] = n;
+        }
+        spec.variations = out;
+        break;
+      }
       case 'size': {
         const n = num(value.replace(/%$/, ''));
         if (n >= 10 && n <= 100) spec.size = n;
@@ -354,6 +392,34 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
         if (hasNamedColor(value) || COLOR_RE.test(value)) spec.color = value;
         else problems.push(`لون غير صالح: ${value}`);
         break;
+      case 'color2':
+        if (value === '' || value === 'none') spec.color2 = '';
+        else if (hasNamedColor(value) || COLOR_RE.test(value)) spec.color2 = value;
+        else problems.push(`لون التدرج غير صالح: ${value}`);
+        break;
+      case 'palette': {
+        const colors = value.split(/[\s,]+/).filter(Boolean);
+        const bad = colors.filter((c) => !hasNamedColor(c) && !COLOR_RE.test(c));
+        if (bad.length) problems.push(`ألوان كلمات غير صالحة: ${bad.join(' ')}`);
+        spec.palette = colors.filter((c) => hasNamedColor(c) || COLOR_RE.test(c)).slice(0, 8);
+        break;
+      }
+      case 'outlineColor':
+        if (value === '' || value === 'none') spec.outlineColor = '';
+        else if (hasNamedColor(value) || COLOR_RE.test(value)) spec.outlineColor = value;
+        else problems.push(`لون الحد غير صالح: ${value}`);
+        break;
+      case 'shadowColor':
+        if (value === '' || value === 'none') spec.shadowColor = '';
+        else if (hasNamedColor(value) || COLOR_RE.test(value)) spec.shadowColor = value;
+        else problems.push(`لون الظل غير صالح: ${value}`);
+        break;
+      case 'outlineWidth': {
+        const n = num(value.replace(/%$/, ''));
+        if (Number.isFinite(n) && n >= 0.5 && n <= 10) spec.outlineWidth = n;
+        else problems.push('سماكة الحد بين ٠٫٥ و١٠٪');
+        break;
+      }
       case 'frame':
         if (value === '' || value === 'none') spec.frame = '';
         else if (ID_RE.test(value)) spec.frame = value;
@@ -440,6 +506,14 @@ export function serializeCalligraphy(spec: CalligraphySpec): string {
     const d = DEFAULT_SPEC[key];
     if (JSON.stringify(v) === JSON.stringify(d)) continue;
     if (key === 'features') head.push(`features: ${(v as string[]).join(' ')}`);
+    else if (key === 'palette') {
+      const colors = v as string[];
+      if (colors.length) head.push(`palette: ${colors.join(' ')}`);
+    }
+    else if (key === 'variations') {
+      const axes = Object.entries(v as Record<string, number>);
+      if (axes.length) head.push(`variations: ${axes.map(([tag, n]) => `${tag}=${n}`).join(' ')}`);
+    }
     else if (key === 'adjust') head.push(`adjust: ${(v as WordAdjust[]).map((a) => `${a.word} ${+a.dx.toFixed(3)} ${+a.dy.toFixed(3)} ${+a.scale.toFixed(3)}`).join('; ')}`);
     else if (key === 'letters') head.push(`letters: ${(v as LetterAdjust[]).map((a) => `${a.word}.${a.letter} ${+a.dx.toFixed(3)} ${+a.dy.toFixed(3)} ${+a.scale.toFixed(3)} ${+a.rotate.toFixed(1)}`).join('; ')}`);
     else head.push(`${key}: ${v}`);
@@ -479,6 +553,26 @@ export function specFrameColor(spec: Pick<CalligraphySpec, 'color' | 'frameColor
 /** The background wash, or null when the composition has none. */
 export function specBackground(spec: Pick<CalligraphySpec, 'background'>): string | null {
   return resolveColor(spec.background);
+}
+
+/** The gradient's end colour, or null for solid ink. */
+export function specColor2(spec: Pick<CalligraphySpec, 'color2'>): string | null {
+  return resolveColor(spec.color2);
+}
+
+/** The per-word palette, resolved, or [] for the single ink colour. */
+export function specPalette(spec: Pick<CalligraphySpec, 'palette'>): string[] {
+  return spec.palette.map((c) => resolveColor(c)).filter((c): c is string => !!c);
+}
+
+/** The text outline colour, or null for no outline. */
+export function specOutline(spec: Pick<CalligraphySpec, 'outlineColor'>): string | null {
+  return resolveColor(spec.outlineColor);
+}
+
+/** The drop-shadow colour, or null for no shadow. */
+export function specShadow(spec: Pick<CalligraphySpec, 'shadowColor'>): string | null {
+  return resolveColor(spec.shadowColor);
 }
 
 /** Words in reading order (the unit of stacking, arcs and manual adjustment). */

@@ -6,7 +6,7 @@
    * Mounted in App.svelte so dialogs show in every mode.
    */
   import { tick } from "svelte";
-  import { editorApi, activeDialog, hierarchy, noteContent, spellingErrors } from "$lib/stores";
+  import { editorApi, activeDialog, hierarchy, noteContent, spellingErrors, bibEntries } from "$lib/stores";
   import { dialogA11y } from "$lib/dialog-a11y";
   import { insertEnvironmentBlock } from "$lib/editor/commands";
   import { tableToMarkdown } from "$lib/table-utils";
@@ -31,6 +31,7 @@
 
   $: dialog = $activeDialog;
   $: id = dialog?.id ?? null;
+  $: bibKeys = $bibEntries.map((b) => b.key);
 
   // In Editor mode, dialogs insert at the word processor's caret (UE2)
   $: api = usesWordProcessor($appMode) && $wordProcessor ? wordProcessorApi($wordProcessor, $editorApi) : $editorApi;
@@ -132,6 +133,8 @@
   <CalligraphyDialog
     content={dialog.content ?? ""}
     pos={dialog.pos}
+    noteContent={$noteContent}
+    bibKeys={bibKeys}
     {insertAtCursor}
     updateAt={usesWordProcessor($appMode) && $wordProcessor ? (p, c) => $wordProcessor?.updateCalligraphy(p, c) ?? false : undefined}
     on:close={close}

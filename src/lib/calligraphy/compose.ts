@@ -16,8 +16,12 @@ import {
   isPathData,
   specBackground,
   specColor,
+  specColor2,
   specFrameColor,
   specLines,
+  specOutline,
+  specPalette,
+  specShadow,
   specWords,
   type CalligraphyDirection,
   type CalligraphySpec,
@@ -95,6 +99,8 @@ interface Placed {
 }
 
 const FLIP: Mat = scale(1, -1);
+/** Unique per composition: SVG gradient ids are page-global. */
+let inkIdSeq = 0;
 
 /** A word at (x, baseline y), with its manual adjustment (CL8) about its baseline centre. */
 function placeWord(w: ShapedWord, x: number, y: number, adj: WordAdjust | undefined, em: number, index: number): Placed {
@@ -451,7 +457,7 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
   const texts = specWords(spec.text);
   if (texts.length > MAX_CALLIGRAPHY_WORDS) return null;
   const shaped = texts.map((t) =>
-    shaper.shapeWord(fontId, t, spec.features, { direction: spec.dir, lang: spec.lang || undefined, weight: spec.weight }),
+    shaper.shapeWord(fontId, t, spec.features, { direction: spec.dir, lang: spec.lang || undefined, weight: spec.weight, variations: spec.variations }),
   );
   if (shaped.some((w) => !w)) return null;
   const words = shaped as ShapedWord[];
@@ -542,31 +548,53 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
   const turn = spec.angle ? rotate(spec.angle) : IDENTITY;
   const box = emptyBox();
   const color = specColor(spec);
+  const color2 = specColor2(spec);
+  const inkId = `caliInk${++inkIdSeq}`;
+  const palette = specPalette(spec);
+  const outline = specOutline(spec);
+  const shadow = specShadow(spec);
+  const outlineWidth = em * Math.min(10, Math.max(0.5, spec.outlineWidth)) * 0.01;
   const letters = new Map<number, Map<number, LetterAdjust>>();
   for (const a of spec.letters) {
     let forWord = letters.get(a.word);
     if (!forWord) letters.set(a.word, (forWord = new Map()));
     forWord.set(a.letter, a);
   }
-  const wordSvg = placed
-    .map((p) => {
-      const adjusted = letters.get(p.index);
-      if (!p.word.parts.length) {
-        const d = transformPath(p.word.path, mul(turn, p.m), box);
-        return `<g class="cali-word" data-word="${p.index}"><path fill="${color}" d="${d}"/></g>`;
-      }
-      const glyphs = p.word.parts
-        .map((part, j) => {
-          const base = mul(turn, mul(p.m, translate(part.x, part.y)));
-          const adj = adjusted?.get(j);
-          const m = adj ? letterMatrix(base, part, adj, em) : base;
-          const d = transformPath(part.path, m, box);
-          return `<g class="cali-letter" data-word="${p.index}" data-letter="${j}"><path fill="${color}" d="${d}"/></g>`;
-        })
-        .join('');
-      return `<g class="cali-word" data-word="${p.index}">${glyphs}</g>`;
-    })
-    .join('');
+  const strokeAttrs = outline ? ` stroke="${outline}" stroke-width="${r1(outlineWidth)}" stroke-linejoin="round"` : '';
+  const wordSvg = (fill: string | ((index: number) => string), dx = 0, dy = 0, extra = '', selectable = true) =>
+    placed
+      .map((p) => {
+        const adjusted = letters.get(p.index);
+        const wordMatrix = dx || dy ? mul(translate(dx, dy), mul(turn, p.m)) : mul(turn, p.m);
+        const wordAttr = selectable ? ` class="cali-word" data-word="${p.index}"` : '';
+        const wordFill = typeof fill === 'function' ? fill(p.index) : fill;
+        if (!p.word.parts.length) {
+          const d = transformPath(p.word.path, wordMatrix, box);
+          return `<g${wordAttr}><path fill="${wordFill}"${extra} d="${d}"/></g>`;
+        }
+        const glyphs = p.word.parts
+          .map((part, j) => {
+            const base = mul(translate(dx, dy), mul(turn, mul(p.m, translate(part.x, part.y))));
+            const adj = adjusted?.get(j);
+            const m = adj ? letterMatrix(base, part, adj, em) : base;
+            const d = transformPath(part.path, m, box);
+            const letterAttr = selectable ? ` class="cali-letter" data-word="${p.index}" data-letter="${j}"` : '';
+            return `<g${letterAttr}><path fill="${wordFill}"${extra} d="${d}"/></g>`;
+          })
+          .join('');
+        return `<g${wordAttr}>${glyphs}</g>`;
+      })
+      .join('');
+  const shadowWords = shadow
+    ? wordSvg(shadow, em * 0.06, em * 0.06, ' fill-opacity="0.45"', false)
+    : '';
+  const gradient = !!color2 && color2 !== color;
+  const ink = gradient
+    ? () => `url(#${inkId})`
+    : palette.length
+      ? (index: number) => palette[index % palette.length]
+      : color;
+  const plainWords = wordSvg(ink, 0, 0, strokeAttrs);
   if (!Number.isFinite(box.minX)) {
     // nothing drawable (spaces only): a one-em box
     Object.assign(box, { minX: 0, minY: -em, maxX: em, maxY: 0 });
@@ -587,6 +615,10 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
   }
   const outer = frame?.box ?? box;
   const vb = [outer.minX - pad, outer.minY - pad, outer.maxX - outer.minX + 2 * pad, outer.maxY - outer.minY + 2 * pad].map(r1);
+  const defs = gradient
+    ? `<defs><linearGradient id="${inkId}" gradientUnits="userSpaceOnUse" x1="${r1(outer.minX)}" y1="${r1(outer.maxY)}" x2="${r1(outer.maxX)}" y2="${r1(outer.minY)}">` +
+      `<stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="${color2}"/></linearGradient></defs>`
+    : '';
   const background = specBackground(spec);
   const bg = background
     ? `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="${background}"/>`
@@ -595,8 +627,10 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" class="calligraphy-svg" viewBox="${vb.join(' ')}" ` +
     `role="img" aria-label="${label}" preserveAspectRatio="xMidYMid meet">` +
+    defs +
     bg +
     (frame?.svg ?? '') +
-    `<g fill="${color}">${wordSvg}</g></svg>`;
+    (shadowWords ? `<g>${shadowWords}</g>` : '') +
+    `<g fill="${gradient ? 'url(#swInk)' : color}">${plainWords}</g></svg>`;
   return { svg, width: vb[2], height: vb[3], glyphs: words.map((w) => w.parts.length) };
 }

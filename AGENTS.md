@@ -170,7 +170,7 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 - **`$$[rtl] … $$` is experimental RTL math** (MathML + the bundled Katib Math
   font). See `docs/rtl-math-spike.md`; `$$ … $$` remains LTR.
 
-## Calligraphy (CL0–CL11, docs/cl0-calligraphy-spike.md)
+## Calligraphy (CL0–CL17, docs/cl0-calligraphy-spike.md)
 - **Fonts go through the registry** (`src/lib/calligraphy/fonts.ts`, import from
   `$lib/calligraphy`): `CalligraphyFont` + `validateFont()`. Built-ins are OFL
   TTFs in `static/fonts/calligraphy/<font>/` with their `OFL.txt` and an
@@ -205,6 +205,27 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   `{workspace}/calligraphy-presets.json` (`calligraphy-presets.ts`). A preset
   applies whole, look-only (font/colour/frame/background) or layout-only, so a
   gallery entry never has to overwrite the current text.
+- **Seal generator** (`calligraphy/seal.ts`): a name/phrase becomes a tughra,
+  circular seal, rectangular stamp or mirrored seal using the existing
+  layouts/frames/adjustments; the result is an ordinary spec, so it remains
+  editable, exportable and saveable as a preset.
+- **Sources**: `source: quran …`, `hadith …`, `poem …` or `bib <key>`.
+  Quran is checked letter-by-letter against Tanzil, hadith via the bundled
+  search, poetry by quoted text, and bibliography by key; the dialog has a
+  Quran search picker, an optional diacritics strip and a source caption
+  (`quran-check.ts`).
+- **Font gallery**: `groupFonts()` shows one row per family with its faces,
+  all variation axes (not just `wght`) are exposed as `variations:` sliders,
+  and imported fonts carry HarfBuzz-discovered coverage warnings
+  (`FontCoverage`). Feature tags get Arabic names/descriptions
+  (`feature-info.ts`) and default-on markers.
+- **Ink**: `color2` draws a gradient, `palette` cycles per-word colours,
+  `outlineColor`/`outlineWidth` add a stroke, and `shadowColor` draws an
+  offset translucent shadow. TikZ maps these to `\shade`, fills and
+  translucent paths.
+- **Export**: SVG/PNG at 800/1600/3200 px with white, transparent or paper
+  background; copy SVG/PNG/TikZ to the clipboard; save into workspace
+  `assets/`; export every calligraphy block in the note.
 - Drawing: `compose.ts` (pure layouts → one SVG) with `HbShaper` (HarfBuzz);
   every word keeps its per-glyph outlines (`GlyphPart`) so letter-level
   adjustment is exact, and the SVG wraps words/letters in

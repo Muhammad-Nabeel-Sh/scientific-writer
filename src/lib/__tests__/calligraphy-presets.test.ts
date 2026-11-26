@@ -68,4 +68,17 @@ describe('calligraphy presets (CL9)', () => {
     expect(problems).toEqual([]);
     expect(parsed.text).toBe(p.spec.text);
   });
+
+  it('keeps variation axes and advanced ink in a saved preset', () => {
+    const user = presetFromSpec('حبر', spec({
+      variations: { wdth: 90 },
+      color2: 'gold',
+      outlineColor: 'accent',
+      outlineWidth: 3,
+      shadowColor: 'green',
+    }), 'preset-ink');
+    const parsed = parsePresetsFile(serializePresetsFile([user]));
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.presets[0].spec).toMatchObject(user.spec);
+  });
 });

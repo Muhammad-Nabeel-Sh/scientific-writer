@@ -24,6 +24,13 @@ export function calligraphyBlock(content: string): CalligraphyNode {
 
 const FENCE_RE = /^(\s*)(`{3,}|~{3,})\s*calligraphy\b[^\n]*\n([\s\S]*?)\n\1\2[`~]*\s*$/gim;
 
+/** The fence contents of every calligraphy block in a Markdown note. */
+export function calligraphyFences(markdown: string): string[] {
+  const out: string[] = [];
+  for (const m of markdown.matchAll(FENCE_RE)) out.push(m[3]);
+  return out;
+}
+
 /**
  * Load the engine and every font the note's calligraphy blocks use, so the
  * export that follows draws them (call before parseDocument). Never throws.

@@ -9,8 +9,14 @@
   import { createEventDispatcher, onDestroy, onMount, tick } from "svelte";
   import { t, type MessageKey } from "$lib/i18n";
   import { sanitizeHtml } from "$lib/sanitize";
-  import { listFonts, getFont, shapeFontId } from "$lib/calligraphy";
+  import { listFonts, getFont, shapeFontId, groupFonts, AXIS_LABELS } from "$lib/calligraphy";
   import { calligraphyHtml } from "$lib/calligraphy/render";
+  import { calligraphyFences } from "$lib/calligraphy/export";
+  import { calligraphyToTikz } from "$lib/calligraphy/latex-tikz";
+  import { featureGroups, featureInfo } from "$lib/calligraphy/feature-info";
+  import { SEAL_MODES, SEAL_LABELS, sealSpec, sealName, type SealMode } from "$lib/calligraphy/seal";
+  import { copyFileToAssets, getWorkspaceDir } from "$lib/fs";
+  import { searchQuran, type Verse } from "$lib/quran";
   import {
     calligraphyError,
     calligraphyVersion,
@@ -20,7 +26,7 @@
     isUnshapeable,
     retryEngine,
   } from "$lib/calligraphy/engine";
-  import { CUSTOM_FRAME, ORNAMENTS } from "$lib/calligraphy/ornaments";
+  import { CUSTOM_FRAME, ORNAMENTS, dividerSvg, getOrnament } from "$lib/calligraphy/ornaments";
   import {
     DEFAULT_SPEC,
     DIRECTIONS,
@@ -36,6 +42,7 @@
     isPathData,
     parseCalligraphy,
     serializeCalligraphy,
+    specFrameColor,
     specWords,
     type CalligraphyDirection,
     type CalligraphyLayout,
@@ -43,7 +50,7 @@
     type LetterAdjust,
     type WordAdjust,
   } from "$lib/calligraphy/spec";
-  import { checkCalligraphyQuran, quranSource, type CalligraphyQuranCheck } from "$lib/calligraphy/quran-check";
+  import { checkCalligraphySource, quranSource, sourceLabel, withoutDiacritics, type CalligraphyQuranCheck } from "$lib/calligraphy/quran-check";
   import {
     BUILTIN_PRESETS,
     applyPreset,
@@ -60,6 +67,10 @@
   export let insertAtCursor: (text: string) => void;
   /** Replace the block at `pos`; false when it is gone (then it is inserted instead). */
   export let updateAt: ((pos: number, content: string) => boolean) | undefined = undefined;
+  /** The note's Markdown, for "export all calligraphy blocks". */
+  export let noteContent = "";
+  /** Bibliography keys in the workspace, for `source: bib <key>` checking. */
+  export let bibKeys: string[] = [];
 
   const dispatch = createEventDispatcher<{ close: void }>();
   const editing = pos !== undefined && !!content;
@@ -83,9 +94,22 @@
   let editLevel: "word" | "letter" = "word";
   /** The live preview element, for drag-to-adjust and standalone export. */
   let previewEl: HTMLElement;
+  /** CL13: seal/tughra generator state. */
+  let sealText = spec.text;
+  let sealMode: SealMode = "tughra";
+  let sealNotice = "";
+  let sealTouched = false;
+  /** CL12: hovered font feature (description hint). */
+  let hoveredFeature: string | null = null;
+  /** CL14: Quran picker state. */
+  let quranQuery = "";
+  let quranResults: Verse[] = [];
+  let quranKeepDiacritics = true;
+  /** CL15: PNG export choices and feedback. */
+  let pngWidth = 1600;
+  let pngBackground: "white" | "transparent" | "paper" = "white";
+  let exportNotice = "";
 
-  const fontList = (_version: number) => listFonts();
-  $: fonts = fontList($calligraphyVersion);
   const frames = ORNAMENTS;
   const LAYOUT_LABEL: Record<CalligraphyLayout, MessageKey> = {
     line: "calligraphy.layoutLine",
@@ -103,6 +127,13 @@
   const DIR_LABEL: Record<CalligraphyDirection, MessageKey> = {
     rtl: "calligraphy.dirRtl",
     ltr: "calligraphy.dirLtr",
+  };
+  const FEATURE_KIND_LABEL: Record<"ligature" | "contextual" | "stylistic" | "alternate" | "other", MessageKey> = {
+    ligature: "calligraphy.featureLigature",
+    contextual: "calligraphy.featureContextual",
+    stylistic: "calligraphy.featureStylistic",
+    alternate: "calligraphy.featureAlternate",
+    other: "calligraphy.featureOther",
   };
   const COLOR_LABEL: Record<string, MessageKey> = {
     text: "calligraphy.colorText",
@@ -124,7 +155,20 @@
 
   const fontAt = (id: string, _version: number) => getFont(id);
   $: font = fontAt(spec.font, $calligraphyVersion);
+  const fontGroupsAt = (_version: number) => groupFonts(listFonts());
+  $: familyGroups = fontGroupsAt($calligraphyVersion);
   $: offered = font?.features ?? [];
+  $: featureList = featureGroups(offered);
+  $: extraAxes = (font?.axes ?? []).filter((axis) => axis.tag !== "wght");
+  $: coverageWarning = !font?.coverage
+    ? ""
+    : !font.coverage.arabic
+      ? t("calligraphy.coverageNoArabic")
+      : !font.coverage.quran
+        ? t("calligraphy.coverageNoQuran")
+        : !font.coverage.latin
+          ? t("calligraphy.coverageNoLatin")
+          : "";
   // a variable font exposes its real axis; a static font with a bold file offers 400/700
   $: weightAxis = font?.axes?.find((axis) => axis.tag === "wght") ??
     (font?.boldFile ? { tag: "wght", min: 400, default: 400, max: 700 } : undefined);
@@ -226,14 +270,14 @@
   let checkTimer: ReturnType<typeof setTimeout> | undefined;
   let checkSeq = 0;
   let destroyed = false;
-  $: scheduleCheck(spec.source, spec.text);
-  function scheduleCheck(source: string, text: string) {
+  $: scheduleCheck(spec.source, spec.text, bibKeys);
+  function scheduleCheck(source: string, text: string, keys: string[]) {
     clearTimeout(checkTimer);
     check = null;
     const seq = ++checkSeq;
     checkTimer = setTimeout(async () => {
       try {
-        const r = await checkCalligraphyQuran({ source, text });
+        const r = await checkCalligraphySource({ source, text }, { bibKeys: keys });
         if (!destroyed && seq === checkSeq) check = r;
       } catch {
         if (!destroyed && seq === checkSeq) check = "unknown";
@@ -255,6 +299,7 @@
       const adjust = spec.adjust.filter((a) => a.word < count);
       const letters = spec.letters.filter((a) => a.word < count);
       spec = { ...spec, text: String(value), adjust, letters };
+      if (!sealTouched) sealText = String(value);
       if (word >= count) word = Math.max(0, count - 1);
       if (letter !== null && letter >= (glyphs[word] ?? 0)) letter = null;
       return;
@@ -267,7 +312,17 @@
     const axis = next?.axes?.find((a) => a.tag === "wght");
     const range = axis ?? (next?.boldFile ? { min: 400, max: 700 } : undefined);
     const weight = range ? Math.min(range.max, Math.max(range.min, spec.weight)) : 400;
-    spec = { ...spec, font: id, weight, features: spec.features.filter((f) => next?.features?.includes(f)) };
+    const tags = new Set((next?.axes ?? []).map((a) => a.tag));
+    const variations = Object.fromEntries(Object.entries(spec.variations).filter(([tag]) => tags.has(tag)));
+    spec = { ...spec, font: id, weight, variations, features: spec.features.filter((f) => next?.features?.includes(f)) };
+  }
+
+  function setAxis(tag: string, value: number) {
+    const axis = font?.axes?.find((a) => a.tag === tag);
+    const next = { ...spec.variations };
+    if (axis && value === axis.default) delete next[tag];
+    else next[tag] = value;
+    set("variations", next);
   }
 
   function toggleFeature(tag: string) {
@@ -277,8 +332,37 @@
   function quick(q: (typeof QUICK)[number]) {
     problems = [];
     spec = { ...spec, text: q.text, source: q.source, adjust: [], letters: [] };
+    sealText = q.text;
     word = 0;
     letter = null;
+  }
+
+  /* CL13: seal/tughra generator */
+  function generateSeal() {
+    problems = [];
+    sealNotice = "";
+    spec = sealSpec(sealText, sealMode, spec);
+    word = 0;
+    letter = null;
+    presetName = sealName(sealMode);
+    sealNotice = t("calligraphy.sealGenerated", { mode: SEAL_LABELS[sealMode] });
+  }
+
+  /* CL14: Quran picker */
+  function quranSearch(event: Event & { currentTarget: HTMLInputElement }) {
+    quranQuery = event.currentTarget.value;
+    quranResults = quranQuery.trim() ? searchQuran(quranQuery).slice(0, 12) : [];
+  }
+
+  function useVerse(v: Verse) {
+    problems = [];
+    const text = quranKeepDiacritics ? v.text : withoutDiacritics(v.text);
+    spec = { ...spec, text, source: quranSource(v.sname, v.ayah), adjust: [], letters: [] };
+    sealText = text;
+    word = 0;
+    letter = null;
+    quranResults = [];
+    quranQuery = `${v.sname}: ${v.ayah}`;
   }
 
   /* CL8: manual adjustment of one word */
@@ -482,12 +566,13 @@
   }
   $: markSelection(preview, word, letter, $calligraphyVersion);
 
-  /* Standalone SVG/PNG: the same composition as the preview, without the note */
+  /* Standalone SVG/PNG and workspace exports */
   $: exportable = preview.includes("<svg") && !drawnAsText && !$calligraphyError;
-  function fileStem(): string {
-    const stem = spec.text.trim().replace(/[\r\n]+/g, " ").replace(/[\\/:*?"<>|]+/g, "").slice(0, 40);
+  function fileStemOf(text: string): string {
+    const stem = text.trim().replace(/[\r\n]+/g, " ").replace(/[\\/:*?"<>|]+/g, "").replace(/[.\s]+$/, "").slice(0, 40);
     return stem || "calligraphy";
   }
+  const fileStem = () => fileStemOf(spec.text);
   function download(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -503,10 +588,9 @@
     if (!composition?.svg) return;
     download(new Blob([composition.svg], { type: "image/svg+xml;charset=utf-8" }), `${fileStem()}.svg`);
   }
-  async function exportPng() {
-    const composition = await composeWhenReady(spec);
-    if (!composition?.svg) return;
-    const svgBlob = new Blob([composition.svg], { type: "image/svg+xml;charset=utf-8" });
+
+  async function rasterizePng(svg: string, width: number, height: number, background: typeof pngBackground): Promise<Blob | null> {
+    const svgBlob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(svgBlob);
     try {
       const image = new Image();
@@ -516,21 +600,101 @@
         image.onerror = () => reject(new Error("SVG rasterisation failed"));
         image.src = url;
       });
-      const width = 1600;
-      const height = Math.max(200, Math.round((width * composition.height) / composition.width));
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, width, height);
+      if (!ctx) return null;
+      if (background !== "transparent") {
+        ctx.fillStyle = background === "paper" ? "#fbf7ea" : "#ffffff";
+        ctx.fillRect(0, 0, width, height);
+      }
       ctx.drawImage(image, 0, 0, width, height);
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-      if (blob) download(blob, `${fileStem()}.png`);
+      return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
     } finally {
       URL.revokeObjectURL(url);
     }
+  }
+
+  async function pngBlob(): Promise<Blob | null> {
+    const composition = await composeWhenReady(spec);
+    if (!composition?.svg) return null;
+    const height = Math.max(200, Math.round((pngWidth * composition.height) / composition.width));
+    return rasterizePng(composition.svg, pngWidth, height, pngBackground);
+  }
+
+  async function exportPng() {
+    const blob = await pngBlob();
+    if (blob) download(blob, `${fileStem()}.png`);
+  }
+
+  async function copyText(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      exportNotice = t("calligraphy.copied");
+    } catch {
+      exportNotice = t("calligraphy.copyFailed");
+    }
+  }
+
+  async function copySvg() {
+    const composition = await composeWhenReady(spec);
+    if (composition?.svg) await copyText(composition.svg);
+  }
+
+  async function copyPng() {
+    try {
+      const blob = await pngBlob();
+      if (!blob || typeof ClipboardItem === "undefined") throw new Error("clipboard");
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      exportNotice = t("calligraphy.copied");
+    } catch {
+      exportNotice = t("calligraphy.copyFailed");
+    }
+  }
+
+  async function copyTikz() {
+    const composition = await composeWhenReady(spec);
+    const tikz = composition?.svg ? calligraphyToTikz(composition.svg) : null;
+    if (tikz) await copyText(`${tikz.definitions}\n${tikz.picture}`);
+    else exportNotice = t("calligraphy.copyFailed");
+  }
+
+  async function saveAsset(kind: "svg" | "png") {
+    try {
+      const composition = await composeWhenReady(spec);
+      if (!composition?.svg) return;
+      const workspace = await getWorkspaceDir();
+      const name = `${fileStem()}.${kind}`;
+      let bytes: Uint8Array;
+      if (kind === "svg") bytes = new TextEncoder().encode(composition.svg);
+      else {
+        const blob = await pngBlob();
+        if (!blob) return;
+        bytes = new Uint8Array(await blob.arrayBuffer());
+      }
+      const saved = await copyFileToAssets(workspace, name, Array.from(bytes));
+      exportNotice = t("calligraphy.assetSaved", { name: saved });
+    } catch (e) {
+      exportNotice = t("calligraphy.assetFailed", { error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  async function exportAll() {
+    const fences = calligraphyFences(noteContent);
+    let count = 0;
+    for (const [i, content] of fences.entries()) {
+      const parsed = parseCalligraphy(content);
+      if (!parsed.spec.text.trim() && !isOrnamentOnly(parsed.spec)) continue;
+      const ornament = getOrnament(parsed.spec.frame);
+      const svg = ornament?.kind === "divider"
+        ? dividerSvg(ornament.id, specFrameColor(parsed.spec), ornament.labelAr)
+        : (await composeWhenReady(parsed.spec))?.svg;
+      if (!svg) continue;
+      count++;
+      download(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), `${fileStemOf(parsed.spec.text || ornament?.labelAr || "calligraphy")}-${i + 1}.svg`);
+    }
+    exportNotice = count ? t("calligraphy.exportedAll", { count }) : t("calligraphy.noCalligraphyBlocks");
   }
 
   function save() {
@@ -562,9 +726,9 @@
   }
 
   const checkLabel: Record<CalligraphyQuranCheck, MessageKey> = {
-    ok: "calligraphy.quranOk",
-    differs: "calligraphy.quranDiffers",
-    unknown: "calligraphy.quranUnknown",
+    ok: "calligraphy.sourceOk",
+    differs: "calligraphy.sourceDiffers",
+    unknown: "calligraphy.sourceUnknown",
   };
   const colorChoice = (value: string) => (value === "" ? "" : hasNamedColor(value) ? value : "custom");
 </script>
@@ -618,15 +782,44 @@
           {/each}
         </div>
 
-        <div class="field">
-          <span>{t("calligraphy.font")}</span>
-          <div class="fonts" role="radiogroup" aria-label={t("calligraphy.font")}>
-            {#each fonts as f (f.id)}
-              <button role="radio" aria-checked={spec.font === f.id} class:on={spec.font === f.id} on:click={() => pickFont(f.id)} title={f.labelAr}>
-                <span class="sample" style="font-family: '{f.family}'">{f.labelAr}</span>
-              </button>
+        <details class="seal">
+          <summary>{t("calligraphy.sealGenerator")}</summary>
+          <p class="hint">{t("calligraphy.sealHint")}</p>
+          <label>
+            <span>{t("calligraphy.sealText")}</span>
+            <input value={sealText} dir={spec.dir} on:input={(e) => { sealTouched = true; sealText = e.currentTarget.value; }} />
+          </label>
+          <div class="row" role="radiogroup" aria-label={t("calligraphy.sealGenerator")}>
+            {#each SEAL_MODES as m}
+              <button role="radio" aria-checked={sealMode === m} class="chip" class:on={sealMode === m} on:click={() => (sealMode = m)}>{SEAL_LABELS[m]}</button>
             {/each}
           </div>
+          <div class="row">
+            <button class="chip" disabled={!sealText.trim()} on:click={generateSeal}>{t("calligraphy.generateSeal")}</button>
+          </div>
+          {#if sealNotice}<p class="hint" aria-live="polite">{sealNotice}</p>{/if}
+        </details>
+
+        <div class="field">
+          <span>{t("calligraphy.font")}</span>
+          {#each familyGroups as group (group.family)}
+            <div class="font-family">
+              <span class="family-label">{group.labelAr} · {group.family}</span>
+              <div class="fonts" role="radiogroup" aria-label={group.labelAr}>
+                {#each group.fonts as f (f.id)}
+                  <button role="radio" aria-checked={spec.font === f.id} class:on={spec.font === f.id} on:click={() => pickFont(f.id)} title={f.labelAr}>
+                    <span class="sample" style="font-family: '{f.family}'">{f.labelAr}</span>
+                    <span class="face-badges">
+                      {#if f.boldFile}<span class="face-badge">{t("calligraphy.faceBold")}</span>{/if}
+                      {#if f.axes?.length}<span class="face-badge">{t("calligraphy.faceVariable")}</span>{/if}
+                      {#if f.workspace}<span class="face-badge">{t("calligraphy.faceWorkspace")}</span>{/if}
+                    </span>
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/each}
+          {#if coverageWarning}<p class="check check-unknown">{coverageWarning}</p>{/if}
         </div>
 
         <div class="field">
@@ -681,7 +874,31 @@
                 value={spec.weight}
                 on:input={(e) => set("weight", Number(e.currentTarget.value))}
               />
+              <div class="row">
+                <button class="chip" class:on={spec.weight === weightAxis.default} on:click={() => set("weight", weightAxis.default)}>{t("calligraphy.axisRegular")}</button>
+                {#if weightAxis.max > weightAxis.default}
+                  <button class="chip" class:on={spec.weight === weightAxis.max} on:click={() => set("weight", weightAxis.max)}>{t("calligraphy.axisBold")}</button>
+                {/if}
+              </div>
             </label>
+          {/if}
+          {#each extraAxes as axis (axis.tag)}
+            <label>
+              <span>{AXIS_LABELS[axis.tag] ?? axis.tag} ({axis.tag}): {spec.variations[axis.tag] ?? axis.default}</span>
+              <input
+                type="range"
+                min={axis.min}
+                max={axis.max}
+                step={Math.max(0.1, +(((axis.max - axis.min) / 100).toFixed(2)))}
+                value={spec.variations[axis.tag] ?? axis.default}
+                on:input={(e) => setAxis(axis.tag, Number(e.currentTarget.value))}
+              />
+            </label>
+          {/each}
+          {#if extraAxes.length && Object.keys(spec.variations).length}
+            <div class="row wide">
+              <button class="chip" on:click={() => set("variations", {})}>{t("calligraphy.axisReset")}</button>
+            </div>
           {/if}
           <label>
             <span>{t("calligraphy.angle")}: {spec.angle}°</span>
@@ -766,14 +983,106 @@
           {/if}
         </div>
 
+        <details class="ink">
+          <summary>{t("calligraphy.advancedInk")}</summary>
+          <div class="grid">
+            <label>
+              <span>{t("calligraphy.color2")}</span>
+              <select value={colorChoice(spec.color2)} on:change={(e) => set("color2", e.currentTarget.value === "custom" ? "#a67c00" : e.currentTarget.value)}>
+                <option value="">{t("calligraphy.color2None")}</option>
+                {#each Object.keys(NAMED_COLORS) as c}
+                  <option value={c}>{t(COLOR_LABEL[c])}</option>
+                {/each}
+                <option value="custom">#…</option>
+              </select>
+            </label>
+            {#if spec.color2 && !hasNamedColor(spec.color2)}
+              <label>
+                <span>#rrggbb</span>
+                <input type="color" value={spec.color2} on:change={(e) => set("color2", e.currentTarget.value)} />
+              </label>
+            {/if}
+            <label class="wide">
+              <span>{t("calligraphy.palette")}</span>
+              <input dir="ltr" value={spec.palette.join(" ")} placeholder="accent gold" title={t("calligraphy.paletteHint")} on:change={(e) => {
+                const colors = e.currentTarget.value.split(/[\s,]+/).filter((c) => hasNamedColor(c) || /^#[0-9a-fA-F]{6}$/.test(c)).slice(0, 8);
+                set("palette", colors);
+              }} />
+            </label>
+            <label>
+              <span>{t("calligraphy.outline")}</span>
+              <select value={colorChoice(spec.outlineColor)} on:change={(e) => set("outlineColor", e.currentTarget.value === "custom" ? "#1a1a1a" : e.currentTarget.value)}>
+                <option value="">{t("calligraphy.outlineNone")}</option>
+                {#each Object.keys(NAMED_COLORS) as c}
+                  <option value={c}>{t(COLOR_LABEL[c])}</option>
+                {/each}
+                <option value="custom">#…</option>
+              </select>
+            </label>
+            {#if spec.outlineColor && !hasNamedColor(spec.outlineColor)}
+              <label>
+                <span>#rrggbb</span>
+                <input type="color" value={spec.outlineColor} on:change={(e) => set("outlineColor", e.currentTarget.value)} />
+              </label>
+            {/if}
+            {#if spec.outlineColor}
+              <label>
+                <span>{t("calligraphy.outlineWidth")}: {spec.outlineWidth}</span>
+                <input type="range" min="0.5" max="10" step="0.5" value={spec.outlineWidth} on:input={(e) => set("outlineWidth", Number(e.currentTarget.value))} />
+              </label>
+            {/if}
+            <label>
+              <span>{t("calligraphy.shadow")}</span>
+              <select value={colorChoice(spec.shadowColor)} on:change={(e) => set("shadowColor", e.currentTarget.value === "custom" ? "#8a6d3b" : e.currentTarget.value)}>
+                <option value="">{t("calligraphy.shadowNone")}</option>
+                {#each Object.keys(NAMED_COLORS) as c}
+                  <option value={c}>{t(COLOR_LABEL[c])}</option>
+                {/each}
+                <option value="custom">#…</option>
+              </select>
+            </label>
+            {#if spec.shadowColor && !hasNamedColor(spec.shadowColor)}
+              <label>
+                <span>#rrggbb</span>
+                <input type="color" value={spec.shadowColor} on:change={(e) => set("shadowColor", e.currentTarget.value)} />
+              </label>
+            {/if}
+          </div>
+        </details>
+
         {#if offered.length}
           <div class="field">
             <span>{t("calligraphy.features")}</span>
-            <div class="row">
-              {#each offered as tag}
-                <button class="chip mono" aria-pressed={spec.features.includes(tag)} class:on={spec.features.includes(tag)} on:click={() => toggleFeature(tag)}>{tag}</button>
-              {/each}
-            </div>
+            <p class="hint">{t("calligraphy.featureHint")}</p>
+            {#each featureList as group (group.key)}
+              <div class="feature-group">
+                <span class="feature-group-label">{t(FEATURE_KIND_LABEL[group.key])}</span>
+                <div class="row">
+                  {#each group.tags as tag}
+                    {@const info = featureInfo(tag)}
+                    <button
+                      class="chip feature-chip"
+                      aria-pressed={spec.features.includes(tag)}
+                      class:on={spec.features.includes(tag)}
+                      title={`${info.descriptionAr}${info.defaultOn ? ` · ${t("calligraphy.defaultOn")}` : ""}`}
+                      on:mouseenter={() => (hoveredFeature = tag)}
+                      on:focus={() => (hoveredFeature = tag)}
+                      on:mouseleave={() => (hoveredFeature = null)}
+                      on:blur={() => (hoveredFeature = null)}
+                      on:click={() => toggleFeature(tag)}
+                    >
+                      <span>{info.labelAr}</span>
+                      <span class="mono tag">{tag}</span>
+                      {#if info.defaultOn}<span class="default-dot" aria-hidden="true"></span>{/if}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {/each}
+            {#if hoveredFeature}
+              <p class="hint" aria-live="polite">{featureInfo(hoveredFeature).descriptionAr}{featureInfo(hoveredFeature).defaultOn ? ` · ${t("calligraphy.defaultOn")}` : ""}</p>
+              <p class="feature-preview" dir={spec.dir} style={`font-family: '${font?.family ?? "serif"}'; font-feature-settings: "${hoveredFeature}" 1`}>{spec.text.slice(0, 80)}</p>
+            {/if}
           </div>
         {/if}
 
@@ -781,6 +1090,26 @@
           <span>{t("calligraphy.source")}</span>
           <input dir="rtl" value={spec.source} placeholder="quran الفاتحة:1" title={t("calligraphy.sourceHint")} on:input={(e) => set("source", e.currentTarget.value)} />
         </label>
+        <div class="field quran-picker">
+          <span>{t("calligraphy.quranPicker")}</span>
+          <div class="row">
+            <input class="grow" dir="rtl" value={quranQuery} placeholder={t("calligraphy.quranSearchHint")} on:input={quranSearch} />
+            <label class="inline">
+              <input type="checkbox" bind:checked={quranKeepDiacritics} />
+              {t("calligraphy.keepDiacritics")}
+            </label>
+          </div>
+          {#if quranResults.length}
+            <div class="quran-results">
+              {#each quranResults as v (v.surah + '-' + v.ayah)}
+                <button class="quran-result" on:click={() => useVerse(v)}>
+                  <span class="ref">{v.sname}: {v.ayah}</span>
+                  <span class="verse">{v.text}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
         {#if check}
           <p class="check check-{check}" aria-live="polite">{t(checkLabel[check])}</p>
         {/if}
@@ -853,10 +1182,36 @@
           on:pointerdown={dragStart}
           on:keydown={previewKeydown}
         >{@html preview}</div>
+        {#if spec.source}<p class="hint">{t("calligraphy.sourceLabel")}: {sourceLabel(spec.source)}</p>{/if}
         <div class="export-row">
           <button class="chip" disabled={!exportable} on:click={exportSvg}>{t("calligraphy.exportSvg")}</button>
           <button class="chip" disabled={!exportable} on:click={exportPng}>{t("calligraphy.exportPng")}</button>
+          <button class="chip" disabled={!exportable} on:click={copySvg}>{t("calligraphy.copySvg")}</button>
+          <button class="chip" disabled={!exportable} on:click={copyPng}>{t("calligraphy.copyPng")}</button>
+          <button class="chip" disabled={!exportable} on:click={copyTikz}>{t("calligraphy.copyTikz")}</button>
+          <button class="chip" disabled={!exportable} on:click={() => saveAsset("svg")}>{t("calligraphy.saveAsset")} SVG</button>
+          <button class="chip" disabled={!exportable} on:click={() => saveAsset("png")}>{t("calligraphy.saveAsset")} PNG</button>
+          <button class="chip" disabled={!noteContent} on:click={exportAll}>{t("calligraphy.exportAll")}</button>
         </div>
+        <div class="export-options">
+          <label>
+            <span>{t("calligraphy.pngWidth")}</span>
+            <select value={String(pngWidth)} on:change={(e) => (pngWidth = Number(e.currentTarget.value))}>
+              <option value="800">800 px</option>
+              <option value="1600">1600 px</option>
+              <option value="3200">3200 px</option>
+            </select>
+          </label>
+          <label>
+            <span>{t("calligraphy.pngBackground")}</span>
+            <select value={pngBackground} on:change={(e) => (pngBackground = e.currentTarget.value as typeof pngBackground)}>
+              <option value="white">{t("calligraphy.pngWhite")}</option>
+              <option value="transparent">{t("calligraphy.pngTransparent")}</option>
+              <option value="paper">{t("calligraphy.pngPaper")}</option>
+            </select>
+          </label>
+        </div>
+        {#if exportNotice}<p class="hint" aria-live="polite">{exportNotice}</p>{/if}
         {#if words.length}
           <p class="hint">{t("calligraphy.dragHint")}</p>
         {/if}
@@ -938,7 +1293,28 @@
   .chip.mono { font-family: var(--font-mono); }
   .chip.adjusted { text-decoration: underline dotted; }
   .fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px; }
-  .fonts button { border-radius: 8px; padding: 4px 8px; }
+  .fonts button { border-radius: 8px; padding: 4px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .font-family { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
+  .family-label { color: var(--fg-muted); font-size: 0.75rem; }
+  .face-badges { display: flex; flex-wrap: wrap; gap: 3px; }
+  .face-badge { font-size: 0.6rem; border: 1px solid var(--border); border-radius: 999px; padding: 0 5px; color: var(--fg-muted); }
+  .feature-group { display: flex; flex-direction: column; gap: 3px; margin-top: 3px; }
+  .feature-group-label { font-size: 0.75rem; color: var(--fg-muted); }
+  .feature-chip { display: inline-flex; align-items: center; gap: 5px; }
+  .feature-chip .tag { font-size: 0.7rem; color: var(--fg-muted); }
+  .feature-preview { margin: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 1.3rem; line-height: 1.6; background: #fff; color: #1a1a1a; }
+  .default-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+  .quran-results { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow: auto; margin-top: 4px; }
+  .quran-result { display: flex; gap: 8px; align-items: baseline; text-align: start; background: var(--bg-panel); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font: inherit; cursor: pointer; }
+  .quran-result:hover { background: var(--hover-tint); }
+  .quran-result .ref { color: var(--accent); font-size: 0.75rem; white-space: nowrap; }
+  .quran-result .verse { font-family: var(--font-serif); font-size: 0.95rem; }
+  input.grow { flex: 1 1 160px; }
+  .inline { flex-direction: row !important; align-items: center; gap: 5px; white-space: nowrap; }
+  .export-options { display: flex; flex-wrap: wrap; gap: 8px; }
+  .export-options label { flex: 1 1 130px; }
+  .seal summary, .ink summary { cursor: pointer; color: var(--fg); }
+  .seal, .ink { display: flex; flex-direction: column; gap: 6px; }
   .sample { font-size: 1.2rem; line-height: 1.8; }
   .presets summary { cursor: pointer; color: var(--fg); font-weight: 600; }
   .presets { display: flex; flex-direction: column; gap: 8px; }

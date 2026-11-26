@@ -5,12 +5,13 @@
  * harfbuzzjs module and the font bytes.
  */
 import type * as HB from 'harfbuzzjs';
-import { FEATURE_RE, type FontAxis } from './fonts';
+import { FEATURE_RE, type FontAxis, type FontCoverage } from './fonts';
 
 export interface FontInspection {
   features: string[];
   axes: FontAxis[];
   unitsPerEm: number;
+  coverage: FontCoverage;
 }
 
 /** Inspect a TTF/OTF buffer. Never throws for a readable font; unknown parts are omitted. */
@@ -26,5 +27,12 @@ export function inspectFont(hb: typeof HB, bytes: Uint8Array): FontInspection {
   const features = face
     .getTableFeatureTags('GSUB')
     .filter((tag) => FEATURE_RE.test(tag));
-  return { features: [...new Set(features)].sort(), axes, unitsPerEm: face.upem };
+  const unicodes = new Set(face.collectUnicodes());
+  const has = (text: string) => [...text].every((ch) => unicodes.has(ch.codePointAt(0) ?? 0));
+  const coverage: FontCoverage = {
+    arabic: has('بسم الله الرحمن الرحيم'),
+    quran: has('ۖۗۘۙۚ'),
+    latin: has('Aa'),
+  };
+  return { features: [...new Set(features)].sort(), axes, unitsPerEm: face.upem, coverage };
 }

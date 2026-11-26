@@ -24,7 +24,7 @@ export interface CalligraphyPreset {
 /** `all` replaces the whole composition; `look` keeps the text/layout; `layout` keeps the look/text. */
 export type PresetApplyMode = 'all' | 'look' | 'layout';
 
-const LOOK_KEYS = ['font', 'weight', 'size', 'color', 'frame', 'frameColor', 'frameWidth', 'framePadding', 'background', 'framePath', 'features'] as const;
+const LOOK_KEYS = ['font', 'weight', 'variations', 'size', 'color', 'color2', 'palette', 'outlineColor', 'outlineWidth', 'shadowColor', 'frame', 'frameColor', 'frameWidth', 'framePadding', 'background', 'framePath', 'features'] as const;
 const LAYOUT_KEYS = ['layout', 'dir', 'lang', 'angle', 'path'] as const;
 
 const presetSpec = (text: string, over: Partial<CalligraphySpec> = {}): CalligraphySpec => ({
@@ -155,17 +155,39 @@ export function newPresetId(): string {
 
 /** A preset from the dialog's current spec. */
 export function presetFromSpec(name: string, spec: CalligraphySpec, id = newPresetId()): CalligraphyPreset {
-  return { id, nameAr: name.trim().slice(0, 80) || 'لوحة', spec: { ...spec, features: [...spec.features], adjust: [...spec.adjust], letters: [...spec.letters] } };
+  return {
+    id,
+    nameAr: name.trim().slice(0, 80) || 'لوحة',
+    spec: {
+      ...spec,
+      variations: { ...spec.variations },
+      palette: [...spec.palette],
+      features: [...spec.features],
+      adjust: [...spec.adjust],
+      letters: [...spec.letters],
+    },
+  };
 }
 
 /** Apply a preset to the current spec; `look` and `layout` keep what they do not own. */
 export function applyPreset(current: CalligraphySpec, preset: CalligraphyPreset, mode: PresetApplyMode): CalligraphySpec {
-  if (mode === 'all') return { ...preset.spec, features: [...preset.spec.features], adjust: [...preset.spec.adjust], letters: [...preset.spec.letters] };
+  if (mode === 'all') {
+    return {
+      ...preset.spec,
+      variations: { ...preset.spec.variations },
+      palette: [...preset.spec.palette],
+      features: [...preset.spec.features],
+      adjust: [...preset.spec.adjust],
+      letters: [...preset.spec.letters],
+    };
+  }
   const out: CalligraphySpec = { ...current };
   const keys = mode === 'look' ? LOOK_KEYS : LAYOUT_KEYS;
   for (const key of keys) {
     const value = preset.spec[key];
     if (key === 'features') out.features = [...(value as string[])];
+    else if (key === 'palette') out.palette = [...(value as string[])];
+    else if (key === 'variations') out.variations = { ...(value as Record<string, number>) };
     else (out as unknown as Record<string, unknown>)[key] = Array.isArray(value) ? [...value] : value;
   }
   return out;
@@ -200,6 +222,14 @@ export function parsePreset(raw: unknown): CalligraphyPreset | null {
     if (key === 'features') {
       if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) return null;
       candidate.features = value as string[];
+    } else if (key === 'variations') {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+      const axes = value as Record<string, unknown>;
+      if (Object.entries(axes).some(([tag, n]) => !/^[A-Za-z]{4}$/.test(tag) || typeof n !== 'number' || !Number.isFinite(n) || n < -1000 || n > 1000)) return null;
+      candidate.variations = axes as Record<string, number>;
+    } else if (key === 'palette') {
+      if (!Array.isArray(value) || value.some((c) => typeof c !== 'string')) return null;
+      candidate.palette = value as string[];
     } else if (key === 'adjust') {
       if (!Array.isArray(value) || !value.every((a) => a && typeof a === 'object' && ['word', 'dx', 'dy', 'scale'].every((k) => typeof (a as Record<string, unknown>)[k] === 'number'))) return null;
       candidate.adjust = value as CalligraphySpec['adjust'];

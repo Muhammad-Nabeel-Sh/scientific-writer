@@ -97,6 +97,7 @@ export async function importWorkspaceFont(fileName: string, data: Uint8Array, op
     file: base,
     features: inspection?.features.length ? inspection.features : undefined,
     axes: inspection?.axes.length ? inspection.axes : undefined,
+    coverage: inspection?.coverage,
     unitsPerEm: inspection?.unitsPerEm,
     stretch: opts.stretch ?? (opts.script === 'nastaliq' || opts.script === 'kufi' ? 'none' : 'tatweel'),
     licence: opts.licence?.trim() || 'user',

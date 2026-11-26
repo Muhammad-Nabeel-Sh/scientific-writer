@@ -27,6 +27,16 @@ export interface FontAxis {
   max: number;
 }
 
+/** What a workspace font can actually draw, discovered at import. */
+export interface FontCoverage {
+  /** All Arabic letters in the regular sample are present. */
+  arabic: boolean;
+  /** Quranic annotation marks (U+06D6–U+06DC …) are present. */
+  quran: boolean;
+  /** Basic Latin letters are present. */
+  latin: boolean;
+}
+
 export interface CalligraphyFont {
   /** Stable id, ASCII: `ruqaa`, `kufi` … or `ws-<name>` for workspace fonts. */
   id: string;
@@ -42,6 +52,8 @@ export interface CalligraphyFont {
   features?: string[];
   /** OpenType variation axes (discovered from the font file for workspace fonts). */
   axes?: FontAxis[];
+  /** Character coverage warnings for imported fonts. */
+  coverage?: FontCoverage;
   /** Font units per em, used to turn preview drags into `adjust:` em values. */
   unitsPerEm?: number;
   stretch: StretchMode;
@@ -170,6 +182,16 @@ export function validateFont(f: unknown): string[] {
   if (font.unitsPerEm !== undefined && (!(typeof font.unitsPerEm === 'number' && Number.isFinite(font.unitsPerEm)) || font.unitsPerEm <= 0)) {
     e.push('وحدات الخط غير صالحة');
   }
+  if (
+    font.coverage !== undefined &&
+    (!font.coverage ||
+      typeof font.coverage !== 'object' ||
+      typeof font.coverage.arabic !== 'boolean' ||
+      typeof font.coverage.quran !== 'boolean' ||
+      typeof font.coverage.latin !== 'boolean')
+  ) {
+    e.push('تغطية الخط غير صالحة');
+  }
   if (typeof font.licence !== 'string' || !font.licence.trim()) e.push('ترخيص الخط مطلوب');
   if (font.sample !== undefined && (typeof font.sample !== 'string' || font.sample.length > 120)) e.push('نص العيّنة طويل');
   return e;
@@ -195,6 +217,35 @@ export function getFont(id: string): CalligraphyFont | undefined {
 export function listFonts(script?: CalligraphyScript): CalligraphyFont[] {
   const all = [...registry.values()];
   return script ? all.filter((f) => f.script === script) : all;
+}
+
+/** Arabic labels for the variation axes a font may expose. */
+export const AXIS_LABELS: Record<string, string> = {
+  wght: 'الوزن',
+  wdth: 'العرض',
+  opsz: 'الحجم البصري',
+  ital: 'الميل',
+  slnt: 'الميل',
+  GRAD: 'التدرج',
+};
+
+export interface FontFamilyGroup {
+  family: string;
+  labelAr: string;
+  script: CalligraphyScript;
+  fonts: CalligraphyFont[];
+}
+
+/** Fonts by family, in registry order: one gallery row per family with its faces. */
+export function groupFonts(fonts: CalligraphyFont[] = listFonts()): FontFamilyGroup[] {
+  const groups = new Map<string, FontFamilyGroup>();
+  for (const f of fonts) {
+    const key = f.family.toLowerCase();
+    const g = groups.get(key);
+    if (g) g.fonts.push(f);
+    else groups.set(key, { family: f.family, labelAr: f.labelAr, script: f.script, fonts: [f] });
+  }
+  return [...groups.values()];
 }
 
 /** The registered font with this family name (case-insensitive), if any. */
