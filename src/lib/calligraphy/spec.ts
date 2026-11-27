@@ -20,10 +20,15 @@
 
 export const CALLIGRAPHY_FENCE = 'calligraphy';
 /** Current fence schema: version 2 adds captions/labels, ink, variations and sources. */
-export const CALLIGRAPHY_VERSION = 2;
+export const CALLIGRAPHY_VERSION = 3;
 /** A composition is a title/panel, not a page: bound what can become one SVG. */
 export const MAX_CALLIGRAPHY_WORDS = 200;
 export const MAX_CALLIGRAPHY_CHARS = 5000;
+/** Freehand drawing layer: bounded so one fence cannot become an image file. */
+export const MAX_DRAW_STROKES = 200;
+export const MAX_DRAW_CHARS = 80000;
+export const MAX_DRAW_PATH_CHARS = 20000;
+export const MAX_DRAW_PATH_COMMANDS = 4000;
 
 export type CalligraphyLayout =
   | 'line'
@@ -142,6 +147,8 @@ export interface CalligraphySpec {
   alt: string;
   /** Unknown future settings, kept verbatim so editing never drops them. */
   extra: string[];
+  /** Freehand drawing layer, drawn above the letters. */
+  draw: DrawStroke[];
   /** Manual composition (CL8): `word-index dx dy scale` per adjusted word. */
   adjust: WordAdjust[];
   /** Letter-level composition: `word.letter dx dy scale rotate`. */
@@ -167,6 +174,14 @@ export interface LetterAdjust {
   scale: number;
   /** Degrees around the glyph centre. */
   rotate: number;
+}
+
+/** A freehand stroke outline in composition units (font units), filled. */
+export interface DrawStroke {
+  /** A NAMED_COLORS key or #rrggbb. */
+  color: string;
+  /** Absolute M/L/Q/C/Z outline. */
+  d: string;
 }
 
 export const DEFAULT_SPEC: Omit<CalligraphySpec, 'text'> = {
@@ -198,6 +213,7 @@ export const DEFAULT_SPEC: Omit<CalligraphySpec, 'text'> = {
   label: '',
   alt: '',
   extra: [],
+  draw: [],
   adjust: [],
   letters: [],
 };
@@ -235,6 +251,7 @@ const KEYS = [
   'caption',
   'label',
   'alt',
+  'draw',
   'adjust',
   'letters',
 ] as const;
@@ -249,12 +266,12 @@ const PATH_NUMBER_RE = /-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
  * numbers and complete coordinate groups: the transformers in compose.ts may
  * not meet anything else.
  */
-export function isPathData(value: string): boolean {
+export function isPathData(value: string, maxChars = MAX_PATH_CHARS, maxCommands = MAX_PATH_COMMANDS): boolean {
   const v = value.trim();
-  if (!v || v.length > MAX_PATH_CHARS) return false;
+  if (!v || v.length > maxChars) return false;
   if (!v.startsWith('M') || !PATH_CHARS_RE.test(v)) return false;
   const commands = [...v.matchAll(/([MLQCZ])([^MLQCZ]*)/g)];
-  if (!commands.length || commands.length > MAX_PATH_COMMANDS) return false;
+  if (!commands.length || commands.length > maxCommands) return false;
   for (let i = 0; i < commands.length; i++) {
     const cmd = commands[i][1];
     if (i === 0 && cmd !== 'M') return false;
@@ -328,6 +345,27 @@ function parseLetters(v: string, problems: string[]): LetterAdjust[] {
       continue;
     }
     out.push(a);
+  }
+  return out;
+}
+
+/** One `color path` group; several separated by `;`. */
+function parseDraw(v: string, problems: string[]): DrawStroke[] {
+  const out: DrawStroke[] = [];
+  let chars = 0;
+  for (const part of v.split(';').map((p) => p.trim()).filter(Boolean)) {
+    const [color, ...rest] = part.split(/\s+/);
+    const d = rest.join(' ').trim();
+    if (!color || !d || (!hasNamedColor(color) && !COLOR_RE.test(color)) || !isPathData(d, MAX_DRAW_PATH_CHARS, MAX_DRAW_PATH_COMMANDS)) {
+      problems.push('رسمة غير صالحة أُهملت');
+      continue;
+    }
+    chars += d.length;
+    if (out.length >= MAX_DRAW_STROKES || chars > MAX_DRAW_CHARS) {
+      problems.push('الرسم أكبر من الحد المسموح');
+      break;
+    }
+    out.push({ color, d });
   }
   return out;
 }
@@ -515,6 +553,9 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
         if (value.length <= 200) spec.alt = value;
         else problems.push('النص البديل أطول من ٢٠٠ حرف');
         break;
+      case 'draw':
+        spec.draw = parseDraw(value, problems);
+        break;
       case 'adjust':
         spec.adjust = parseAdjust(value, problems);
         break;
@@ -551,6 +592,10 @@ export function serializeCalligraphy(spec: CalligraphySpec): string {
     const d = DEFAULT_SPEC[key];
     if (JSON.stringify(v) === JSON.stringify(d)) continue;
     if (key === 'features') head.push(`features: ${(v as string[]).join(' ')}`);
+    else if (key === 'draw') {
+      const strokes = v as DrawStroke[];
+      if (strokes.length) head.push(`draw: ${strokes.map((s) => `${s.color} ${s.d}`).join('; ')}`);
+    }
     else if (key === 'palette') {
       const colors = v as string[];
       if (colors.length) head.push(`palette: ${colors.join(' ')}`);

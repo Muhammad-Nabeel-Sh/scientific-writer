@@ -13,6 +13,8 @@ import {
   CUSTOM_FRAME,
   MAX_CALLIGRAPHY_CHARS,
   MAX_CALLIGRAPHY_WORDS,
+  MAX_DRAW_PATH_CHARS,
+  MAX_DRAW_PATH_COMMANDS,
   isPathData,
   specBackground,
   specColor,
@@ -23,6 +25,7 @@ import {
   specPalette,
   specShadow,
   specWords,
+  resolveColor,
   type CalligraphyDirection,
   type CalligraphySpec,
   type LetterAdjust,
@@ -595,6 +598,13 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
       ? (index: number) => palette[index % palette.length]
       : color;
   const plainWords = wordSvg(ink, 0, 0, strokeAttrs);
+  const drawPaths = spec.draw
+    .map((s, index) => {
+      if (!isPathData(s.d, MAX_DRAW_PATH_CHARS, MAX_DRAW_PATH_COMMANDS)) return '';
+      const d = transformPath(s.d, turn, box);
+      return `<path data-draw-index="${index}" fill="${resolveColor(s.color) ?? color}" d="${d}"/>`;
+    })
+    .join('');
   if (!Number.isFinite(box.minX)) {
     // nothing drawable (spaces only): a one-em box
     Object.assign(box, { minX: 0, minY: -em, maxX: em, maxY: 0 });
@@ -632,6 +642,8 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
     bg +
     (frame?.svg ?? '') +
     (shadowWords ? `<g>${shadowWords}</g>` : '') +
-    `<g fill="${gradient ? 'url(#swInk)' : color}">${plainWords}</g></svg>`;
+    `<g fill="${gradient ? 'url(#swInk)' : color}">${plainWords}</g>` +
+    (drawPaths ? `<g class="cali-draw">${drawPaths}</g>` : '') +
+    `</svg>`;
   return { svg, width: vb[2], height: vb[3], glyphs: words.map((w) => w.parts.length) };
 }

@@ -119,6 +119,11 @@ glyphs need the paint API in CL4 and don't export to LaTeX.
   per-word colours, `outlineColor`/`outlineWidth` stroke the glyphs, and
   `shadowColor` draws a translucent offset shadow. TikZ keeps gradients,
   outlines and opacity.
+- **Freehand drawing**: `draw: color <path>; …` stores pressure-varied filled
+  outlines in composition units. The Draw tab captures pointer pressure and
+  coalesced events, supports pen/eraser/undo/clear and centre/quarter guides;
+  strokes are ordinary SVG/TikZ paths in every export. The path layout adds
+  arch, wave, crescent, diamond, hexagon, oval and teardrop templates.
 - **Export**: PNG at 800/1600/3200 px with white, transparent or paper
   background; copy SVG/PNG/TikZ; save into `{workspace}/assets/`; export every
   calligraphy block in the note as an SVG file.
@@ -134,7 +139,7 @@ glyphs need the paint API in CL4 and don't export to LaTeX.
   accessible description. Typst/LaTeX use figure environments, Pandoc uses an
   image caption.
 - **Schema versioning**: `version:` is written on every fence
-  (`CALLIGRAPHY_VERSION` 2); newer versions are reported and unknown setting
+  (`CALLIGRAPHY_VERSION` 3); newer versions are reported and unknown setting
   lines are kept verbatim in `extra` so they survive a round trip.
 - **Accessibility/performance**: the SVG has `role="img"`, `aria-label` and
   `<desc>`; blocks are keyboard-focusable, controls are labelled, results are

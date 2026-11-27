@@ -36,6 +36,7 @@
     loadCalligraphyHistory,
     saveCalligraphyHistory,
   } from "$lib/calligraphy-history";
+  import { strokeOutline, type DrawPoint } from "$lib/calligraphy/drawing";
   import { copyFileToAssets, getWorkspaceDir } from "$lib/fs";
   import { searchQuran, type Verse } from "$lib/quran";
   import {
@@ -145,11 +146,25 @@
   let pngWidth = 1600;
   let pngBackground: "white" | "transparent" | "paper" = "white";
   let exportNotice = "";
+  /** CL24: freehand drawing. */
+  let brushColor = "accent";
+  let brushWidth = 2;
+  let livePoints: DrawPoint[] = [];
+  let liveD = "";
+  let drawingPointer: number | null = null;
+  let drawEraser = false;
+  let guides = false;
+  $: drawingMode = tab === "draw" && preview.includes("<svg");
+  $: drawWidthUnits = ((font?.unitsPerEm ?? 1000) * brushWidth) / 100;
+  $: liveD = livePoints.length ? strokeOutline(livePoints, drawWidthUnits) : "";
+  $: previewVb = /viewBox="([^"]+)"/.exec(preview)?.[1] ?? "0 0 1000 1000";
+  $: if (tab !== "draw" && drawingPointer !== null) drawCancel();
   /** The controls are grouped in tabs so the dialog stays short. */
-  type DialogTab = "content" | "font" | "format" | "adjust" | "library";
+  type DialogTab = "content" | "draw" | "font" | "format" | "adjust" | "library";
   let tab: DialogTab = "content";
   const TABS: { id: DialogTab; label: MessageKey }[] = [
     { id: "content", label: "calligraphy.tabContent" },
+    { id: "draw", label: "calligraphy.tabDraw" },
     { id: "font", label: "calligraphy.tabFont" },
     { id: "format", label: "calligraphy.tabFormat" },
     { id: "adjust", label: "calligraphy.tabAdjust" },
@@ -210,10 +225,20 @@
   ];
   const PATH_EXAMPLES: { label: MessageKey; d: string }[] = [
     { label: "calligraphy.pathArch", d: "M-5 0 Q0 -4 5 0" },
-    { label: "calligraphy.pathWave", d: "M-5 0 C-3 -2 -1 2 1 0 S3 -2 5 0" },
+    {
+      label: "calligraphy.pathWave",
+      d: "M-5 0 C-3 -2 -1 2 1 0 C2 -1 4 -1 5 0",
+    },
     {
       label: "calligraphy.pathCrescent",
       d: "M-4 0 C-2 -4 2 -4 4 0 C2 -2 -2 -2 -4 0 Z",
+    },
+    { label: "calligraphy.pathDiamond", d: "M0 -5 L5 0 L0 5 L-5 0 Z" },
+    { label: "calligraphy.pathHexagon", d: "M-4 -3 L4 -3 L6 0 L4 3 L-4 3 L-6 0 Z" },
+    { label: "calligraphy.pathOval", d: "M-5 0 C-5 -3 5 -3 5 0 C5 3 -5 3 -5 0 Z" },
+    {
+      label: "calligraphy.pathTeardrop",
+      d: "M0 -5 C4 -2 5 2 2 4 C0 5 -2 4 -2 2 C-2 0 0 -2 0 -5 Z",
     },
   ];
 
@@ -693,6 +718,7 @@
   }
 
   function dragStart(event: PointerEvent) {
+    if (tab === "draw") return;
     if (event.button !== 0 || !previewEl) return;
     pickFromEvent(event);
     if (!words.length) return;
@@ -837,6 +863,101 @@
     window.removeEventListener("pointermove", dragMove);
     window.removeEventListener("pointerup", dragEnd);
     window.removeEventListener("pointercancel", dragEnd);
+  }
+
+  /** Screen client point → composition units (before the whole-turn angle). */
+  function compositionPoint(event: PointerEvent): DrawPoint | null {
+    const svg = previewEl?.querySelector("svg") as SVGSVGElement | null;
+    const ctm = svg?.getScreenCTM();
+    if (!svg || !ctm) return null;
+    const point = svg.createSVGPoint();
+    point.x = event.clientX;
+    point.y = event.clientY;
+    const p = point.matrixTransform(ctm.inverse());
+    const rad = (spec.angle * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    return {
+      x: c * p.x + s * p.y,
+      y: -s * p.x + c * p.y,
+      pressure: event.pressure || 0.5,
+    };
+  }
+
+  function drawDown(event: PointerEvent) {
+    if (!drawingMode || !previewEl || event.button !== 0) return;
+    if (drawEraser) {
+      event.preventDefault();
+      eraseAt(event);
+      return;
+    }
+    const p = compositionPoint(event);
+    if (!p) return;
+    drawingPointer = event.pointerId;
+    livePoints = [p];
+    try {
+      (event.currentTarget as SVGSVGElement | null)?.setPointerCapture?.(event.pointerId);
+    } catch {
+      // synthetic/older pointer implementations may not have an active pointer
+    }
+    event.preventDefault();
+  }
+
+  function drawMove(event: PointerEvent) {
+    if (drawingPointer !== event.pointerId) return;
+    const coalesced = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : [];
+    const events = coalesced.length ? coalesced : [event];
+    for (const e of events) {
+      const p = compositionPoint(e);
+      if (!p) continue;
+      const last = livePoints[livePoints.length - 1];
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) > drawWidthUnits * 0.12) livePoints = [...livePoints, p];
+      else if (p.pressure > last.pressure) livePoints = [...livePoints.slice(0, -1), p];
+    }
+    event.preventDefault();
+  }
+
+  function drawUp(event: PointerEvent) {
+    if (drawingPointer !== event.pointerId) return;
+    drawingPointer = null;
+    const d = livePoints.length ? strokeOutline(livePoints, drawWidthUnits) : "";
+    livePoints = [];
+    if (d) set("draw", [...spec.draw, { color: brushColor, d }]);
+    try {
+      (event.currentTarget as SVGSVGElement | null)?.releasePointerCapture?.(event.pointerId);
+    } catch {
+      // synthetic pointer: nothing to release
+    }
+  }
+
+  function drawCancel() {
+    drawingPointer = null;
+    livePoints = [];
+  }
+
+  function eraseAt(event: PointerEvent) {
+    const svg = previewEl?.querySelector("svg") as SVGSVGElement | null;
+    const ctm = svg?.getScreenCTM();
+    if (!svg || !ctm) return;
+    const point = svg.createSVGPoint();
+    point.x = event.clientX;
+    point.y = event.clientY;
+    const p = point.matrixTransform(ctm.inverse());
+    for (const path of previewEl.querySelectorAll<SVGPathElement>("path[data-draw-index]")) {
+      if (path.isPointInFill?.(new DOMPoint(p.x, p.y))) {
+        const index = Number(path.dataset.drawIndex);
+        if (Number.isInteger(index)) set("draw", spec.draw.filter((_, i) => i !== index));
+        return;
+      }
+    }
+  }
+
+  function undoDrawing() {
+    if (spec.draw.length) set("draw", spec.draw.slice(0, -1));
+  }
+
+  function clearDrawing() {
+    set("draw", []);
   }
 
   function previewKeydown(event: KeyboardEvent) {
@@ -1080,6 +1201,7 @@
   };
   const colorChoice = (value: string) =>
     value === "" ? "" : hasNamedColor(value) ? value : "custom";
+  const drawColor = (value: string) => (hasNamedColor(value) ? NAMED_COLORS[value] : value);
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1316,6 +1438,34 @@
                 {sealNotice}
               </p>{/if}
           </details>
+        {/if}
+
+        {#if tab === "draw"}
+          <div class="field">
+            <span>{t("calligraphy.drawHint")}</span>
+            <div class="grid">
+              <label>
+                <span>{t("calligraphy.brush")}</span>
+                <select value={brushColor} on:change={(e) => (brushColor = e.currentTarget.value)}>
+                  {#each Object.keys(NAMED_COLORS) as c}
+                    <option value={c}>{t(COLOR_LABEL[c])}</option>
+                  {/each}
+                </select>
+              </label>
+              <label>
+                <span>{t("calligraphy.brushWidth")}: {brushWidth}</span>
+                <input type="range" min="0.5" max="10" step="0.5" value={brushWidth} on:input={(e) => (brushWidth = Number(e.currentTarget.value))} />
+              </label>
+            </div>
+            <div class="row">
+              <button class="chip" class:on={!drawEraser} on:click={() => (drawEraser = false)}>{t("calligraphy.pen")}</button>
+              <button class="chip" class:on={drawEraser} on:click={() => (drawEraser = true)}>{t("calligraphy.eraser")}</button>
+              <button class="chip" class:on={guides} on:click={() => (guides = !guides)}>{t("calligraphy.guides")}</button>
+              <button class="chip" disabled={!spec.draw.length} on:click={undoDrawing}>{t("calligraphy.undoStroke")}</button>
+              <button class="chip" disabled={!spec.draw.length} on:click={clearDrawing}>{t("calligraphy.clearDraw")}</button>
+            </div>
+            {#if !drawingMode}<p class="hint">{t("calligraphy.drawUnavailable")}</p>{/if}
+          </div>
         {/if}
 
         {#if tab === "font"}
@@ -2072,7 +2222,39 @@
           on:pointerdown={dragStart}
           on:keydown={previewKeydown}
         >
-          {@html preview}
+          <div class="calli-canvas">
+            {@html preview}
+            {#if guides}
+              <svg class="guide-overlay" viewBox={previewVb} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+                <line x1="50%" y1="0" x2="50%" y2="100%" />
+                <line x1="0" y1="50%" x2="100%" y2="50%" />
+                <line x1="25%" y1="0" x2="25%" y2="100%" />
+                <line x1="75%" y1="0" x2="75%" y2="100%" />
+                <line x1="0" y1="25%" x2="100%" y2="25%" />
+                <line x1="0" y1="75%" x2="100%" y2="75%" />
+              </svg>
+            {/if}
+            {#if drawingMode}
+              <svg
+                class="draw-overlay"
+                viewBox={previewVb}
+                preserveAspectRatio="xMidYMid meet"
+                role="application"
+                aria-label={t("calligraphy.drawHint")}
+                on:pointerdown={drawDown}
+                on:pointermove={drawMove}
+                on:pointerup={drawUp}
+                on:pointercancel={drawCancel}
+              >
+                <g transform={spec.angle ? `rotate(${spec.angle})` : undefined}>
+                  {#each spec.draw as s}
+                    <path d={s.d} fill={drawColor(s.color)} />
+                  {/each}
+                  {#if liveD}<path d={liveD} fill={drawColor(brushColor)} />{/if}
+                </g>
+              </svg>
+            {/if}
+          </div>
         </div>
         {#if spec.source}<p class="hint">
             {t("calligraphy.sourceLabel")}: {sourceLabel(spec.source)}
@@ -2579,6 +2761,38 @@
   }
   .calligraphy-preview:active {
     cursor: grabbing;
+  }
+  .calli-canvas {
+    position: relative;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .draw-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .draw-overlay path {
+    pointer-events: none;
+  }
+  .guide-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .guide-overlay line {
+    stroke: var(--accent);
+    stroke-opacity: 0.28;
+    stroke-width: 1px;
+    stroke-dasharray: 4 4;
+    vector-effect: non-scaling-stroke;
   }
   .calligraphy-preview :global(g.cali-word[data-picked] path),
   .calligraphy-preview :global(g.cali-letter[data-picked] path) {

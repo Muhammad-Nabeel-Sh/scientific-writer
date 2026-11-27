@@ -223,6 +223,13 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   `outlineColor`/`outlineWidth` add a stroke, and `shadowColor` draws an
   offset translucent shadow. TikZ maps these to `\shade`, fills and
   translucent paths.
+- **Freehand drawing** (`calligraphy/drawing.ts`, `draw:`): pointer samples
+  become a pressure-varied filled outline in composition units, stored with
+  the fence and drawn above the letters. The dialog’s Draw tab captures
+  pointer pressure and coalesced events, supports pen/eraser/undo/clear and
+  optional centre/quarter guides; strokes export as SVG and TikZ paths. The
+  path layout also offers arch, wave, crescent, diamond, hexagon, oval and
+  teardrop templates for shaped text.
 - **Export**: SVG/PNG at 800/1600/3200 px with white, transparent or paper
   background; copy SVG/PNG/TikZ to the clipboard; save into workspace
   `assets/`; export every calligraphy block in the note.
@@ -240,7 +247,7 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   figure caption, a `[ref:fig:<label>]` target and accessible description.
   Captions are emitted in Typst/LaTeX figure environments and Pandoc image
   captions; labels can be cross-referenced like image figures.
-- **Schema versioning**: fences carry `version:` (`CALLIGRAPHY_VERSION` 2).
+- **Schema versioning**: fences carry `version:` (`CALLIGRAPHY_VERSION` 3).
   A newer version is reported, and unknown setting lines are kept verbatim in
   `extra` so editing an old/new block never silently drops them.
 - **Accessibility and performance**: the SVG has `role="img"`, `aria-label`

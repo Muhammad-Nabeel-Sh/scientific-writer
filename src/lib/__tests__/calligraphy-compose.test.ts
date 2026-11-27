@@ -216,6 +216,13 @@ describe('compose', () => {
     expect(pointOf(translate(1, 2), 3, 4)).toEqual({ x: 4, y: 6 });
   });
 
+  it('draws freehand strokes above the text', () => {
+    const c = compose(spec({ draw: [{ color: 'accent', d: 'M0 -500L5000 -500L5000 500L0 500Z' }] }), shaper)!;
+    expect(c.svg).toContain('class="cali-draw"');
+    expect(c.svg).toContain('data-draw-index="0"');
+    expect(c.svg).toContain('fill="#8e244d"');
+  });
+
   it('draws gradient ink, outlines and a shadow', () => {
     const gradient = compose(spec({ color: 'gold', color2: 'accent' }), shaper)!;
     expect(gradient.svg).toContain('<linearGradient id="caliInk');

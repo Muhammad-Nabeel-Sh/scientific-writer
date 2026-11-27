@@ -43,7 +43,7 @@ describe('calligraphy spec (CL3)', () => {
     const again = parseCalligraphy(serializeCalligraphy(spec));
     expect(again.problems).toEqual([]);
     expect(again.spec).toEqual(spec);
-    expect(serializeCalligraphy({ ...DEFAULT_SPEC, features: [], adjust: [], text: 'نص' })).toBe(`font: ${DEFAULT_SPEC.font}\nversion: 2\n---\nنص`);
+    expect(serializeCalligraphy({ ...DEFAULT_SPEC, features: [], adjust: [], text: 'نص' })).toBe(`font: ${DEFAULT_SPEC.font}\nversion: 3\n---\nنص`);
     expect(calligraphyMarkdown({ ...DEFAULT_SPEC, features: [], adjust: [], text: 'نص' })).toMatch(/^```calligraphy\n[\s\S]*\n```$/);
   });
 
@@ -142,18 +142,20 @@ describe('calligraphy spec (CL3)', () => {
       outlineColor: '#112233',
       outlineWidth: 3.5,
       shadowColor: 'green',
+      draw: [{ color: 'accent', d: 'M0 0L10 0L10 2L0 2Z' }],
     };
     const body = serializeCalligraphy(spec);
     const parsed = parseCalligraphy(body);
     expect(parsed.problems).toEqual([]);
     expect(parsed.spec).toMatchObject({
-      version: 2,
+      version: 3,
       caption: 'تسمية اللوحة',
       label: 'basmala',
       alt: 'وصف صوتي',
       variations: { wdth: 92, opsz: 14 },
       color2: 'gold',
       palette: ['accent', 'green'],
+      draw: [{ color: 'accent', d: 'M0 0L10 0L10 2L0 2Z' }],
       outlineColor: '#112233',
       outlineWidth: 3.5,
       shadowColor: 'green',

@@ -7,11 +7,13 @@
 import {
   DEFAULT_SPEC,
   LAYOUTS,
+  MAX_DRAW_STROKES,
   calligraphyMarkdown,
   parseCalligraphy,
   serializeCalligraphy,
   specLines,
   type CalligraphySpec,
+  type DrawStroke,
 } from './spec';
 
 export interface CalligraphyPreset {
@@ -162,6 +164,7 @@ export function presetFromSpec(name: string, spec: CalligraphySpec, id = newPres
       ...spec,
       variations: { ...spec.variations },
       palette: [...spec.palette],
+      draw: [...spec.draw],
       features: [...spec.features],
       adjust: [...spec.adjust],
       letters: [...spec.letters],
@@ -176,6 +179,7 @@ export function applyPreset(current: CalligraphySpec, preset: CalligraphyPreset,
       ...preset.spec,
       variations: { ...preset.spec.variations },
       palette: [...preset.spec.palette],
+      draw: [...preset.spec.draw],
       features: [...preset.spec.features],
       adjust: [...preset.spec.adjust],
       letters: [...preset.spec.letters],
@@ -230,6 +234,13 @@ export function parsePreset(raw: unknown): CalligraphyPreset | null {
     } else if (key === 'palette') {
       if (!Array.isArray(value) || value.some((c) => typeof c !== 'string')) return null;
       candidate.palette = value as string[];
+    } else if (key === 'draw') {
+      if (
+        !Array.isArray(value) ||
+        value.length > MAX_DRAW_STROKES ||
+        value.some((s) => !s || typeof s !== 'object' || typeof (s as { color?: unknown }).color !== 'string' || typeof (s as { d?: unknown }).d !== 'string')
+      ) return null;
+      candidate.draw = value as DrawStroke[];
     } else if (key === 'adjust') {
       if (!Array.isArray(value) || !value.every((a) => a && typeof a === 'object' && ['word', 'dx', 'dy', 'scale'].every((k) => typeof (a as Record<string, unknown>)[k] === 'number'))) return null;
       candidate.adjust = value as CalligraphySpec['adjust'];
