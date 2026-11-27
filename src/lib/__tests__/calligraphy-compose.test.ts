@@ -146,6 +146,8 @@ describe('compose', () => {
 
   it('escapes the text in the label', () => {
     expect(compose(spec({ text: 'بسم "<الله>"' }), shaper)!.svg).toContain('aria-label="بسم &quot;&lt;الله&gt;&quot;"');
+    expect(compose(spec({ text: 'نص', alt: 'وصف بديل' }), shaper)!.svg).toContain('aria-label="وصف بديل"');
+    expect(compose(spec({ text: 'نص' }), shaper)!.svg).toContain('<desc>نص</desc>');
   });
 
   it('exposes one glyph group per letter and applies letter-level adjustment', () => {

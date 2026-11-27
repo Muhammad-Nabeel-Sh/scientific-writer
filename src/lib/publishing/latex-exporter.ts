@@ -40,6 +40,14 @@ export function escapeLatex(s: string): string {
   return s.replace(/[\\{}&%$#_^~]/g, (m) => LATEX_ESCAPES[m]);
 }
 
+/** Caption/label wrapper for a drawn or text calligraphy block. */
+function calligraphyFigure(inner: string, spec: { caption: string; label: string }): string {
+  if (!spec.caption && !spec.label) return inner;
+  const caption = spec.caption ? `\n\\caption{${escapeLatex(spec.caption)}}` : '';
+  const label = spec.label ? `\n\\label{fig:${latexLabel(spec.label)}}` : '';
+  return `\\begin{figure}[h]\n\\centering\n${inner}${caption}${label}\n\\end{figure}\n\n`;
+}
+
 /** Safe LaTeX label key: keep Unicode letters/numbers, `: . _ -`, replace the rest. */
 export function latexLabel(s: string): string {
   return s.replace(/[^\p{L}\p{N}:._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'eq';
@@ -403,7 +411,7 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         const tikz = block.svg ? calligraphyToTikz(block.svg) : null;
         if (tikz) {
           const width = (spec.size / 100).toFixed(2);
-          out += `\\begin{center}\n${tikz.definitions}\n\\resizebox{${width}\\linewidth}{!}{\n${tikz.picture}\n}\n\\end{center}\n\n`;
+          out += calligraphyFigure(`\\begin{center}\n${tikz.definitions}\n\\resizebox{${width}\\linewidth}{!}{\n${tikz.picture}\n}\n\\end{center}\n\n`, spec);
           break;
         }
         if (!spec.text) {
@@ -424,7 +432,7 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
         const lines = fallbackLines(block).map((l) => escapeLatex(l)).join(' \\\\\n');
         const pt = (24.88 * spec.size) / 70;
         const lead = (28 * spec.size) / 70;
-        out += `\\begin{center}\n{${font}${color}\\fontsize{${pt.toFixed(1)}pt}{${lead.toFixed(1)}pt}\\selectfont ${lines}}\n\\end{center}\n\n`;
+        out += calligraphyFigure(`\\begin{center}\n{${font}${color}\\fontsize{${pt.toFixed(1)}pt}{${lead.toFixed(1)}pt}\\selectfont ${lines}}\n\\end{center}\n\n`, spec);
         break;
       }
       case 'poetry':

@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { markdownToDoc } from '$lib/wysiwyg/from-markdown';
 import { docToMarkdown } from '$lib/wysiwyg/to-markdown';
-import { renderDocument } from '$lib/markdown';
+import { renderDocument, analyzeMarkdown } from '$lib/markdown';
 import { importMarkdown, exportMarkdown } from '$lib/document/convert';
 import { parseDocumentFile, serializeDocument } from '$lib/document/format';
 import { parseDocument } from '$lib/publishing/document';
@@ -10,6 +10,7 @@ import { TypstExporter } from '$lib/publishing/typst-exporter';
 import { LatexExporter } from '$lib/publishing/latex-exporter';
 import { MarkdownExporter } from '$lib/publishing/markdown-exporter';
 import { documentToPandocMarkdown } from '$lib/publishing/pandoc-markdown';
+import { refTargets } from '$lib/wysiwyg/references';
 import { parseCalligraphy, serializeCalligraphy, calligraphyMarkdown, DEFAULT_SPEC, CUSTOM_FRAME, isPathData } from '$lib/calligraphy/spec';
 import { calligraphyFences } from '$lib/calligraphy/export';
 import { sanitizeHtml } from '$lib/sanitize';
@@ -42,7 +43,7 @@ describe('calligraphy spec (CL3)', () => {
     const again = parseCalligraphy(serializeCalligraphy(spec));
     expect(again.problems).toEqual([]);
     expect(again.spec).toEqual(spec);
-    expect(serializeCalligraphy({ ...DEFAULT_SPEC, features: [], adjust: [], text: 'نص' })).toBe(`font: ${DEFAULT_SPEC.font}\n---\nنص`);
+    expect(serializeCalligraphy({ ...DEFAULT_SPEC, features: [], adjust: [], text: 'نص' })).toBe(`font: ${DEFAULT_SPEC.font}\nversion: 2\n---\nنص`);
     expect(calligraphyMarkdown({ ...DEFAULT_SPEC, features: [], adjust: [], text: 'نص' })).toMatch(/^```calligraphy\n[\s\S]*\n```$/);
   });
 
@@ -132,6 +133,9 @@ describe('calligraphy spec (CL3)', () => {
       adjust: [],
       letters: [],
       text: 'نص',
+      caption: 'تسمية اللوحة',
+      label: 'basmala',
+      alt: 'وصف صوتي',
       variations: { wdth: 92, opsz: 14 },
       color2: 'gold',
       palette: ['accent', 'green'],
@@ -143,6 +147,10 @@ describe('calligraphy spec (CL3)', () => {
     const parsed = parseCalligraphy(body);
     expect(parsed.problems).toEqual([]);
     expect(parsed.spec).toMatchObject({
+      version: 2,
+      caption: 'تسمية اللوحة',
+      label: 'basmala',
+      alt: 'وصف صوتي',
       variations: { wdth: 92, opsz: 14 },
       color2: 'gold',
       palette: ['accent', 'green'],
@@ -154,6 +162,16 @@ describe('calligraphy spec (CL3)', () => {
     expect(parseCalligraphy('variations: wght=700 wdth=99\n---\nنص').problems).toHaveLength(1);
     expect(parseCalligraphy('outlineWidth: 20\n---\nنص').problems).toHaveLength(1);
     expect(parseCalligraphy('variations: toolong=1\n---\nنص').problems).toHaveLength(1);
+  });
+
+  it('keeps unknown future settings verbatim and reports a newer version', () => {
+    const { spec, problems } = parseCalligraphy('version: 9\nfont: kufi\nfutureSetting: keep me\n---\nنص');
+    expect(problems.some((p) => p.includes('أحدث'))).toBe(true);
+    expect(problems.some((p) => p.includes('futureSetting'))).toBe(true);
+    expect(spec.extra).toEqual(['futureSetting: keep me']);
+    const out = serializeCalligraphy(spec);
+    expect(out).toContain('version: 9');
+    expect(out).toContain('futureSetting: keep me');
   });
 });
 
@@ -200,6 +218,21 @@ describe('calligraphy block rendering and exports (CL3, CL7)', () => {
     expect(sanitizeHtml(html)).toContain('<svg');
   });
 
+  it('captions and labels number a calligraphy block as a figure', () => {
+    const md = '```calligraphy\nfont: kufi\ncaption: بسملة مذهبة\nlabel: basmala\n---\nبسم الله\n```\n';
+    const result = renderDocument(md);
+    expect(result.figures).toHaveLength(1);
+    expect(result.figures[0]).toMatchObject({ id: 'basmala', number: 1, caption: 'بسملة مذهبة', label: 'basmala' });
+    expect(result.html).toContain('id="basmala"');
+    expect(result.html).toContain('class="calligraphy-caption"');
+    expect(result.html).toContain('بسملة مذهبة');
+    expect(analyzeMarkdown(md).figures[0].id).toBe('basmala');
+    expect(refTargets(md).some((t) => t.markdown === '[ref:fig:basmala]')).toBe(true);
+    // an unlabelled composition still gets an id when it has a caption
+    const plain = renderDocument('```calligraphy\nfont: kufi\ncaption: تسمية\n---\nنص\n```\n');
+    expect(plain.figures[0].id).toMatch(/^fig-calligraphy-/);
+  });
+
   it('exports: canonical Markdown keeps the fence; Typst, LaTeX and Pandoc set the text in the font', () => {
     const model = parseDocument(NOTE);
     const block = model.blocks.find((b) => b.type === 'calligraphy');
@@ -223,6 +256,24 @@ describe('calligraphy block rendering and exports (CL3, CL7)', () => {
     const html = renderDocument('```calligraphy\nfont: nope\ndir: ltr\nsize: 50\n---\nHello\n```\n').html;
     expect(html).toContain('dir="ltr"');
     expect(html).toContain('font-size: 1.10em');
+  });
+
+  it('exports captions and labels to Typst, LaTeX and Pandoc', () => {
+    const md = '```calligraphy\nfont: kufi\ncaption: بسملة مذهبة\nlabel: basmala\n---\nبسم الله\n```\n';
+    const model = parseDocument(md);
+    const typ = new TypstExporter().export(model).content as string;
+    expect(typ).toContain('#figure(');
+    expect(typ).toContain('caption: [بسملة مذهبة]');
+    expect(typ).toContain('<fig:basmala>');
+    const tex = new LatexExporter().export(model).content as string;
+    expect(tex).toContain('\\begin{figure}');
+    expect(tex).toContain('\\caption{بسملة مذهبة}');
+    expect(tex).toContain('\\label{fig:basmala}');
+    const block = model.blocks.find((b) => b.type === 'calligraphy');
+    if (block?.type === 'calligraphy') block.svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L10 10Z"/></svg>';
+    const pandoc = documentToPandocMarkdown(model);
+    expect(pandoc).toContain('![بسملة مذهبة](');
+    expect(pandoc).toContain('#fig:basmala');
   });
 
   it('reports unknown fonts/frames and a divider that carries text', () => {

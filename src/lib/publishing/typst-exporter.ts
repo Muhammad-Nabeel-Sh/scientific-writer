@@ -223,12 +223,21 @@ function renderBlocks(blocks: BlockNode[], ctx: Ctx): string {
       case 'calligraphy': {
         // the preview's SVG (CL7); text in the font when it was not drawn
         const { spec } = block;
+        let body = '';
+        const altText = spec.alt || spec.text;
         if (block.svg) {
-          out += `#align(center, image(bytes(${str(block.svg)}), format: "svg", width: ${spec.size}%, alt: ${str(spec.text)}))\n\n`;
+          body = `#align(center, image(bytes(${str(block.svg)}), format: "svg", width: ${spec.size}%, alt: ${str(altText)}))`;
         } else if (spec.text) {
           const font = block.family ? `font: ${str(block.family)}, ` : '';
           const lines = fallbackLines(block).map((l) => escapeTypst(l)).join(' \\\n');
-          out += `#align(center, box(width: ${spec.size}%)[#text(${font}size: 2.2em, fill: rgb(${str(specColor(spec))}))[${lines}]])\n\n`;
+          body = `#align(center, box(width: ${spec.size}%)[#text(${font}size: 2.2em, fill: rgb(${str(specColor(spec))}))[${lines}]])`;
+        }
+        if (body && (spec.caption || spec.label)) {
+          const caption = spec.caption ? `, caption: [${escapeTypst(spec.caption)}]` : '';
+          const label = spec.label ? ` <fig:${spec.label.replace(/[^A-Za-z0-9:_-]/g, '-')}>` : '';
+          out += `#figure(${body}, placement: none${caption})${label}\n\n`;
+        } else if (body) {
+          out += body + '\n\n';
         }
         break;
       }

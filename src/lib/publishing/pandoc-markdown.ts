@@ -118,8 +118,11 @@ function block(node: BlockNode): string {
       return `[^${node.id}]: ${blocks(node.children).trim().replace(/\n/g, '\n    ')}\n\n`;
     case 'calligraphy': {
       // Word/ODT/EPUB: the drawing as an SVG image, the text as its alt text (CL7)
-      if (node.svg) return `![${escapePandoc(node.spec.text)}](${svgDataUri(node.svg)}){width=${node.spec.size}%}\n\n`;
-      return node.spec.text ? `::: {custom-style="Calligraphy"}\n${fallbackLines(node).map(escapePandoc).join('\\\n')}\n:::\n\n` : '';
+      const caption = node.spec.caption || node.spec.text;
+      const label = node.spec.label ? ` #fig:${node.spec.label}` : '';
+      if (node.svg) return `![${escapePandoc(caption)}](${svgDataUri(node.svg)}){width=${node.spec.size}%${label}}\n\n`;
+      const fallback = node.spec.text ? `::: {custom-style="Calligraphy"}\n${fallbackLines(node).map(escapePandoc).join('\\\n')}\n:::\n\n` : '';
+      return fallback + (node.spec.caption ? `${escapePandoc(node.spec.caption)}\n\n` : '');
     }
     case 'poetry':
       return node.verses

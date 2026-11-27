@@ -53,13 +53,25 @@ describe('calligraphy in the word processor (CL5)', () => {
     expect(ids).toEqual(expect.arrayContaining(['calligraphy', 'calligraphyDivider']));
   });
 
-  it('a block shows as a calligraphy view; clicking it asks to edit it with its content and position', () => {
+  it('a block shows a calligraphy view; clicking opens the inline editor, not the dialog', () => {
     make(`فقرة\n\n${FENCE}\n`);
     const view = host.querySelector('.wp-calligraphy') as HTMLElement;
     expect(view).not.toBeNull();
     view.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(edits).toHaveLength(0);
+    const inline = view.querySelector('.wp-calli-inline') as HTMLElement;
+    expect(inline).not.toBeNull();
+    const text = inline.querySelector('textarea') as HTMLTextAreaElement;
+    expect(text.value).toBe('بسم الله الرحمن الرحيم');
+    text.value = 'الحمد لله';
+    text.dispatchEvent(new Event('input', { bubbles: true }));
+    text.dispatchEvent(new Event('change', { bubbles: true }));
+    wp.flush();
+    expect(parseCalligraphy(/```calligraphy\n([\s\S]*?)\n```/.exec(written)![1]).spec.text).toBe('الحمد لله');
+    const open = [...inline.querySelectorAll('button')].find((b) => b.textContent === 'فتح المحرر') as HTMLButtonElement;
+    open.click();
     expect(edits).toHaveLength(1);
-    expect(edits[0].content).toBe('font: ruqaa\nlayout: stack\n---\nبسم الله الرحمن الرحيم');
+    expect(parseCalligraphy(edits[0].content).spec.text).toBe('الحمد لله');
     expect(wp.view.state.doc.nodeAt(edits[0].pos)?.type.name).toBe('calligraphy');
   });
 

@@ -450,6 +450,23 @@ export async function writeCalligraphyPresetsFile(content: string): Promise<void
   await invoke('write_text_file', { path: `${dir}/${CALLIGRAPHY_PRESETS_FILE}`, content });
 }
 
+/* ── Composition history ({workspace}/calligraphy-history.json) ── */
+
+const CALLIGRAPHY_HISTORY_FILE = 'calligraphy-history.json';
+
+/** Contents of the workspace's calligraphy-history.json, or null if it has none. */
+export async function readCalligraphyHistoryFile(): Promise<string | null> {
+  const dir = await getWorkspaceDir();
+  const path = `${dir}/${CALLIGRAPHY_HISTORY_FILE}`;
+  if (!(await invoke<boolean>('file_exists', { path }))) return null;
+  return invoke<string>('read_text_file', { path });
+}
+
+export async function writeCalligraphyHistoryFile(content: string): Promise<void> {
+  const dir = await getWorkspaceDir();
+  await invoke('write_text_file', { path: `${dir}/${CALLIGRAPHY_HISTORY_FILE}`, content });
+}
+
 /** Copy a TTF/OTF into `{workspace}/fonts/` (checked in Rust). Returns `fonts/<name>`. */
 export async function importFontFile(fileName: string, data: Uint8Array): Promise<string> {
   const workspace = await getWorkspaceDir();

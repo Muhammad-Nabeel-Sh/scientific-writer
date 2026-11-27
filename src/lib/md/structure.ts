@@ -21,6 +21,8 @@ import type Token from 'markdown-it/lib/token.mjs';
 import { CitationTracker } from '../bibliography';
 import { decideArabicNumbers, escapeHtml, formatNumber, hasArabic, labelLanguage, type RenderEnv } from './env';
 import { detectDir } from '../bidi';
+import { isCalligraphyFence } from './calligraphy';
+import { parseCalligraphy } from '../calligraphy/spec';
 
 const ARABIC_INDIC = '٠١٢٣٤٥٦٧٨٩';
 const CAPTION_RE = /^(?:Table|جدول):\s*/;
@@ -232,6 +234,20 @@ function number(state: StateCore): void {
         const id = label ? `eq:${label}` : `eq-${eqNum}`;
         tok.meta = { ...(tok.meta || {}), equation: { id, number: eqNum } };
         env.equations.push({ id, number: eqNum, label, latex: tok.content.trim(), line: tok.map?.[0] });
+        break;
+      }
+      case 'fence': {
+        if (!isCalligraphyFence(tok.info)) break;
+        const { spec } = parseCalligraphy(tok.content);
+        // only a captioned or labelled composition joins the figure numbering
+        if (!spec.caption && !spec.label) break;
+        figNum++;
+        const id = spec.label && !figIds.has(spec.label) ? spec.label : `fig-calligraphy-${figNum}`;
+        figIds.add(id);
+        const lang = labelLanguage(env, spec.caption || spec.text);
+        const numberText = `${LABELS.figure[lang]} ${formatNumber(env, figNum, lang)}`;
+        tok.meta = { ...(tok.meta || {}), calligraphyFigure: { id, numberText, caption: spec.caption, label: spec.label } };
+        env.figures.push({ id, number: figNum, src: '', caption: spec.caption || spec.text, label: spec.label });
         break;
       }
       case 'table_open': {

@@ -170,7 +170,7 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 - **`$$[rtl] … $$` is experimental RTL math** (MathML + the bundled Katib Math
   font). See `docs/rtl-math-spike.md`; `$$ … $$` remains LTR.
 
-## Calligraphy (CL0–CL17, docs/cl0-calligraphy-spike.md)
+## Calligraphy (CL0–CL23, docs/cl0-calligraphy-spike.md)
 - **Fonts go through the registry** (`src/lib/calligraphy/fonts.ts`, import from
   `$lib/calligraphy`): `CalligraphyFont` + `validateFont()`. Built-ins are OFL
   TTFs in `static/fonts/calligraphy/<font>/` with their `OFL.txt` and an
@@ -226,6 +226,26 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 - **Export**: SVG/PNG at 800/1600/3200 px with white, transparent or paper
   background; copy SVG/PNG/TikZ to the clipboard; save into workspace
   `assets/`; export every calligraphy block in the note.
+- **Inline editing** (`CalligraphyView` in `wysiwyg/editor.ts`): a click opens
+  a small text/font/colour/layout editor under the block; edits redraw locally
+  and commit as one undo step. Double-click or «فتح المحرر» opens the full
+  dialog. The composition is not replaced; only the changed fields are.
+- **History** (`calligraphy/history.ts`): accepted, inserted and generated
+  specs are kept newest-first in `{workspace}/calligraphy-history.json`
+  (`calligraphy-history.ts`), deduplicated, capped and restorable or
+  comparable side by side in the dialog.
+- **Captions and labels**: `caption:`, `label:` and `alt:` add a numbered
+  figure caption, a `[ref:fig:<label>]` target and accessible description.
+  Captions are emitted in Typst/LaTeX figure environments and Pandoc image
+  captions; labels can be cross-referenced like image figures.
+- **Schema versioning**: fences carry `version:` (`CALLIGRAPHY_VERSION` 2).
+  A newer version is reported, and unknown setting lines are kept verbatim in
+  `extra` so editing an old/new block never silently drops them.
+- **Accessibility and performance**: the SVG has `role="img"`, `aria-label`
+  and `<desc>`; blocks are keyboard-focusable, inline controls are labelled,
+  source/export results are live regions, and reduced-motion is respected.
+  Dragging moves only the selected SVG group and commits once on pointerup
+  instead of recomposing every pixel; composition caches are bounded.
 - Drawing: `compose.ts` (pure layouts → one SVG) with `HbShaper` (HarfBuzz);
   every word keeps its per-glyph outlines (`GlyphPart`) so letter-level
   adjustment is exact, and the SVG wraps words/letters in

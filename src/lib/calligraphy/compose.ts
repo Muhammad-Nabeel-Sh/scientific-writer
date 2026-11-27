@@ -623,10 +623,11 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
   const bg = background
     ? `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="${background}"/>`
     : '';
-  const label = escapeAttr(spec.text.replace(/\s+/g, ' '));
+  const label = escapeAttr((spec.alt || spec.text).replace(/\s+/g, ' '));
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" class="calligraphy-svg" viewBox="${vb.join(' ')}" ` +
     `role="img" aria-label="${label}" preserveAspectRatio="xMidYMid meet">` +
+    `<desc>${label}</desc>` +
     defs +
     bg +
     (frame?.svg ?? '') +

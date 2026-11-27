@@ -21,6 +21,12 @@ export const calligraphyError = writable<string | null>(null);
 let version = 0;
 let engineError: string | null = null;
 const compositionCache = new Map<string, Composition | null>();
+const COMPOSITION_CACHE_LIMIT = 200;
+const rememberComposition = (key: string, composition: Composition | null): Composition | null => {
+  if (compositionCache.size >= COMPOSITION_CACHE_LIMIT) compositionCache.clear();
+  compositionCache.set(key, composition);
+  return composition;
+};
 const bump = () => {
   version++;
   compositionCache.clear();
@@ -159,7 +165,7 @@ export function composeNow(spec: CalligraphySpec): Composition | null {
   const fontId = shapeFontId(spec);
   if (shaper?.has(fontId)) {
     const composition = compose(spec, shaper);
-    compositionCache.set(key, composition);
+    rememberComposition(key, composition);
     return composition;
   }
   void ensureFont(fontId);
@@ -183,6 +189,6 @@ export async function composeWhenReady(spec: CalligraphySpec): Promise<Compositi
   const key = cacheKey(spec);
   if (compositionCache.has(key)) return compositionCache.get(key)!;
   const composition = shaper?.has(fontId) ? compose(spec, shaper) : null;
-  compositionCache.set(key, composition);
+  rememberComposition(key, composition);
   return composition;
 }

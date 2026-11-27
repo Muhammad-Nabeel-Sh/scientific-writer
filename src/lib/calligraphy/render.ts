@@ -49,9 +49,18 @@ export function fallbackHtml(spec: CalligraphySpec): string {
 const htmlCache = new Map<string, string>();
 const HTML_CACHE_LIMIT = 500;
 
+/** Numbering/caption supplied by the Markdown renderer (figures are numbered in document order). */
+export interface CalligraphyFigureInfo {
+  id: string;
+  numberText?: string;
+  caption?: string;
+  label?: string;
+}
+
 /** The block's figure; settings live in the fence and are re-parsed by exports. */
-export function calligraphyHtml(content: string): string {
-  const cacheKey = `${get(calligraphyVersion)}\u0000${content}`;
+export function calligraphyHtml(content: string, figure?: CalligraphyFigureInfo): string {
+  const figureKey = figure ? `${figure.id}\u0000${figure.numberText ?? ''}\u0000${figure.caption ?? ''}` : '';
+  const cacheKey = `${get(calligraphyVersion)}\u0000${figureKey}\u0000${content}`;
   const hit = htmlCache.get(cacheKey);
   if (hit !== undefined) return hit;
 
@@ -79,9 +88,15 @@ export function calligraphyHtml(content: string): string {
     }
   }
   const note = allProblems.length ? ` title="${escapeHtml(allProblems.join(' · '))}"` : '';
+  const caption = figure?.caption ?? spec.caption;
+  const figId = figure?.id ?? spec.label;
+  const numberText = figure?.numberText ? `${figure.numberText}${caption ? ': ' : ''}` : '';
+  const captionHtml = caption ? `<figcaption class="calligraphy-caption" dir="rtl">${escapeHtml(numberText)}${escapeHtml(caption)}</figcaption>` : '';
+  const idAttr = figId ? ` id="${escapeHtml(figId)}"` : '';
+  const labelAttr = spec.label ? ` data-label="${escapeHtml(spec.label)}"` : '';
   const html =
-    `<figure class="calligraphy-block calligraphy-${spec.layout}" data-state="${state}" data-font="${escapeHtml(spec.font)}"${note}>` +
-    `<div class="calligraphy-art" style="${width}">${inner}</div></figure>\n`;
+    `<figure class="calligraphy-block calligraphy-${spec.layout}"${idAttr}${labelAttr} data-state="${state}" data-font="${escapeHtml(spec.font)}"${note}>` +
+    `<div class="calligraphy-art" style="${width}">${inner}</div>${captionHtml}</figure>\n`;
   if (htmlCache.size > HTML_CACHE_LIMIT) htmlCache.clear();
   htmlCache.set(cacheKey, html);
   return html;

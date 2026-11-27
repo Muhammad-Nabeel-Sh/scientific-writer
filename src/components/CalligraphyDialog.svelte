@@ -15,6 +15,8 @@
   import { calligraphyToTikz } from "$lib/calligraphy/latex-tikz";
   import { featureGroups, featureInfo } from "$lib/calligraphy/feature-info";
   import { SEAL_MODES, SEAL_LABELS, sealSpec, sealName, type SealMode } from "$lib/calligraphy/seal";
+  import { historyAdd, historyRemove, type CalligraphyHistoryEntry } from "$lib/calligraphy/history";
+  import { loadCalligraphyHistory, saveCalligraphyHistory } from "$lib/calligraphy-history";
   import { copyFileToAssets, getWorkspaceDir } from "$lib/fs";
   import { searchQuran, type Verse } from "$lib/quran";
   import {
@@ -213,12 +215,59 @@
     list.map((p) => sanitizeHtml(calligraphyHtml(serializeCalligraphy(p.spec))));
   $: presetPreviews = presetPreviewsAt(presets, $calligraphyVersion);
 
+  /* CL14: recent compositions */
+  let history: CalligraphyHistoryEntry[] = [];
+  let historyProblems: string[] = [];
+  let historyNotice = "";
+  let compareA = "";
+  let compareB = "";
+  $: historyPreviews = history.map((e) => sanitizeHtml(calligraphyHtml(serializeCalligraphy(e.spec))));
+  $: compareAIndex = history.findIndex((e) => e.id === compareA);
+  $: compareBIndex = history.findIndex((e) => e.id === compareB);
+  async function rememberHistory(source: CalligraphySpec, name?: string) {
+    history = historyAdd(history, source, name);
+    try {
+      await saveCalligraphyHistory(history);
+      if (!destroyed) historyNotice = t("calligraphy.historySaved");
+    } catch (e) {
+      if (!destroyed) historyProblems = [t("calligraphy.presetSaveFailed", { error: errorText(e) })];
+    }
+  }
+  function restoreHistory(entry: CalligraphyHistoryEntry) {
+    spec = { ...entry.spec, variations: { ...entry.spec.variations }, palette: [...entry.spec.palette], features: [...entry.spec.features], adjust: [...entry.spec.adjust], letters: [...entry.spec.letters] };
+    problems = [];
+    word = 0;
+    letter = null;
+    presetName = entry.name;
+    sealText = entry.spec.text;
+    historyNotice = "";
+  }
+  async function deleteHistory(entry: CalligraphyHistoryEntry) {
+    history = historyRemove(history, entry.id);
+    try {
+      await saveCalligraphyHistory(history);
+    } catch (e) {
+      historyProblems = [t("calligraphy.presetSaveFailed", { error: errorText(e) })];
+    }
+  }
+  async function clearHistory() {
+    history = [];
+    compareA = compareB = "";
+    try {
+      await saveCalligraphyHistory(history);
+    } catch (e) {
+      historyProblems = [t("calligraphy.presetSaveFailed", { error: errorText(e) })];
+    }
+  }
+
   onMount(() => {
     void (async () => {
-      const loaded = await loadWorkspacePresets();
+      const [loaded, saved] = await Promise.all([loadWorkspacePresets(), loadCalligraphyHistory()]);
       if (destroyed) return;
       userPresets = loaded.presets;
       presetProblems = loaded.problems;
+      history = saved.entries;
+      historyProblems = saved.problems;
     })();
   });
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -231,6 +280,7 @@
       word = 0;
       letter = null;
     }
+    void rememberHistory(spec, preset.nameAr);
   }
 
   async function savePreset() {
@@ -287,6 +337,7 @@
   onDestroy(() => {
     destroyed = true;
     clearTimeout(checkTimer);
+    if (dragging?.frame != null) clearTimeout(dragging.frame);
     window.removeEventListener("pointermove", dragMove);
     window.removeEventListener("pointerup", dragEnd);
     window.removeEventListener("pointercancel", dragEnd);
@@ -346,6 +397,7 @@
     letter = null;
     presetName = sealName(sealMode);
     sealNotice = t("calligraphy.sealGenerated", { mode: SEAL_LABELS[sealMode] });
+    void rememberHistory(spec, sealName(sealMode));
   }
 
   /* CL14: Quran picker */
@@ -432,6 +484,11 @@
     startY: number;
     dx: number;
     dy: number;
+    currentDx: number;
+    currentDy: number;
+    lastX: number;
+    lastY: number;
+    frame: ReturnType<typeof setTimeout> | null;
     emPerPx: number;
   } | null = null;
 
@@ -487,6 +544,11 @@
       startY: event.clientY,
       dx: base?.dx ?? 0,
       dy: base?.dy ?? 0,
+      currentDx: base?.dx ?? 0,
+      currentDy: base?.dy ?? 0,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      frame: null,
       emPerPx,
     };
     event.preventDefault();
@@ -503,38 +565,61 @@
     return { x: c * sx + s * sy, y: -s * sx + c * sy };
   }
 
+  function draggedGroup(): SVGGElement | null {
+    if (!dragging || !previewEl) return null;
+    const wordEl = previewEl.querySelector(`g.cali-word[data-word="${dragging.word}"]`) as SVGGElement | null;
+    if (dragging.kind === "letter" && dragging.letter !== null) {
+      return (wordEl?.querySelector(`g.cali-letter[data-letter="${dragging.letter}"]`) as SVGGElement | null) ?? null;
+    }
+    return wordEl;
+  }
+
+  /** Move only the selected SVG group while dragging; the note changes once on pointerup. */
+  function applyDragPreview() {
+    if (!dragging) return;
+    const sx = (dragging.lastX - dragging.startX) * dragging.emPerPx;
+    const sy = (dragging.lastY - dragging.startY) * dragging.emPerPx;
+    const delta = toCompositionDelta(sx, sy);
+    dragging.currentDx = +Math.min(50, Math.max(-50, dragging.dx + delta.x)).toFixed(2);
+    dragging.currentDy = +Math.min(50, Math.max(-50, dragging.dy + delta.y)).toFixed(2);
+    const upem = font?.unitsPerEm ?? 1000;
+    draggedGroup()?.setAttribute("transform", `translate(${(sx * upem).toFixed(2)} ${(sy * upem).toFixed(2)})`);
+  }
+
   function dragMove(event: PointerEvent) {
     if (!dragging || event.pointerId !== dragging.pointerId) return;
-    const sx = (event.clientX - dragging.startX) * dragging.emPerPx;
-    const sy = (event.clientY - dragging.startY) * dragging.emPerPx;
-    const delta = toCompositionDelta(sx, sy);
-    const dx = +Math.min(50, Math.max(-50, dragging.dx + delta.x)).toFixed(2);
-    const dy = +Math.min(50, Math.max(-50, dragging.dy + delta.y)).toFixed(2);
-    if (dragging.kind === "letter" && dragging.letter !== null) {
-      const at = { word: dragging.word, letter: dragging.letter };
-      const base = spec.letters.find((a) => a.word === at.word && a.letter === at.letter);
-      const next: LetterAdjust = {
-        ...at,
-        dx,
-        dy,
-        scale: base?.scale ?? 1,
-        rotate: base?.rotate ?? 0,
-      };
-      const rest = spec.letters.filter((x) => !(x.word === at.word && x.letter === at.letter));
-      const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1 && next.rotate === 0;
-      set("letters", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word || x.letter - y.letter));
-      return;
-    }
-    const base = spec.adjust.find((a) => a.word === dragging!.word);
-    const rest = spec.adjust.filter((x) => x.word !== dragging!.word);
-    const next: WordAdjust = { word: dragging.word, dx, dy, scale: base?.scale ?? 1 };
-    const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1;
-    set("adjust", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word));
+    dragging.lastX = event.clientX;
+    dragging.lastY = event.clientY;
+    if (dragging.frame !== null) return;
+    dragging.frame = setTimeout(() => {
+      if (!dragging) return;
+      dragging.frame = null;
+      applyDragPreview();
+    }, 16);
   }
 
   function dragEnd(event: PointerEvent) {
-    if (dragging && event.pointerId !== dragging.pointerId) return;
+    if (!dragging || event.pointerId !== dragging.pointerId) return;
+    if (dragging.frame !== null) clearTimeout(dragging.frame);
+    dragging.lastX = event.clientX;
+    dragging.lastY = event.clientY;
+    applyDragPreview();
+    draggedGroup()?.removeAttribute("transform");
+    const d = dragging;
     dragging = null;
+    if (d.kind === "letter" && d.letter !== null) {
+      const base = spec.letters.find((a) => a.word === d.word && a.letter === d.letter);
+      const next: LetterAdjust = { word: d.word, letter: d.letter, dx: d.currentDx, dy: d.currentDy, scale: base?.scale ?? 1, rotate: base?.rotate ?? 0 };
+      const rest = spec.letters.filter((x) => !(x.word === d.word && x.letter === d.letter));
+      const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1 && next.rotate === 0;
+      set("letters", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word || x.letter - y.letter));
+    } else {
+      const base = spec.adjust.find((a) => a.word === d.word);
+      const next: WordAdjust = { word: d.word, dx: d.currentDx, dy: d.currentDy, scale: base?.scale ?? 1 };
+      const rest = spec.adjust.filter((x) => x.word !== d.word);
+      const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1;
+      set("adjust", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word));
+    }
     window.removeEventListener("pointermove", dragMove);
     window.removeEventListener("pointerup", dragEnd);
     window.removeEventListener("pointercancel", dragEnd);
@@ -713,6 +798,7 @@
       return;
     }
     const out = serializeCalligraphy(parsed.spec);
+    void rememberHistory(parsed.spec);
     if (editing && pos !== undefined && updateAt) {
       if (updateAt(pos, out)) {
         dispatch("close");
@@ -770,6 +856,50 @@
           {#if presetNotice}<p class="check check-ok" aria-live="polite">{presetNotice}</p>{/if}
           {#if presetProblems.length}<p class="check check-unknown">{presetProblems.join(" · ")}</p>{/if}
           {#if !userPresets.length && !presetProblems.length}<p class="hint">{t("calligraphy.presetsEmpty")}</p>{/if}
+        </details>
+
+        <details class="history">
+          <summary>{t("calligraphy.history")}</summary>
+          {#if history.length}
+            <div class="preset-grid">
+              {#each history as e, i (e.id)}
+                <div class="preset">
+                  <div class="preset-thumb">{@html historyPreviews[i]}</div>
+                  <div class="preset-name">{e.name}</div>
+                  <div class="row">
+                    <button class="chip" on:click={() => restoreHistory(e)}>{t("calligraphy.historyRestore")}</button>
+                    <button class="chip" on:click={() => deleteHistory(e)}>{t("calligraphy.historyDelete")}</button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+            <div class="field">
+              <span>{t("calligraphy.historyCompare")}</span>
+              <div class="row">
+                <select bind:value={compareA} aria-label={t("calligraphy.historyA")}>
+                  <option value="">{t("calligraphy.historyA")}</option>
+                  {#each history as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
+                </select>
+                <select bind:value={compareB} aria-label={t("calligraphy.historyB")}>
+                  <option value="">{t("calligraphy.historyB")}</option>
+                  {#each history as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
+                </select>
+              </div>
+              {#if compareAIndex >= 0 && compareBIndex >= 0}
+                <div class="compare-grid">
+                  <div class="preset-thumb">{@html historyPreviews[compareAIndex]}</div>
+                  <div class="preset-thumb">{@html historyPreviews[compareBIndex]}</div>
+                </div>
+              {/if}
+            </div>
+            <div class="row">
+              <button class="chip" on:click={clearHistory}>{t("calligraphy.historyClear")}</button>
+            </div>
+          {:else}
+            <p class="hint">{t("calligraphy.historyEmpty")}</p>
+          {/if}
+          {#if historyNotice}<p class="hint" aria-live="polite">{historyNotice}</p>{/if}
+          {#if historyProblems.length}<p class="check check-unknown">{historyProblems.join(" · ")}</p>{/if}
         </details>
 
         <label>
@@ -1090,6 +1220,20 @@
           <span>{t("calligraphy.source")}</span>
           <input dir="rtl" value={spec.source} placeholder="quran الفاتحة:1" title={t("calligraphy.sourceHint")} on:input={(e) => set("source", e.currentTarget.value)} />
         </label>
+        <div class="grid">
+          <label>
+            <span>{t("calligraphy.caption")}</span>
+            <input dir={spec.dir} value={spec.caption} placeholder={t("calligraphy.captionHint")} on:input={(e) => set("caption", e.currentTarget.value)} />
+          </label>
+          <label>
+            <span>{t("calligraphy.figureLabel")}</span>
+            <input dir="ltr" value={spec.label} placeholder="fig:..." title={t("calligraphy.figureLabelHint")} on:input={(e) => set("label", e.currentTarget.value.trim())} />
+          </label>
+          <label class="wide">
+            <span>{t("calligraphy.altText")}</span>
+            <input dir={spec.dir} value={spec.alt} placeholder={t("calligraphy.altHint")} on:input={(e) => set("alt", e.currentTarget.value)} />
+          </label>
+        </div>
         <div class="field quran-picker">
           <span>{t("calligraphy.quranPicker")}</span>
           <div class="row">
@@ -1319,6 +1463,8 @@
   .presets summary { cursor: pointer; color: var(--fg); font-weight: 600; }
   .presets { display: flex; flex-direction: column; gap: 8px; }
   .preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+  .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+  .compare-grid .preset-thumb { height: 150px; }
   .preset {
     border: 1px solid var(--glass-edge, var(--border));
     border-radius: 10px;

@@ -19,6 +19,8 @@
  */
 
 export const CALLIGRAPHY_FENCE = 'calligraphy';
+/** Current fence schema: version 2 adds captions/labels, ink, variations and sources. */
+export const CALLIGRAPHY_VERSION = 2;
 /** A composition is a title/panel, not a page: bound what can become one SVG. */
 export const MAX_CALLIGRAPHY_WORDS = 200;
 export const MAX_CALLIGRAPHY_CHARS = 5000;
@@ -82,6 +84,8 @@ export function isOrnamentOnly(spec: Pick<CalligraphySpec, 'frame' | 'framePath'
 }
 
 export interface CalligraphySpec {
+  /** Fence schema version (current: CALLIGRAPHY_VERSION). */
+  version: number;
   /** Font id from the registry ($lib/calligraphy/fonts.ts). */
   font: string;
   layout: CalligraphyLayout;
@@ -130,6 +134,14 @@ export interface CalligraphySpec {
    * checked against the Tanzil text, as Quran quotations are.
    */
   source: string;
+  /** Caption shown under the composition and in exports. */
+  caption: string;
+  /** Figure label for cross-references (`[ref:fig:<label>]`). */
+  label: string;
+  /** Alternative text for screen readers and image exports; falls back to the text. */
+  alt: string;
+  /** Unknown future settings, kept verbatim so editing never drops them. */
+  extra: string[];
   /** Manual composition (CL8): `word-index dx dy scale` per adjusted word. */
   adjust: WordAdjust[];
   /** Letter-level composition: `word.letter dx dy scale rotate`. */
@@ -158,6 +170,7 @@ export interface LetterAdjust {
 }
 
 export const DEFAULT_SPEC: Omit<CalligraphySpec, 'text'> = {
+  version: CALLIGRAPHY_VERSION,
   font: 'ruqaa',
   layout: 'line',
   dir: 'rtl',
@@ -181,15 +194,21 @@ export const DEFAULT_SPEC: Omit<CalligraphySpec, 'text'> = {
   angle: 0,
   features: [],
   source: '',
+  caption: '',
+  label: '',
+  alt: '',
+  extra: [],
   adjust: [],
   letters: [],
 };
 
 const FEATURE_RE = /^(ss(0[1-9]|1[0-9]|20)|cv(0[1-9]|[1-9][0-9])|salt|swsh|calt|jalt|dlig|liga)$/;
 const ID_RE = /^[a-z][a-z0-9-]{0,40}$/;
+const FIGURE_LABEL_RE = /^[\p{L}\p{N}:._-]{1,40}$/u;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 export const LANG_RE = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 const KEYS = [
+  'version',
   'font',
   'layout',
   'dir',
@@ -213,6 +232,9 @@ const KEYS = [
   'angle',
   'features',
   'source',
+  'caption',
+  'label',
+  'alt',
   'adjust',
   'letters',
 ] as const;
@@ -330,7 +352,7 @@ function isSettingsHead(lines: string[]): boolean {
 
 /** Parse a calligraphy fence's content (between the fence lines). */
 export function parseCalligraphy(content: string): ParsedCalligraphy {
-  const spec: CalligraphySpec = { ...DEFAULT_SPEC, features: [], adjust: [], letters: [], text: '' };
+  const spec: CalligraphySpec = { ...DEFAULT_SPEC, variations: {}, palette: [], features: [], adjust: [], letters: [], extra: [], text: '' };
   const problems: string[] = [];
   const lines = content.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
   const sep = lines.findIndex((l, i) => l.trim() === '---' && isSettingsHead(lines.slice(0, i)));
@@ -346,6 +368,14 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
     }
     const [, key, value] = m;
     switch (key) {
+      case 'version': {
+        const n = num(value);
+        if (Number.isInteger(n) && n >= 1 && n <= 99) {
+          spec.version = n;
+          if (n > CALLIGRAPHY_VERSION) problems.push(`نسخة اللوحة ${n} أحدث من هذه النسخة (${CALLIGRAPHY_VERSION})`);
+        } else problems.push('نسخة اللوحة غير صالحة');
+        break;
+      }
       case 'font':
         if (ID_RE.test(value)) spec.font = value;
         else problems.push(`معرّف خط غير صالح: ${value}`);
@@ -472,6 +502,19 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
         if (value.length <= 80 && !/[<>]/.test(value)) spec.source = value;
         else problems.push('المصدر غير صالح');
         break;
+      case 'caption':
+        if (value.length <= 200) spec.caption = value;
+        else problems.push('التسمية أطول من ٢٠٠ حرف');
+        break;
+      case 'label':
+        if (!value) spec.label = '';
+        else if (FIGURE_LABEL_RE.test(value)) spec.label = value;
+        else problems.push('اسم الشكل غير صالح');
+        break;
+      case 'alt':
+        if (value.length <= 200) spec.alt = value;
+        else problems.push('النص البديل أطول من ٢٠٠ حرف');
+        break;
       case 'adjust':
         spec.adjust = parseAdjust(value, problems);
         break;
@@ -480,6 +523,7 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
         break;
       default:
         problems.push(`إعداد غير معروف: ${key}`);
+        spec.extra.push(line.trim());
     }
   }
   // an adjustment for a word the text no longer has would silently move another word
@@ -502,6 +546,7 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
 export function serializeCalligraphy(spec: CalligraphySpec): string {
   const head: string[] = [];
   for (const key of KEYS) {
+    if (key === 'version') continue;
     const v = spec[key];
     const d = DEFAULT_SPEC[key];
     if (JSON.stringify(v) === JSON.stringify(d)) continue;
@@ -518,6 +563,8 @@ export function serializeCalligraphy(spec: CalligraphySpec): string {
     else if (key === 'letters') head.push(`letters: ${(v as LetterAdjust[]).map((a) => `${a.word}.${a.letter} ${+a.dx.toFixed(3)} ${+a.dy.toFixed(3)} ${+a.scale.toFixed(3)} ${+a.rotate.toFixed(1)}`).join('; ')}`);
     else head.push(`${key}: ${v}`);
   }
+  if (spec.extra.length) head.push(...spec.extra.filter((line) => line && !head.includes(line)));
+  head.unshift(`version: ${spec.version}`);
   // `font` is always written, so a reader sees which hand the panel is in
   if (!head.some((l) => l.startsWith('font:'))) head.unshift(`font: ${spec.font}`);
   return `${head.join('\n')}\n---\n${spec.text.trim()}`;

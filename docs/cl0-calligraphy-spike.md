@@ -77,7 +77,7 @@ fonts (users add a licensed font of their own). The registry keeps
 Aref Ruqaa Ink (a COLR colour font, 570 KB) was left out for now: colour
 glyphs need the paint API in CL4 and don't export to LaTeX.
 
-## As built (CL3–CL17)
+## As built (CL3–CL23)
 
 - HarfBuzz runs on the main thread, not in the render worker: a calligraphy
   block is its own editor node (not a protected raw block), and shaping a
@@ -122,6 +122,23 @@ glyphs need the paint API in CL4 and don't export to LaTeX.
 - **Export**: PNG at 800/1600/3200 px with white, transparent or paper
   background; copy SVG/PNG/TikZ; save into `{workspace}/assets/`; export every
   calligraphy block in the note as an SVG file.
+- **Inline editing**: a click on a block opens a small text/font/colour/layout
+  editor below the drawing. It redraws locally and commits one undo step;
+  double-click or «فتح المحرر» opens the full dialog.
+- **History**: accepted, generated and inserted compositions go to
+  `{workspace}/calligraphy-history.json`, deduplicated and capped; the dialog
+  can restore any entry or compare two side by side.
+- **Captions and labels**: `caption:`, `label:` and `alt:` produce a numbered
+  figure caption, a `[ref:fig:<label>]` cross-reference target and an
+  accessible description. Typst/LaTeX use figure environments, Pandoc uses an
+  image caption.
+- **Schema versioning**: `version:` is written on every fence
+  (`CALLIGRAPHY_VERSION` 2); newer versions are reported and unknown setting
+  lines are kept verbatim in `extra` so they survive a round trip.
+- **Accessibility/performance**: the SVG has `role="img"`, `aria-label` and
+  `<desc>`; blocks are keyboard-focusable, controls are labelled, results are
+  live regions, and reduced motion is respected. Dragging transforms only the
+  selected group and commits once on pointerup; composition caches are bounded.
 - A block may set `dir:` (`rtl`/`ltr`), `lang:` (BCP-47) and `weight:`; the
   weight applies the variable font's `wght` axis (Reem Kufi and Noto Nastaliq
   expose 400–700), and a static font with a bold file uses it from 600 up.

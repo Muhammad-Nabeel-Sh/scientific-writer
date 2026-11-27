@@ -67,8 +67,9 @@ import { cachedHtml, isCached, whenNear, forget } from './lazy-render';
 import { sanitizeHtml } from '$lib/sanitize';
 import { calligraphyHtml } from '$lib/calligraphy/render';
 import { calligraphyVersion } from '$lib/calligraphy/engine';
-import { parseCalligraphy, specWords } from '$lib/calligraphy/spec';
-import { checkCalligraphyQuran } from '$lib/calligraphy/quran-check';
+import { LAYOUTS, NAMED_COLORS, parseCalligraphy, serializeCalligraphy, specWords, type CalligraphyLayout, type CalligraphySpec } from '$lib/calligraphy/spec';
+import { listFonts } from '$lib/calligraphy';
+import { checkCalligraphySource } from '$lib/calligraphy/quran-check';
 import { openAtomEditor, closeAtomEditor } from './atom-editor';
 import { findFootnote, replaceFootnote, footnoteLabel, definedLabels, nextFootnoteLabel } from './footnotes';
 import { footnotePlugin, joinOverHiddenDefs, isHidden } from './footnote-plugin';
@@ -96,7 +97,7 @@ import { findPlugin, findKey, setSearch, step, replaceCurrent, replaceAll, clear
 /** The character style the U button and Ctrl+U toggle: Markdown has no underline, a named style does. */
 export const UNDERLINE = UNDERLINE_STYLE;
 import { openMenu, type PopupItem } from './popup-list';
-import { t } from '$lib/i18n';
+import { t, type MessageKey } from '$lib/i18n';
 import { renderDocument, type DigitStyle } from '$lib/markdown';
 import { renderBlocks } from './block-renderer';
 import { usesArabicNumbers } from '$lib/md/parser';
@@ -104,6 +105,26 @@ import { parseFrontMatter } from '$lib/frontmatter';
 import { ALIGNMENT_STYLES, LINE_SPACING_STYLES, INDENT_STYLES, SIZE_STYLES, PARAGRAPH_MODIFIERS } from '$lib/layout/styles';
 
 const ARABIC_INDIC = '٠١٢٣٤٥٦٧٨٩';
+const CALLI_LAYOUT_LABEL: Record<CalligraphyLayout, MessageKey> = {
+  line: 'calligraphy.layoutLine',
+  stack: 'calligraphy.layoutStack',
+  arc: 'calligraphy.layoutArc',
+  circle: 'calligraphy.layoutCircle',
+  mirror: 'calligraphy.layoutMirror',
+  path: 'calligraphy.layoutPath',
+  vertical: 'calligraphy.layoutVertical',
+  poem: 'calligraphy.layoutPoem',
+  lines: 'calligraphy.layoutLines',
+  spiral: 'calligraphy.layoutSpiral',
+  diamond: 'calligraphy.layoutDiamond',
+};
+const CALLI_COLOR_LABEL: Record<string, MessageKey> = {
+  text: 'calligraphy.colorText',
+  accent: 'calligraphy.colorAccent',
+  gold: 'calligraphy.colorGold',
+  green: 'calligraphy.colorGreen',
+  blue: 'calligraphy.colorBlue',
+};
 /** Alignment styles (layout/styles.ts ALIGNMENT_STYLES): beside a paragraph's own style. */
 const ALIGN_NAMES = Object.values(ALIGNMENT_STYLES);
 const SPACING_NAMES: readonly string[] = LINE_SPACING_STYLES;
@@ -171,7 +192,7 @@ export interface WpOptions {
   onDocChange?(): void;
   /** Open one of the app's insert dialogs (Quran, hadith, citation …) from the slash menu. */
   onOpenDialog?(id: 'quran' | 'hadith' | 'citation' | 'equation' | 'environment' | 'wikilink' | 'code' | 'date' | 'tafqit' | 'diacritic' | 'dictionary' | 'calligraphy'): void;
-  /** Click on a calligraphy block (CL5): edit it in its dialog; `pos` is the node's position. */
+  /** Open the full calligraphy dialog (double-click, or «فتح المحرر» in the inline editor). */
   onEditCalligraphy?(content: string, pos: number): void;
   /** Open the custom math symbol editor (slash menu). */
   onNewSymbol?(): void;
@@ -239,73 +260,268 @@ class RawBlockView implements NodeView {
 }
 
 /**
- * A calligraphy block (CL5): drawn by the calligraphy engine once near the
- * screen (wysiwyg/lazy-render.ts), redrawn when HarfBuzz or its font has
- * loaded; a click opens its dialog.
+ * A calligraphy block (CL5/CL13): drawn by the engine once near the screen,
+ * redrawn when HarfBuzz or its font has loaded. A click opens a small inline
+ * editor (text, font, colour, layout); double-click or «فتح المحرر» opens the
+ * full dialog. Inline changes are saved as one undo step.
  */
 class CalligraphyView implements NodeView {
   dom: HTMLElement;
+  private art: HTMLElement;
+  private inline: HTMLElement | null = null;
+  private content: string;
+  private spec!: CalligraphySpec;
+  private savedContent: string;
+  private saving = false;
   private unsubscribe: (() => void) | null = null;
-  constructor(node: PMNode, edit: () => void) {
+  private checkTimer: ReturnType<typeof setTimeout> | undefined;
+  private status: HTMLElement | null = null;
+  private textarea: HTMLTextAreaElement | null = null;
+  constructor(
+    node: PMNode,
+    private edit: (content: string) => void,
+    private save: (content: string) => void,
+  ) {
     this.dom = document.createElement('div');
     this.dom.className = 'wp-calligraphy';
     this.dom.contentEditable = 'false';
     this.dom.tabIndex = 0;
-    this.dom.setAttribute('role', 'button');
-    const content: string = node.attrs.content;
-    const { spec } = parseCalligraphy(content);
-    this.dom.setAttribute('aria-label', spec.text ? `${t('calligraphy.editTitle')}: ${spec.text}` : t('calligraphy.editTitle'));
-    const draw = () => {
-      this.dom.innerHTML = sanitizeHtml(calligraphyHtml(content));
-      // drawn as text until the engine has the font: draw again when it does
-      if (this.dom.querySelector('[data-state="text"]') && !this.unsubscribe) {
-        let first = true;
-        this.unsubscribe = calligraphyVersion.subscribe(() => {
-          if (first) return void (first = false);
-          this.dom.innerHTML = sanitizeHtml(calligraphyHtml(content));
-          if (!this.dom.querySelector('[data-state="text"]')) this.stop();
-        });
-      }
-    };
+    this.dom.setAttribute('role', 'group');
+    this.art = document.createElement('div');
+    this.art.className = 'wp-calli-art';
+    this.dom.appendChild(this.art);
+    this.content = node.attrs.content;
+    this.savedContent = this.content;
+    this.sync();
     const pre = document.createElement('pre');
     pre.className = 'wp-raw-source';
     pre.dir = 'auto';
-    pre.textContent = content;
-    this.dom.appendChild(pre);
-    whenNear(this.dom, draw);
-    // CL6: a block that names Quran verses must carry their letters
-    if (spec.source) {
-      void checkCalligraphyQuran(spec)
-        .then((r) => {
-          if (r === 'differs' || r === 'unknown') {
-            this.dom.classList.add('calligraphy-quran-differs');
-            this.dom.title = t(r === 'differs' ? 'calligraphy.quranDiffers' : 'calligraphy.quranUnknown');
-          }
-        })
-        .catch(() => undefined);
-    }
+    pre.textContent = this.content;
+    this.art.appendChild(pre);
+    whenNear(this.dom, () => this.draw());
     this.dom.addEventListener('click', (e) => {
+      if ((e.target as Element | null)?.closest?.('.wp-calli-inline')) return;
       e.preventDefault();
-      edit();
+      this.openInline();
+    });
+    this.dom.addEventListener('dblclick', (e) => {
+      if ((e.target as Element | null)?.closest?.('.wp-calli-inline')) return;
+      e.preventDefault();
+      this.closeInline();
+      this.edit(this.content);
     });
     this.dom.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      e.preventDefault();
-      edit();
+      if (this.inline) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.openInline();
+      }
     });
   }
+
+  private sync() {
+    this.spec = parseCalligraphy(this.content).spec;
+    const spoken = this.spec.alt || this.spec.text;
+    this.dom.setAttribute('aria-label', spoken ? `${t('calligraphy.editTitle')}: ${spoken}` : t('calligraphy.editTitle'));
+  }
+
+  private draw() {
+    this.art.innerHTML = sanitizeHtml(calligraphyHtml(this.content));
+    // drawn as text until the engine has the font: draw again when it does
+    if (this.art.querySelector('[data-state="text"]') && !this.unsubscribe) {
+      let first = true;
+      this.unsubscribe = calligraphyVersion.subscribe(() => {
+        if (first) return void (first = false);
+        this.art.innerHTML = sanitizeHtml(calligraphyHtml(this.content));
+        if (!this.art.querySelector('[data-state="text"]')) this.stop();
+      });
+    }
+  }
+
+  private scheduleCheck() {
+    clearTimeout(this.checkTimer);
+    if (!this.spec.source) {
+      if (this.status) {
+        this.status.textContent = '';
+        this.status.className = 'wp-calli-status';
+      }
+      return;
+    }
+    const source = this.spec.source;
+    const text = this.spec.text;
+    this.checkTimer = setTimeout(() => {
+      void checkCalligraphySource({ source, text })
+        .then((r) => {
+          if (!this.status) return;
+          this.status.textContent = r === 'ok' ? t('calligraphy.sourceOk') : r === 'differs' ? t('calligraphy.sourceDiffers') : r === 'unknown' ? t('calligraphy.sourceUnknown') : '';
+          this.status.className = `wp-calli-status${r === 'ok' ? ' ok' : r ? ' warn' : ''}`;
+        })
+        .catch(() => undefined);
+    }, 250);
+  }
+
+  /** Redraw the local preview while editing; the note changes on commit. */
+  private applyText(text: string) {
+    const count = specWords(text).length;
+    this.spec = {
+      ...this.spec,
+      text,
+      adjust: this.spec.adjust.filter((a) => a.word < count),
+      letters: this.spec.letters.filter((a) => a.word < count),
+    };
+    this.content = serializeCalligraphy(this.spec);
+    this.draw();
+    this.scheduleCheck();
+  }
+
+  private applyField<K extends keyof CalligraphySpec>(key: K, value: CalligraphySpec[K]) {
+    this.spec = { ...this.spec, [key]: value };
+    this.content = serializeCalligraphy(this.spec);
+    this.draw();
+    this.scheduleCheck();
+    this.commit();
+  }
+
+  private commit() {
+    if (this.content === this.savedContent) return;
+    this.saving = true;
+    this.savedContent = this.content;
+    this.save(this.content);
+    this.saving = false;
+  }
+
+  private closeInline(revert = false) {
+    if (revert) {
+      this.content = this.savedContent;
+      this.sync();
+      this.draw();
+    } else this.commit();
+    this.inline?.remove();
+    this.inline = null;
+    this.status = null;
+    this.textarea = null;
+    this.dom.focus();
+  }
+
+  private openInline() {
+    if (this.inline) {
+      this.textarea?.focus();
+      return;
+    }
+    this.savedContent = this.content;
+    this.sync();
+    const panel = document.createElement('div');
+    panel.className = 'wp-calli-inline';
+    panel.dir = this.spec.dir;
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', t('calligraphy.inlineHint'));
+
+    const textarea = document.createElement('textarea');
+    textarea.className = 'wp-calli-text';
+    textarea.value = this.spec.text;
+    textarea.rows = 2;
+    textarea.dir = this.spec.dir;
+    textarea.setAttribute('aria-label', t('calligraphy.text'));
+    textarea.addEventListener('input', () => this.applyText(textarea.value));
+    textarea.addEventListener('change', () => this.commit());
+    textarea.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeInline(true);
+      } else if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        this.closeInline();
+      }
+    });
+    this.textarea = textarea;
+
+    const tools = document.createElement('div');
+    tools.className = 'wp-calli-tools';
+    const font = document.createElement('select');
+    font.setAttribute('aria-label', t('calligraphy.font'));
+    for (const f of listFonts()) {
+      const o = document.createElement('option');
+      o.value = f.id;
+      o.textContent = f.labelAr;
+      o.selected = f.id === this.spec.font;
+      font.appendChild(o);
+    }
+    font.addEventListener('change', () => this.applyField('font', font.value));
+
+    const color = document.createElement('select');
+    color.setAttribute('aria-label', t('calligraphy.color'));
+    for (const key of Object.keys(NAMED_COLORS)) {
+      const o = document.createElement('option');
+      o.value = key;
+      o.textContent = t(CALLI_COLOR_LABEL[key] ?? 'calligraphy.colorText');
+      o.selected = key === this.spec.color;
+      color.appendChild(o);
+    }
+    color.addEventListener('change', () => this.applyField('color', color.value));
+
+    const layout = document.createElement('select');
+    layout.setAttribute('aria-label', t('calligraphy.layout'));
+    for (const l of LAYOUTS) {
+      const o = document.createElement('option');
+      o.value = l;
+      o.textContent = t(CALLI_LAYOUT_LABEL[l]);
+      o.selected = l === this.spec.layout;
+      layout.appendChild(o);
+    }
+    layout.addEventListener('change', () => this.applyField('layout', layout.value as CalligraphyLayout));
+
+    const status = document.createElement('span');
+    status.className = 'wp-calli-status';
+    status.setAttribute('aria-live', 'polite');
+    this.status = status;
+
+    const openFull = document.createElement('button');
+    openFull.type = 'button';
+    openFull.className = 'wp-calli-open';
+    openFull.textContent = t('calligraphy.inlineOpen');
+    openFull.addEventListener('click', () => {
+      this.commit();
+      this.closeInline();
+      this.edit(this.content);
+    });
+    const done = document.createElement('button');
+    done.type = 'button';
+    done.className = 'wp-calli-done';
+    done.textContent = t('calligraphy.inlineDone');
+    done.addEventListener('click', () => this.closeInline());
+
+    tools.append(font, color, layout, openFull, done, status);
+    panel.append(tools, textarea);
+    this.dom.appendChild(panel);
+    this.inline = panel;
+    this.draw();
+    textarea.focus();
+    if (this.spec.source) this.scheduleCheck();
+  }
+
+  update(node: PMNode): boolean {
+    if (node.type.name !== 'calligraphy') return false;
+    this.content = node.attrs.content;
+    this.savedContent = this.content;
+    this.sync();
+    this.draw();
+    if (!this.saving) this.closeInline();
+    return true;
+  }
+
   private stop() {
     this.unsubscribe?.();
     this.unsubscribe = null;
   }
-  stopEvent() {
-    return false;
+  stopEvent(event: Event) {
+    return !!this.inline && this.inline.contains(event.target as Node);
   }
   ignoreMutation() {
     return true;
   }
   destroy() {
     this.stop();
+    clearTimeout(this.checkTimer);
     forget(this.dom);
   }
 }
@@ -514,12 +730,19 @@ export class WordProcessor {
             : new RawInlineView(node, () => self.openSourceAt(getPos()), self.arabicNumbers),
         // Quran and hadith quotations (M2): protected, the Quran text checked
         quran: (node) => new SacredView(node, self.arabicNumbers),
-        // calligraphy blocks (CL5): drawn by the engine, edited in their dialog
+        // calligraphy blocks (CL5/CL13): inline text/toolbar, full dialog on open
         calligraphy: (node, _view, getPos) =>
-          new CalligraphyView(node, () => {
-            const pos = getPos();
-            if (pos !== undefined) self.opts.onEditCalligraphy?.(node.attrs.content, pos);
-          }),
+          new CalligraphyView(
+            node,
+            (content) => {
+              const pos = getPos();
+              if (pos !== undefined) self.opts.onEditCalligraphy?.(content, pos);
+            },
+            (content) => {
+              const pos = getPos();
+              if (pos !== undefined) self.updateCalligraphy(pos, content);
+            },
+          ),
         hadith: (node) => new SacredView(node, self.arabicNumbers),
         // checklist items (UE7): a box to click; the text stays editable
         list_item: (node, view, getPos) => {
