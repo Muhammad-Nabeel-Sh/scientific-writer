@@ -67,7 +67,10 @@
   $: groups = groupsFor(state, tab);
   $: editing = usesWordProcessor($appMode);
   $: compact = COMPACT_TABS.includes(tab);
-  const rows = (cmds: AppCommand[]) => [cmds.filter((c) => (c.row ?? 1) === 1), cmds.filter((c) => c.row === 2)];
+  const small = (cmds: AppCommand[]) => cmds.filter((c) => !c.large);
+  const rows = (cmds: AppCommand[]) => [small(cmds).filter((c) => (c.row ?? 1) === 1), small(cmds).filter((c) => c.row === 2)];
+  /** Greyed out: the command says it cannot act now (e.g. no calligraphy panel at the caret). */
+  const off = (c: AppCommand, _s: unknown[]) => !!c.enabled && !c.enabled();
   const tip = (c: AppCommand) => commandLabel(c) + (c.keys ? ` (${c.keys})` : "");
 
   /* ── fitting on one row ── */
@@ -217,6 +220,32 @@
         {@const bare = !compact && gi >= groups.length - unlabelled}
         <div class="group" class:icon-only={bare} role="group" aria-label={t(group)}>
           {#if compact}
+            <div class="cbody">
+            {#each cmds.filter((c) => c.large) as c (c.id)}
+              {#if c.menu}
+                <!-- a large dropdown: its choices open under it -->
+                <button
+                  class="cmd big"
+                  class:on={c.active?.()}
+                  disabled={off(c, state)}
+                  title={tip(c)}
+                  aria-label={commandLabel(c)}
+                  aria-haspopup="menu"
+                  aria-expanded={pop?.kind === "menu" && pop.cmd.id === c.id}
+                  data-pop-anchor
+                  on:mousedown|preventDefault={(e) => openPop({ kind: "menu", cmd: c }, e.currentTarget)}
+                >
+                  <Icon name={c.icon} size={24} />
+                  <span class="lb">{commandLabel(c)} <Icon name="chevronDown" size={9} /></span>
+                </button>
+              {:else}
+                <button class="cmd big" class:on={c.active?.()} disabled={off(c, state)} title={tip(c)} aria-label={commandLabel(c)} on:mousedown|preventDefault={() => c.run()}>
+                  <Icon name={c.icon} size={24} />
+                  <span class="lb">{commandLabel(c)}</span>
+                </button>
+              {/if}
+            {/each}
+            {#if small(cmds).length}
             <div class="rows">
               {#each rows(cmds) as row}
                 <div class="row">
@@ -227,7 +256,7 @@
                         style="width: {c.select.width}px"
                         title={tip(c)}
                         aria-label={commandLabel(c)}
-                        disabled={!editing}
+                        disabled={!editing || off(c, state)}
                         value={c.select.value()}
                         on:change={(e) => c.select?.choose(e.currentTarget.value)}
                       >
@@ -237,6 +266,7 @@
                       <button
                         class="sm drop"
                         class:on={c.active?.()}
+                        disabled={off(c, state)}
                         title={tip(c)}
                         aria-label={commandLabel(c)}
                         aria-haspopup="menu"
@@ -247,7 +277,7 @@
                         <Icon name={c.icon} size={16} /><Icon name="chevronDown" size={10} />
                       </button>
                     {:else}
-                      <button class="sm" class:on={c.active?.()} title={tip(c)} aria-label={commandLabel(c)} aria-pressed={c.active ? !!c.active() : undefined} on:mousedown|preventDefault={() => c.run()}>
+                      <button class="sm" class:on={c.active?.()} disabled={off(c, state)} title={tip(c)} aria-label={commandLabel(c)} aria-pressed={c.active ? !!c.active() : undefined} on:mousedown|preventDefault={() => c.run()}>
                         <Icon name={c.icon} size={16} />
                       </button>
                     {/if}
@@ -255,10 +285,12 @@
                 </div>
               {/each}
             </div>
+            {/if}
+            </div>
           {:else}
             <div class="cmds">
               {#each cmds as c (c.id)}
-                <button class="cmd" class:on={c.active?.()} title={tip(c)} aria-label={commandLabel(c)} on:mousedown|preventDefault={() => c.run()}>
+                <button class="cmd" class:on={c.active?.()} disabled={off(c, state)} title={tip(c)} aria-label={commandLabel(c)} on:mousedown|preventDefault={() => c.run()}>
                   <Icon name={c.icon} size={bare ? 20 : 24} />
                   {#if !bare}<span class="lb">{commandLabel(c)}</span>{/if}
                 </button>
@@ -290,7 +322,7 @@
   <div class="rb-pop glass-pop" role="menu" style={popStyle} bind:this={popEl} dir="rtl">
     {#if pop.kind === "menu"}
       {#each menuChoices(pop.cmd) as c (c.id)}
-        <button class="rb-item" role="menuitemradio" aria-checked={!!c.active?.()} class:on={c.active?.()} on:mousedown|preventDefault={() => runFromPop(c)}>
+        <button class="rb-item" role="menuitemradio" aria-checked={!!c.active?.()} class:on={c.active?.()} disabled={off(c, state)} on:mousedown|preventDefault={() => runFromPop(c)}>
           {#if c.swatch?.()}<span class="swatch" style="background: {c.swatch()}"></span>{:else}<Icon name={c.icon} size={16} />{/if}<span>{commandLabel(c)}</span>
         </button>
       {/each}
@@ -301,18 +333,18 @@
           {#if c.select}
             <label class="rb-select">
               <Icon name={c.icon} size={16} />
-              <select class="well" aria-label={commandLabel(c)} disabled={!editing} value={c.select.value()} on:change={(e) => c.select?.choose(e.currentTarget.value)}>
+              <select class="well" aria-label={commandLabel(c)} disabled={!editing || off(c, state)} value={c.select.value()} on:change={(e) => c.select?.choose(e.currentTarget.value)}>
                 {#each c.select.options() as [v, l]}<option value={v}>{l}</option>{/each}
               </select>
             </label>
           {:else if c.menu}
             {#each menuChoices(c) as m (m.id)}
-              <button class="rb-item" role="menuitem" class:on={m.active?.()} on:mousedown|preventDefault={() => runFromPop(m)}>
+              <button class="rb-item" role="menuitem" class:on={m.active?.()} disabled={off(m, state)} on:mousedown|preventDefault={() => runFromPop(m)}>
                 {#if m.swatch?.()}<span class="swatch" style="background: {m.swatch()}"></span>{:else}<Icon name={m.icon} size={16} />{/if}<span>{commandLabel(m)}</span>
               </button>
             {/each}
           {:else}
-            <button class="rb-item" role="menuitem" class:on={c.active?.()} title={c.keys ?? ""} on:mousedown|preventDefault={() => runFromPop(c)}>
+            <button class="rb-item" role="menuitem" class:on={c.active?.()} disabled={off(c, state)} title={c.keys ?? ""} on:mousedown|preventDefault={() => runFromPop(c)}>
               <Icon name={c.icon} size={16} /><span>{commandLabel(c)}</span>
               {#if c.keys}<kbd>{c.keys}</kbd>{/if}
             </button>
@@ -355,6 +387,11 @@
 
   /* the compact tabs (Home): Word's small buttons, two rows per group */
   .rows { display: flex; flex-direction: column; gap: 3px; }
+  /* a compact group's large labelled buttons sit beside its two rows */
+  .cbody { display: flex; align-items: center; gap: 4px; flex: 1; }
+  .cmd.big { width: 64px; min-height: 56px; }
+  .cmd.big .lb { white-space: normal; max-width: 62px; }
+  .cmd:disabled, .sm:disabled, .rb-item:disabled, .well:disabled { opacity: 0.38; cursor: default; background: transparent; box-shadow: none; }
   .row { display: flex; align-items: center; gap: 2px; flex-wrap: nowrap; min-height: 26px; }
   .sm { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: 1px; width: 26px; height: 26px; padding: 0; border: none; border-radius: 8px; background: transparent; color: var(--fg); cursor: pointer; transition: background 0.12s, box-shadow 0.12s; }
   .sm.drop { width: 36px; }

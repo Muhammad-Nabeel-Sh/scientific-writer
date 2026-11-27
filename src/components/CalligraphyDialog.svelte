@@ -7,6 +7,8 @@
    * at the caret, or the block at `pos` in the word processor.
    */
   import { createEventDispatcher, onDestroy, onMount, tick } from "svelte";
+  import type { CalligraphyDialogTab, CalligraphyDialogFocus } from "$lib/stores";
+  import { exportAllCalligraphy } from "$lib/calligraphy/export-files";
   import { t, type MessageKey } from "$lib/i18n";
   import { sanitizeHtml } from "$lib/sanitize";
   import {
@@ -17,7 +19,6 @@
     AXIS_LABELS,
   } from "$lib/calligraphy";
   import { calligraphyHtml } from "$lib/calligraphy/render";
-  import { calligraphyFences } from "$lib/calligraphy/export";
   import { calligraphyToTikz } from "$lib/calligraphy/latex-tikz";
   import { featureGroups, featureInfo } from "$lib/calligraphy/feature-info";
   import {
@@ -79,8 +80,6 @@
   import {
     CUSTOM_FRAME,
     ORNAMENTS,
-    dividerSvg,
-    getOrnament,
   } from "$lib/calligraphy/ornaments";
   import {
     DEFAULT_SPEC,
@@ -98,7 +97,6 @@
     isPathData,
     parseCalligraphy,
     serializeCalligraphy,
-    specFrameColor,
     specWords,
     type CalligraphyDirection,
     type CalligraphyLayout,
@@ -135,6 +133,12 @@
     undefined;
   /** The note's Markdown, for "export all calligraphy blocks". */
   export let noteContent = "";
+  /** Open at this tab (the ribbon's خط عربي tab opens features directly). */
+  export let initialTab: CalligraphyDialogTab = "content";
+  /** Open this section of the tab, scrolled into view. */
+  export let focus: CalligraphyDialogFocus | undefined = undefined;
+  /** Start a panel drawn by hand: no text, Draw tab. */
+  export let blank = false;
   /** Bibliography keys in the workspace, for `source: bib <key>` checking. */
   export let bibKeys: string[] = [];
 
@@ -147,7 +151,8 @@
     features: [],
     adjust: [],
     letters: [],
-    text: "بسم الله الرحمن الرحيم",
+    // a panel drawn by hand starts with no text
+    text: blank ? "" : "بسم الله الرحمن الرحيم",
     source: "",
   };
   /** Problems in the source fence, shown until the user edits it. */
@@ -214,8 +219,19 @@
   $: ladder = guideNuqta ? nuqtaLadder(nibUnits, alifDots, vbNumbers(canvasVb)[0] + nibUnits * 1.2, 0) : null;
   const brushThumbs = BRUSH_PRESETS.map((p) => ({ preset: p, ink: nibSample(nibFromPreset(p, "text"), 1000) }));
   /** The controls are grouped in tabs so the dialog stays short. */
-  type DialogTab = "content" | "draw" | "font" | "format" | "adjust" | "library";
-  let tab: DialogTab = "content";
+  type DialogTab = CalligraphyDialogTab;
+  let tab: DialogTab = initialTab;
+  // a section the ribbon asked for: opened and scrolled to once the tab is drawn
+  onMount(() => {
+    if (!focus) return;
+    void tick().then(() => {
+      const el = document.querySelector<HTMLElement>(`.calligraphy-dialog [data-focus="${focus}"]`);
+      if (!el) return;
+      if (el instanceof HTMLDetailsElement) el.open = true;
+      el.scrollIntoView({ block: "nearest" });
+      el.querySelector<HTMLElement>("input, textarea, select, button, summary")?.focus();
+    });
+  });
   const TABS: { id: DialogTab; label: MessageKey }[] = [
     { id: "content", label: "calligraphy.tabContent" },
     { id: "draw", label: "calligraphy.tabDraw" },
@@ -1450,30 +1466,8 @@
   }
 
   async function exportAll() {
-    const fences = calligraphyFences(noteContent);
-    let count = 0;
-    for (const [i, content] of fences.entries()) {
-      const parsed = parseCalligraphy(content);
-      if (!parsed.spec.text.trim() && !isOrnamentOnly(parsed.spec)) continue;
-      const ornament = getOrnament(parsed.spec.frame);
-      const svg =
-        ornament?.kind === "divider"
-          ? dividerSvg(
-              ornament.id,
-              specFrameColor(parsed.spec),
-              ornament.labelAr,
-            )
-          : (await composeWhenReady(parsed.spec))?.svg;
-      if (!svg) continue;
-      count++;
-      download(
-        new Blob([svg], { type: "image/svg+xml;charset=utf-8" }),
-        `${fileStemOf(parsed.spec.text || ornament?.labelAr || "calligraphy")}-${i + 1}.svg`,
-      );
-    }
-    exportNotice = count
-      ? t("calligraphy.exportedAll", { count })
-      : t("calligraphy.noCalligraphyBlocks");
+    const count = await exportAllCalligraphy(noteContent);
+    exportNotice = count ? t("calligraphy.exportedAll", { count }) : t("calligraphy.noCalligraphyBlocks");
   }
 
   function save() {
@@ -1563,7 +1557,7 @@
 
         <div class="tab-scroll">
         {#if tab === "library"}
-          <details class="presets" open>
+          <details class="presets" data-focus="presets" open>
             <summary>{t("calligraphy.presets")}</summary>
             <p class="hint">{t("calligraphy.presetHint")}</p>
             <div class="preset-grid">
@@ -1627,7 +1621,7 @@
               </p>{/if}
           </details>
 
-          <details class="history">
+          <details class="history" data-focus="history">
             <summary>{t("calligraphy.history")}</summary>
             {#if history.length}
               <div class="preset-grid">
@@ -1714,7 +1708,7 @@
             {/each}
           </div>
 
-          <details class="seal">
+          <details class="seal" data-focus="seal">
             <summary>{t("calligraphy.sealGenerator")}</summary>
             <p class="hint">{t("calligraphy.sealHint")}</p>
             <label>
@@ -2673,7 +2667,7 @@
               />
             </label>
           </div>
-          <div class="field quran-picker">
+          <div class="field quran-picker" data-focus="quran">
             <span>{t("calligraphy.quranPicker")}</span>
             <div class="row">
               <input
@@ -2951,7 +2945,7 @@
             >{t("calligraphy.exportPng")}</button
           >
         </div>
-        <details class="export-more">
+        <details class="export-more" data-focus="export">
           <summary>{t("calligraphy.exportMore")}</summary>
           <div class="export-row">
             <button class="chip" disabled={!exportable} on:click={copySvg}

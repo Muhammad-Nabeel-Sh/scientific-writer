@@ -151,7 +151,20 @@ export type EditorDialog =
       | 'dictionary' | 'code' | 'spellcheck' | 'typography' | 'wikilink' | 'table' | 'fontImport' }
   | { id: 'table-editor'; table: any; start: number; end: number }
   /** CL5: a new calligraphy block, or the one at `pos` in the word processor (its fence content). */
-  | { id: 'calligraphy'; content?: string; pos?: number };
+  | {
+      id: 'calligraphy';
+      content?: string;
+      pos?: number;
+      /** Open at this tab / section (the ribbon's خط عربي tab, CL26). */
+      tab?: CalligraphyDialogTab;
+      focus?: CalligraphyDialogFocus;
+      /** A new panel drawn by hand (no text). */
+      blank?: boolean;
+    };
+
+/** The calligraphy dialog's tabs and the sections the ribbon can open directly. */
+export type CalligraphyDialogTab = 'content' | 'draw' | 'font' | 'format' | 'adjust' | 'library';
+export type CalligraphyDialogFocus = 'presets' | 'history' | 'seal' | 'quran' | 'export';
 export const activeDialog = writable<EditorDialog | null>(null);
 /** Result of the last spell check, shown as editor diagnostics until the next check. */
 export const spellingErrors = writable<SpellingError[]>([]);

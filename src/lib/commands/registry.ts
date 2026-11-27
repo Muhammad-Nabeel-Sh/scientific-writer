@@ -7,12 +7,12 @@
  */
 import { get } from 'svelte/store';
 import { t, type MessageKey } from '$lib/i18n';
-import { activeDialog, activeNoteId, editorApi, noteContent, type EditorDialog } from '$lib/stores';
-import { calligraphyMarkdown, DEFAULT_SPEC } from '$lib/calligraphy/spec';
+import { activeDialog, activeNoteId, noteContent, type EditorDialog } from '$lib/stores';
+import { calligraphyCommands } from './calligraphy';
 import { wordProcessor, wpInfo, inspectorTab, type InspectorTab } from '$lib/wysiwyg/store';
 import { suggestMode } from '$lib/review/review-workspace';
 import { focusWriting } from '$lib/writer';
-import { appMode, usesWordProcessor, type AppMode } from '$lib/modes';
+import { appMode, type AppMode } from '$lib/modes';
 import { REFERENCES_ID } from '$lib/note-saver';
 import { pagedMode, layoutWindows, toggleLayout } from '$lib/publish/store';
 import { bookMode } from '$lib/publish/book';
@@ -30,11 +30,12 @@ import {
 } from '$lib/layout';
 import { parseFrontMatter } from '$lib/frontmatter';
 
-export type RibbonTab = 'home' | 'insert' | 'publish' | 'references' | 'review' | 'view' | 'table';
+export type RibbonTab = 'home' | 'insert' | 'calligraphy' | 'publish' | 'references' | 'review' | 'view' | 'table';
 
 export const RIBBON_TABS: [RibbonTab, MessageKey][] = [
   ['home', 'ribbon.home'],
   ['insert', 'ribbon.insert'],
+  ['calligraphy', 'ribbon.tabCalligraphy'],
   ['references', 'ribbon.references'],
   ['review', 'ribbon.review'],
   ['view', 'ribbon.view'],
@@ -63,6 +64,12 @@ export interface AppCommand {
   row?: 1 | 2;
   /** A colour choice: the colour its menu item shows (taken from the named style). */
   swatch?(): string | undefined;
+  /** Shown instead of `label` (choices named by data, e.g. ornaments and seals). */
+  text?: string;
+  /** Greyed out while false (e.g. a panel command with no panel at the caret). */
+  enabled?(): boolean;
+  /** Compact tabs: drawn as a large labelled button beside the group's two rows. */
+  large?: boolean;
 }
 
 export interface RibbonSelect {
@@ -75,7 +82,7 @@ export interface RibbonSelect {
 }
 
 /** Tabs drawn with Word's small buttons (icon only, two rows per group). */
-export const COMPACT_TABS: RibbonTab[] = ['home'];
+export const COMPACT_TABS: RibbonTab[] = ['home', 'calligraphy'];
 
 const wp = () => get(wordProcessor);
 const dialog = (id: string) => () => activeDialog.set({ id } as EditorDialog);
@@ -151,13 +158,6 @@ const spacing = (id: string, label: MessageKey, name: string | null): AppCommand
   active: () => (info()?.lineSpacing ?? null) === name,
 });
 
-/** An ornamental divider (CL8): a calligraphy block that is only an ornament. */
-function insertOrnamentDivider() {
-  const md = '\n' + calligraphyMarkdown({ ...DEFAULT_SPEC, features: [], adjust: [], size: 40, color: 'accent', frame: 'divider-star', text: '' }) + '\n';
-  const w = wp();
-  if (usesWordProcessor(get(appMode)) && w) w.insertMarkdown(md);
-  else get(editorApi)?.insertAtCursor(md);
-}
 
 export function appCommands(): AppCommand[] {
   const cmds: AppCommand[] = [
@@ -286,9 +286,8 @@ export function appCommands(): AppCommand[] {
     { id: 'math', label: 'wp.insertMath', keywords: 'equation math formula معادلة رياضيات', tab: 'insert', group: 'ribbon.gMath', icon: 'sigma', keys: 'Ctrl+M', run: () => wp()?.insertMath() },
     { id: 'displayMath', label: 'ribbon.displayMath', keywords: 'display equation block معادلة مستقلة', tab: 'insert', group: 'ribbon.gMath', icon: 'integral', run: () => wp()?.insertDisplayMath() },
     { id: 'equationDialog', label: 'ribbon.equationDialog', keywords: 'equation editor gallery محرر المعادلات', tab: 'insert', group: 'ribbon.gMath', icon: 'sigmaDialog', run: dialog('equation') },
-    { id: 'calligraphy', label: 'ribbon.calligraphy', keywords: 'calligraphy basmala khatt lawha خط لوحة بسملة ثلث رقعة كوفي نستعليق', tab: 'insert', group: 'ribbon.gCalligraphy', icon: 'qalam', run: dialog('calligraphy') },
-    { id: 'calligraphyDivider', label: 'ribbon.calligraphyDivider', keywords: 'ornament divider separator زخرفة فاصل مزخرف نجمة عقدة', tab: 'insert', group: 'ribbon.gCalligraphy', icon: 'ornament', run: () => insertOrnamentDivider() },
-    { id: 'importFont', label: 'ribbon.importFont', keywords: 'font import workspace ttf otf خط استيراد إضافة', tab: 'insert', group: 'ribbon.gCalligraphy', icon: 'import', run: dialog('fontImport') },
+    /* خط عربي (CL26): commands/calligraphy.ts */
+    ...calligraphyCommands(),
     { id: 'quran', label: 'slash.quran', keywords: 'quran ayah verse قرآن آية', tab: 'insert', group: 'ribbon.gSources', icon: 'book', run: dialog('quran') },
     { id: 'hadith', label: 'slash.hadith', keywords: 'hadith حديث', tab: 'insert', group: 'ribbon.gSources', icon: 'quote', run: dialog('hadith') },
     { id: 'poem', label: 'slash.poetry', keywords: 'poem poetry verse شعر قصيدة بيت', tab: 'insert', group: 'ribbon.gSources', icon: 'feather', run: () => wp()?.insertPoem() },
@@ -373,7 +372,7 @@ export function visibleTabs(): [RibbonTab, MessageKey][] {
 
 /** A command's label as shown (without its shortcut in parentheses, which is shown apart). */
 export function commandLabel(c: AppCommand): string {
-  return t(c.label).replace(/\s*\([^)]*\)\s*$/, '');
+  return c.text ?? t(c.label).replace(/\s*\([^)]*\)\s*$/, '');
 }
 
 /** Commands grouped for one ribbon tab, in order. */

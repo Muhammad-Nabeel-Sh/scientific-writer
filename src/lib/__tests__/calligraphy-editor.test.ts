@@ -49,7 +49,7 @@ describe('calligraphy in the word processor (CL5)', () => {
     expect(item).toBeDefined();
     item!.run();
     expect(opened).toEqual(['calligraphy']);
-    const ids = appCommands().filter((c) => c.tab === 'insert').map((c) => c.id);
+    const ids = appCommands().filter((c) => c.tab === 'calligraphy').map((c) => c.id);
     expect(ids).toEqual(expect.arrayContaining(['calligraphy', 'calligraphyDivider']));
   });
 

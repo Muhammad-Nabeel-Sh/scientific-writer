@@ -80,7 +80,13 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   `select` boxes and `menu` dropdowns; `hidden` commands are palette-only.
   Home-tab spacing, indent and size buttons set named modifier styles
   (`LINE_SPACING_STYLES`, `INDENT_STYLES`, `SIZE_STYLES` in `layout/styles.ts`).
-  The نشر tab is the Publish view. Icons are monochrome line icons
+  The نشر tab is the Publish view. The خط عربي tab (`commands/calligraphy.ts`,
+  compact) acts directly: its buttons change the panel at the caret
+  (`WordProcessor.selectedCalligraphy()` → `editPanel()`, one undo step) or
+  insert one, and are greyed out (`enabled()`) with no panel; only its last,
+  large button «المحرر الكامل» opens `CalligraphyDialog`. Commands may carry
+  `text` (a data-named choice), `enabled()` and `large` (a labelled button in a
+  compact group). Icons are monochrome line icons
   (`src/lib/ui/icons.ts`, `Icon.svelte`); don't add emoji or coloured icons.
   The look is the glassmorphism layer in `src/theme-glass.css`: frosted
   `--glass` surfaces with a `--glass-edge`, no embossing; the accent pink marks

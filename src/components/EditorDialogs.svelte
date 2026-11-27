@@ -133,6 +133,9 @@
   <CalligraphyDialog
     content={dialog.content ?? ""}
     pos={dialog.pos}
+    initialTab={dialog.tab ?? (dialog.blank ? "draw" : "content")}
+    focus={dialog.focus}
+    blank={!!dialog.blank}
     noteContent={$noteContent}
     bibKeys={bibKeys}
     {insertAtCursor}

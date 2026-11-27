@@ -1862,6 +1862,34 @@ export class WordProcessor {
    * Give the calligraphy block at `pos` new fence content (CL5), as one undo
    * step. False when there is no calligraphy block there any more.
    */
+  /**
+   * The calligraphy panel the selection is on (selected, or next to the
+   * caret), for the ribbon's خط عربي tab: it edits that panel instead of
+   * inserting a new one. Null when there is none.
+   */
+  /**
+   * The selected text as plain text, removed from the note (the ribbon turns it
+   * into a calligraphy panel). Empty when nothing is selected.
+   */
+  takeSelectedText(): string {
+    const sel = this.view.state.selection;
+    if (sel.empty || !(sel instanceof TextSelection)) return '';
+    const text = this.view.state.doc.textBetween(sel.from, sel.to, '\n', ' ').trim();
+    if (text) this.view.dispatch(this.view.state.tr.deleteSelection());
+    return text;
+  }
+
+  selectedCalligraphy(): { content: string; pos: number } | null {
+    const sel = this.view.state.selection;
+    if (sel instanceof NodeSelection && sel.node.type === S.nodes.calligraphy) return { content: sel.node.attrs.content, pos: sel.from };
+    const $from = sel.$from;
+    const after = $from.nodeAfter;
+    if (after?.type === S.nodes.calligraphy) return { content: after.attrs.content, pos: $from.pos };
+    const before = $from.nodeBefore;
+    if (before?.type === S.nodes.calligraphy) return { content: before.attrs.content, pos: $from.pos - before.nodeSize };
+    return null;
+  }
+
   updateCalligraphy(pos: number, content: string): boolean {
     const node = this.view.state.doc.nodeAt(pos);
     if (node?.type !== S.nodes.calligraphy) return false;
