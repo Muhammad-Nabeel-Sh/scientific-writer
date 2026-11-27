@@ -147,6 +147,29 @@ export const BUILTIN_FONTS: CalligraphyFont[] = [
     licence: 'OFL-1.1',
     sample: SAMPLE,
   },
+  {
+    id: 'scheherazade',
+    family: 'Scheherazade New',
+    labelAr: 'شهرزاد (نسخ)',
+    script: 'naskh',
+    file: '/fonts/calligraphy/scheherazade/ScheherazadeNew-Regular.ttf',
+    stretch: 'tatweel',
+    features: ['calt', 'liga', 'cv12'],
+    unitsPerEm: 2048,
+    licence: 'OFL-1.1',
+    sample: SAMPLE,
+  },
+  {
+    id: 'marhey',
+    family: 'Marhey',
+    labelAr: 'مرحى (عناوين)',
+    script: 'display',
+    file: '/fonts/calligraphy/marhey/Marhey-Variable.ttf',
+    stretch: 'none',
+    features: ['calt', 'liga'],
+    licence: 'OFL-1.1',
+    sample: SAMPLE,
+  },
 ];
 
 /** Problems with a font definition (empty = valid). Arabic messages. */

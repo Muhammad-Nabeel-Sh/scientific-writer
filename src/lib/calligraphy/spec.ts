@@ -27,8 +27,8 @@ export const MAX_CALLIGRAPHY_CHARS = 5000;
 /** Freehand drawing layer: bounded so one fence cannot become an image file. */
 export const MAX_DRAW_STROKES = 200;
 export const MAX_DRAW_CHARS = 80000;
-export const MAX_DRAW_PATH_CHARS = 20000;
-export const MAX_DRAW_PATH_COMMANDS = 4000;
+export const MAX_DRAW_PATH_CHARS = 60000;
+export const MAX_DRAW_PATH_COMMANDS = 4200;
 
 export type CalligraphyLayout =
   | 'line'
@@ -82,10 +82,10 @@ export function isDividerFrame(id: string): boolean {
 /** A custom frame path is drawn instead of a built-in ornament. */
 export const CUSTOM_FRAME = 'custom';
 
-/** A frame that can stand alone, with no text (a divider, or a custom ornament path). */
-export function isOrnamentOnly(spec: Pick<CalligraphySpec, 'frame' | 'framePath' | 'text'>): boolean {
+/** A block that can stand alone, with no text (a divider, placed ornament, or custom ornament path). */
+export function isOrnamentOnly(spec: Pick<CalligraphySpec, 'frame' | 'framePath' | 'text' | 'ornaments'>): boolean {
   if (spec.text.trim()) return false;
-  return isDividerFrame(spec.frame) || (spec.frame === CUSTOM_FRAME && !!spec.framePath.trim());
+  return isDividerFrame(spec.frame) || (spec.frame === CUSTOM_FRAME && !!spec.framePath.trim()) || (spec.ornaments ?? []).length > 0;
 }
 
 export interface CalligraphySpec {
@@ -153,6 +153,10 @@ export interface CalligraphySpec {
   adjust: WordAdjust[];
   /** Letter-level composition: `word.letter dx dy scale rotate`. */
   letters: LetterAdjust[];
+  /** Independent diacritic placement (zero-advance glyphs), same encoding as `letters`. */
+  marks: MarkAdjust[];
+  /** Free-standing ornaments placed anywhere in the composition. */
+  ornaments: OrnamentPlacement[];
   text: string;
 }
 
@@ -176,6 +180,9 @@ export interface LetterAdjust {
   rotate: number;
 }
 
+/** A diacritic (zero-advance glyph) moved independently of its letter. */
+export type MarkAdjust = LetterAdjust;
+
 /** A freehand stroke outline in composition units (font units), filled. */
 export interface DrawStroke {
   /** A NAMED_COLORS key or #rrggbb. */
@@ -183,6 +190,27 @@ export interface DrawStroke {
   /** Absolute M/L/Q/C/Z outline. */
   d: string;
 }
+
+/** A stand-alone ornament placed freely in the composition. */
+export interface OrnamentPlacement {
+  /** A placeable ornament id (`divider-star`, `star-eight`, `seal-round`, `floral-rosette`, `corner-flourish`). */
+  id: string;
+  /** Offset from the composition centre, in em. */
+  x: number;
+  y: number;
+  /** Size multiplier (1 = native 2–12em size). */
+  scale: number;
+  /** Degrees around its centre. */
+  rotate: number;
+  /** A NAMED_COLORS key or #rrggbb; empty uses the ink colour. */
+  color: string;
+  /** 0.05–1. */
+  opacity: number;
+  /** Below the text, or above the ink and drawings. */
+  layer: 'behind' | 'front';
+}
+
+export const MAX_ORNAMENTS = 12;
 
 export const DEFAULT_SPEC: Omit<CalligraphySpec, 'text'> = {
   version: CALLIGRAPHY_VERSION,
@@ -216,6 +244,8 @@ export const DEFAULT_SPEC: Omit<CalligraphySpec, 'text'> = {
   draw: [],
   adjust: [],
   letters: [],
+  marks: [],
+  ornaments: [],
 };
 
 const FEATURE_RE = /^(ss(0[1-9]|1[0-9]|20)|cv(0[1-9]|[1-9][0-9])|salt|swsh|calt|jalt|dlig|liga)$/;
@@ -254,6 +284,8 @@ const KEYS = [
   'draw',
   'adjust',
   'letters',
+  'marks',
+  'ornaments',
 ] as const;
 
 const MAX_PATH_CHARS = 4000;
@@ -370,6 +402,42 @@ function parseDraw(v: string, problems: string[]): DrawStroke[] {
   return out;
 }
 
+/** One `id x y scale rotate color opacity layer` group; several separated by `;`. */
+export function parseOrnaments(v: string, problems: string[]): OrnamentPlacement[] {
+  const out: OrnamentPlacement[] = [];
+  for (const part of v.split(';').map((p) => p.trim()).filter(Boolean)) {
+    const [id, x, y, scale = '1', rotate = '0', color = 'ink', opacity = '1', layer = 'front'] = part.split(/\s+/);
+    const a: OrnamentPlacement = {
+      id: id ?? '',
+      x: num(x),
+      y: num(y),
+      scale: num(scale),
+      rotate: num(rotate),
+      color: color === 'ink' ? '' : color,
+      opacity: num(opacity),
+      layer: layer === 'behind' ? 'behind' : 'front',
+    };
+    if (
+      !ID_RE.test(a.id) ||
+      ![a.x, a.y].every((n) => Number.isFinite(n) && Math.abs(n) <= 50) ||
+      !(a.scale >= 0.05 && a.scale <= 20) ||
+      !(Number.isFinite(a.rotate) && Math.abs(a.rotate) <= 360) ||
+      (a.color !== '' && !hasNamedColor(a.color) && !COLOR_RE.test(a.color)) ||
+      !(a.opacity >= 0.05 && a.opacity <= 1) ||
+      !['front', 'behind'].includes(layer)
+    ) {
+      problems.push(`زخرفة مستقلة غير صالحة: ${part}`);
+      continue;
+    }
+    out.push(a);
+    if (out.length >= MAX_ORNAMENTS) {
+      problems.push('عدد الزخارف المستقلة أكبر من الحد المسموح');
+      break;
+    }
+  }
+  return out;
+}
+
 const SETTING_LINE_RE = /^\s*([A-Za-z][A-Za-z0-9]*)\s*:\s*(.*?)\s*$/;
 
 /**
@@ -390,7 +458,7 @@ function isSettingsHead(lines: string[]): boolean {
 
 /** Parse a calligraphy fence's content (between the fence lines). */
 export function parseCalligraphy(content: string): ParsedCalligraphy {
-  const spec: CalligraphySpec = { ...DEFAULT_SPEC, variations: {}, palette: [], features: [], adjust: [], letters: [], extra: [], text: '' };
+  const spec: CalligraphySpec = { ...DEFAULT_SPEC, variations: {}, palette: [], features: [], adjust: [], letters: [], marks: [], ornaments: [], extra: [], text: '' };
   const problems: string[] = [];
   const lines = content.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
   const sep = lines.findIndex((l, i) => l.trim() === '---' && isSettingsHead(lines.slice(0, i)));
@@ -562,6 +630,12 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
       case 'letters':
         spec.letters = parseLetters(value, problems);
         break;
+      case 'marks':
+        spec.marks = parseLetters(value, problems);
+        break;
+      case 'ornaments':
+        spec.ornaments = parseOrnaments(value, problems);
+        break;
       default:
         problems.push(`إعداد غير معروف: ${key}`);
         spec.extra.push(line.trim());
@@ -577,6 +651,9 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
   const lettersInRange = spec.letters.filter((a) => a.word < wordCount);
   if (lettersInRange.length !== spec.letters.length) problems.push('ضبط حرف يشير إلى كلمة غير موجودة');
   spec.letters = lettersInRange;
+  const marksInRange = spec.marks.filter((a) => a.word < wordCount);
+  if (marksInRange.length !== spec.marks.length) problems.push('ضبط علامة يشير إلى كلمة غير موجودة');
+  spec.marks = marksInRange;
   if (spec.frame === CUSTOM_FRAME && !spec.framePath) problems.push('مسار الزخرفة المخصصة مفقود');
   // a divider (frame: divider-…) or a custom path is an ornament alone
   if (!spec.text.trim() && !isOrnamentOnly(spec)) problems.push('لا يوجد نص للوحة');
@@ -606,6 +683,8 @@ export function serializeCalligraphy(spec: CalligraphySpec): string {
     }
     else if (key === 'adjust') head.push(`adjust: ${(v as WordAdjust[]).map((a) => `${a.word} ${+a.dx.toFixed(3)} ${+a.dy.toFixed(3)} ${+a.scale.toFixed(3)}`).join('; ')}`);
     else if (key === 'letters') head.push(`letters: ${(v as LetterAdjust[]).map((a) => `${a.word}.${a.letter} ${+a.dx.toFixed(3)} ${+a.dy.toFixed(3)} ${+a.scale.toFixed(3)} ${+a.rotate.toFixed(1)}`).join('; ')}`);
+    else if (key === 'marks') head.push(`marks: ${(v as MarkAdjust[]).map((a) => `${a.word}.${a.letter} ${+a.dx.toFixed(3)} ${+a.dy.toFixed(3)} ${+a.scale.toFixed(3)} ${+a.rotate.toFixed(1)}`).join('; ')}`);
+    else if (key === 'ornaments') head.push(`ornaments: ${(v as OrnamentPlacement[]).map((o) => `${o.id} ${+o.x.toFixed(2)} ${+o.y.toFixed(2)} ${+o.scale.toFixed(2)} ${+o.rotate.toFixed(1)} ${o.color || 'ink'} ${+o.opacity.toFixed(2)} ${o.layer}`).join('; ')}`);
     else head.push(`${key}: ${v}`);
   }
   if (spec.extra.length) head.push(...spec.extra.filter((line) => line && !head.includes(line)));

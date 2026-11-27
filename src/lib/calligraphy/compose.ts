@@ -29,9 +29,10 @@ import {
   type CalligraphyDirection,
   type CalligraphySpec,
   type LetterAdjust,
+  type MarkAdjust,
   type WordAdjust,
 } from './spec';
-import { drawCustomFrame, drawFrame } from './ornaments';
+import { drawCustomFrame, drawFrame, ornamentPlacementSvg } from './ornaments';
 import { type FontMetrics, type Shaper, type ShapedWord, type GlyphPart } from './shaper';
 
 /** Affine matrix [a, b, c, d, e, f]: (x, y) → (a·x + c·y + e, b·x + d·y + f). */
@@ -429,6 +430,8 @@ export interface Composition {
   height: number;
   /** Shaped glyph count per word, in reading order (letter-level UI). */
   glyphs: number[];
+  /** Advance of each shaped glyph, in reading order (zero = a mark). */
+  glyphAdvances: number[][];
 }
 
 function escapeAttr(s: string): string {
@@ -563,6 +566,12 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
     if (!forWord) letters.set(a.word, (forWord = new Map()));
     forWord.set(a.letter, a);
   }
+  const marks = new Map<number, Map<number, MarkAdjust>>();
+  for (const a of spec.marks ?? []) {
+    let forWord = marks.get(a.word);
+    if (!forWord) marks.set(a.word, (forWord = new Map()));
+    forWord.set(a.letter, a);
+  }
   const strokeAttrs = outline ? ` stroke="${outline}" stroke-width="${r1(outlineWidth)}" stroke-linejoin="round"` : '';
   const wordSvg = (fill: string | ((index: number) => string), dx = 0, dy = 0, extra = '', selectable = true) =>
     placed
@@ -578,7 +587,7 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
         const glyphs = p.word.parts
           .map((part, j) => {
             const base = mul(translate(dx, dy), mul(turn, mul(p.m, translate(part.x, part.y))));
-            const adj = adjusted?.get(j);
+            const adj = marks.get(p.index)?.get(j) ?? adjusted?.get(j);
             const m = adj ? letterMatrix(base, part, adj, em) : base;
             const d = transformPath(part.path, m, box);
             const letterAttr = selectable ? ` class="cali-letter" data-word="${p.index}" data-letter="${j}"` : '';
@@ -609,6 +618,21 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
     // nothing drawable (spaces only): a one-em box
     Object.assign(box, { minX: 0, minY: -em, maxX: em, maxY: 0 });
   }
+  // independent ornaments are placed relative to the composition centre and
+  // extend the bounding box; `behind` ones go under the frame, `front` above ink
+  const centreX = (box.minX + box.maxX) / 2;
+  const centreY = (box.minY + box.maxY) / 2;
+  const placements = (spec.ornaments ?? [])
+    .map((o) => ornamentPlacementSvg(o, centreX, centreY, em, color))
+    .filter((p): p is NonNullable<typeof p> => !!p);
+  for (const p of placements) {
+    box.minX = Math.min(box.minX, p.px - p.ex);
+    box.maxX = Math.max(box.maxX, p.px + p.ex);
+    box.minY = Math.min(box.minY, p.py - p.ey);
+    box.maxY = Math.max(box.maxY, p.py + p.ey);
+  }
+  const behindOrnaments = placements.filter((p) => p.behind).map((p) => p.svg).join('');
+  const frontOrnaments = placements.filter((p) => !p.behind).map((p) => p.svg).join('');
   const frameColor = specFrameColor(spec);
   const pad = em * 0.08;
   const frameBox = spec.framePadding ? {
@@ -633,17 +657,19 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
   const bg = background
     ? `<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="${background}"/>`
     : '';
-  const label = escapeAttr((spec.alt || spec.text).replace(/\s+/g, ' '));
+  const label = escapeAttr((spec.alt || spec.text || 'زخرفة').replace(/\s+/g, ' '));
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" class="calligraphy-svg" viewBox="${vb.join(' ')}" ` +
     `role="img" aria-label="${label}" preserveAspectRatio="xMidYMid meet">` +
     `<desc>${label}</desc>` +
     defs +
     bg +
+    (behindOrnaments ? `<g>${behindOrnaments}</g>` : '') +
     (frame?.svg ?? '') +
     (shadowWords ? `<g>${shadowWords}</g>` : '') +
     `<g fill="${gradient ? 'url(#swInk)' : color}">${plainWords}</g>` +
     (drawPaths ? `<g class="cali-draw">${drawPaths}</g>` : '') +
+    (frontOrnaments ? `<g>${frontOrnaments}</g>` : '') +
     `</svg>`;
-  return { svg, width: vb[2], height: vb[3], glyphs: words.map((w) => w.parts.length) };
+  return { svg, width: vb[2], height: vb[3], glyphs: words.map((w) => w.parts.length), glyphAdvances: words.map((w) => w.parts.map((p) => p.advance)) };
 }

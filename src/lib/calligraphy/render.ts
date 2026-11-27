@@ -7,7 +7,7 @@ import { escapeHtml } from '$lib/md/env';
 import { getFont } from './fonts';
 import { calligraphyVersion, composeNow } from './engine';
 import { balanceTiers, tierCount } from './compose';
-import { dividerSvg, getOrnament, isFrameId } from './ornaments';
+import { dividerSvg, getOrnament, isFrameId, PLACEABLE_ORNAMENTS } from './ornaments';
 import { CUSTOM_FRAME, MAX_CALLIGRAPHY_CHARS, isDividerFrame, isOrnamentOnly, parseCalligraphy, specColor, specFrameColor, specLines, type CalligraphySpec } from './spec';
 
 /** Split words into the tiers the drawing would use (character widths are a good fallback). */
@@ -71,6 +71,8 @@ export function calligraphyHtml(content: string, figure?: CalligraphyFigureInfo)
   if (!getFont(spec.font)) allProblems.push(`الخط غير معروف: ${spec.font}`);
   if (spec.frame && !isFrameId(spec.frame) && !ornament) allProblems.push(`الزخرفة غير معروفة: ${spec.frame}`);
   if (spec.frame === CUSTOM_FRAME && !spec.framePath) allProblems.push('مسار الزخرفة المخصصة مفقود');
+  const unknownOrnament = spec.ornaments.find((o) => !PLACEABLE_ORNAMENTS.some((p) => p.id === o.id));
+  if (unknownOrnament) allProblems.push(`الزخرفة المستقلة غير معروفة: ${unknownOrnament.id}`);
   if (ornament?.kind === 'divider' && spec.text) allProblems.push('الزخرفة الفاصلة لا ترسم النص');
   let inner: string;
   let state = 'drawn';

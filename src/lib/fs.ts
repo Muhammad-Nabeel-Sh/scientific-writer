@@ -467,6 +467,22 @@ export async function writeCalligraphyHistoryFile(content: string): Promise<void
   await invoke('write_text_file', { path: `${dir}/${CALLIGRAPHY_HISTORY_FILE}`, content });
 }
 
+/* ── Independent ornament library ({workspace}/ornaments.json, CL25) ── */
+
+const ORNAMENTS_FILE = 'ornaments.json';
+
+export async function readOrnamentsFile(): Promise<string | null> {
+  const dir = await getWorkspaceDir();
+  const path = `${dir}/${ORNAMENTS_FILE}`;
+  if (!(await invoke<boolean>('file_exists', { path }))) return null;
+  return invoke<string>('read_text_file', { path });
+}
+
+export async function writeOrnamentsFile(content: string): Promise<void> {
+  const dir = await getWorkspaceDir();
+  await invoke('write_text_file', { path: `${dir}/${ORNAMENTS_FILE}`, content });
+}
+
 /** Copy a TTF/OTF into `{workspace}/fonts/` (checked in Rust). Returns `fonts/<name>`. */
 export async function importFontFile(fileName: string, data: Uint8Array): Promise<string> {
   const workspace = await getWorkspaceDir();

@@ -26,7 +26,7 @@ export interface CalligraphyPreset {
 /** `all` replaces the whole composition; `look` keeps the text/layout; `layout` keeps the look/text. */
 export type PresetApplyMode = 'all' | 'look' | 'layout';
 
-const LOOK_KEYS = ['font', 'weight', 'variations', 'size', 'color', 'color2', 'palette', 'outlineColor', 'outlineWidth', 'shadowColor', 'frame', 'frameColor', 'frameWidth', 'framePadding', 'background', 'framePath', 'features'] as const;
+const LOOK_KEYS = ['font', 'weight', 'variations', 'size', 'color', 'color2', 'palette', 'outlineColor', 'outlineWidth', 'shadowColor', 'frame', 'frameColor', 'frameWidth', 'framePadding', 'background', 'framePath', 'features', 'draw', 'ornaments'] as const;
 const LAYOUT_KEYS = ['layout', 'dir', 'lang', 'angle', 'path'] as const;
 
 const presetSpec = (text: string, over: Partial<CalligraphySpec> = {}): CalligraphySpec => ({
@@ -34,6 +34,7 @@ const presetSpec = (text: string, over: Partial<CalligraphySpec> = {}): Calligra
   features: [],
   adjust: [],
   letters: [],
+  marks: [],
   text,
   ...over,
 });
@@ -168,6 +169,8 @@ export function presetFromSpec(name: string, spec: CalligraphySpec, id = newPres
       features: [...spec.features],
       adjust: [...spec.adjust],
       letters: [...spec.letters],
+      marks: [...spec.marks],
+      ornaments: [...spec.ornaments],
     },
   };
 }
@@ -183,6 +186,8 @@ export function applyPreset(current: CalligraphySpec, preset: CalligraphyPreset,
       features: [...preset.spec.features],
       adjust: [...preset.spec.adjust],
       letters: [...preset.spec.letters],
+      marks: [...preset.spec.marks],
+      ornaments: [...preset.spec.ornaments],
     };
   }
   const out: CalligraphySpec = { ...current };
@@ -247,6 +252,12 @@ export function parsePreset(raw: unknown): CalligraphyPreset | null {
     } else if (key === 'letters') {
       if (!Array.isArray(value) || !value.every((a) => a && typeof a === 'object' && ['word', 'letter', 'dx', 'dy', 'scale', 'rotate'].every((k) => typeof (a as Record<string, unknown>)[k] === 'number'))) return null;
       candidate.letters = value as CalligraphySpec['letters'];
+    } else if (key === 'marks') {
+      if (!Array.isArray(value) || !value.every((a) => a && typeof a === 'object' && ['word', 'letter', 'dx', 'dy', 'scale', 'rotate'].every((k) => typeof (a as Record<string, unknown>)[k] === 'number'))) return null;
+      candidate.marks = value as CalligraphySpec['marks'];
+    } else if (key === 'ornaments') {
+      if (!Array.isArray(value) || !value.every((o) => o && typeof o === 'object' && ['id', 'x', 'y', 'scale', 'rotate', 'color', 'opacity', 'layer'].every((k) => typeof (o as Record<string, unknown>)[k] === (k === 'id' || k === 'color' || k === 'layer' ? 'string' : 'number')))) return null;
+      candidate.ornaments = value as CalligraphySpec['ornaments'];
     } else if (Array.isArray(def)) {
       if (Array.isArray(value)) (candidate as unknown as Record<string, unknown>)[key] = value;
     } else if (typeof value === typeof def) {

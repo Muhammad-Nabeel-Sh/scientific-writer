@@ -115,14 +115,16 @@ describe('calligraphy spec (CL3)', () => {
   it('validates path data and reports bad paths and letter references', () => {
     for (const good of ['M0 0L1 1', 'M-5 0Q0 -4 5 0Z', 'M0 0C1 2 3 4 5 6']) expect(isPathData(good), good).toBe(true);
     for (const bad of ['', 'L0 0', 'M0 0 A1 1 0 0 1 2 2', 'M0 0 X1 1', 'M0 0L']) expect(isPathData(bad), bad).toBe(false);
-    const { spec, problems } = parseCalligraphy(`layout: path\npath: L9 9\nletters: 4.0 1 0\n---\nنص`);
+    const { spec, problems } = parseCalligraphy(`layout: path\npath: L9 9\nletters: 4.0 1 0\nmarks: 9.1 0 0\n---\nنص`);
     expect(spec.path).toBe('');
     expect(spec.letters).toEqual([]);
-    expect(problems).toHaveLength(2);
+    expect(spec.marks).toEqual([]);
+    expect(problems).toHaveLength(3);
   });
 
   it('accepts a textless custom frame but still needs text for a plain block', () => {
     expect(parseCalligraphy(`frame: ${CUSTOM_FRAME}\nframePath: M0 0L100 0L100 100Z\n---\n`).problems).toEqual([]);
+    expect(parseCalligraphy('ornaments: star-eight 0 0 1 0 ink 1 front\n---\n').problems).toEqual([]);
     expect(parseCalligraphy('---\n').problems).toHaveLength(1);
   });
 
@@ -143,6 +145,11 @@ describe('calligraphy spec (CL3)', () => {
       outlineWidth: 3.5,
       shadowColor: 'green',
       draw: [{ color: 'accent', d: 'M0 0L10 0L10 2L0 2Z' }],
+      marks: [{ word: 0, letter: 2, dx: 0.1, dy: -0.2, scale: 1.1, rotate: 5 }],
+      ornaments: [
+        { id: 'star-eight', x: 3, y: -1, scale: 0.8, rotate: 15, color: 'gold', opacity: 0.7, layer: 'behind' as const },
+        { id: 'divider-star', x: 0, y: 4, scale: 0.5, rotate: 0, color: '', opacity: 1, layer: 'front' as const },
+      ],
     };
     const body = serializeCalligraphy(spec);
     const parsed = parseCalligraphy(body);
@@ -156,6 +163,11 @@ describe('calligraphy spec (CL3)', () => {
       color2: 'gold',
       palette: ['accent', 'green'],
       draw: [{ color: 'accent', d: 'M0 0L10 0L10 2L0 2Z' }],
+      marks: [{ word: 0, letter: 2, dx: 0.1, dy: -0.2, scale: 1.1, rotate: 5 }],
+      ornaments: [
+        { id: 'star-eight', x: 3, y: -1, scale: 0.8, rotate: 15, color: 'gold', opacity: 0.7, layer: 'behind' as const },
+        { id: 'divider-star', x: 0, y: 4, scale: 0.5, rotate: 0, color: '', opacity: 1, layer: 'front' as const },
+      ],
       outlineColor: '#112233',
       outlineWidth: 3.5,
       shadowColor: 'green',

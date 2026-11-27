@@ -18,7 +18,7 @@ export function calligraphyBlock(content: string): CalligraphyNode {
   const node: CalligraphyNode = { type: 'calligraphy', source, spec, family: getFont(spec.font)?.family };
   const ornament = spec.frame ? getOrnament(spec.frame) : undefined;
   if (ornament?.kind === 'divider') node.svg = dividerSvg(ornament.id, specFrameColor(spec), ornament.labelAr) ?? undefined;
-  else if (spec.text || spec.frame === CUSTOM_FRAME) node.svg = composeNow(spec)?.svg;
+  else if (spec.text || spec.frame === CUSTOM_FRAME || spec.ornaments.length) node.svg = composeNow(spec)?.svg;
   return node;
 }
 
@@ -43,7 +43,7 @@ export async function prepareCalligraphy(markdown: string): Promise<string[]> {
   for (const m of markdown.matchAll(FENCE_RE)) {
     const { spec, problems } = parseCalligraphy(m[3]);
     warnings.push(...problems);
-    if (!spec.text && spec.frame !== CUSTOM_FRAME) continue;
+    if (!spec.text && spec.frame !== CUSTOM_FRAME && !spec.ornaments.length) continue;
     jobs.push(
       composeWhenReady(spec)
         .then((c) => {

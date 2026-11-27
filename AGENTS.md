@@ -230,6 +230,14 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   optional centre/quarter guides; strokes export as SVG and TikZ paths. The
   path layout also offers arch, wave, crescent, diamond, hexagon, oval and
   teardrop templates for shaped text.
+- **Independent marks and ornaments**: `marks:` (`word.letter dx dy scale
+  rotate`) moves a zero-advance diacritic without moving its letter; the
+  Adjust tab writes there when the selected glyph has no advance and marks it
+  as a diacritic. `ornaments:` (`id x y scale rotate color opacity layer`)
+  places a free-standing divider or stamp relative to the composition centre,
+  either behind the frame/text or above the ink; saved named placements live in
+  `{workspace}/ornaments.json` (`ornaments-library.ts`, `ornaments-workspace.ts`).
+  `PLACEABLE_ORNAMENTS` in `ornaments.ts` is the shared id list.
 - **Export**: SVG/PNG at 800/1600/3200 px with white, transparent or paper
   background; copy SVG/PNG/TikZ to the clipboard; save into workspace
   `assets/`; export every calligraphy block in the note.

@@ -37,6 +37,19 @@
     saveCalligraphyHistory,
   } from "$lib/calligraphy-history";
   import { strokeOutline, type DrawPoint } from "$lib/calligraphy/drawing";
+  import {
+    MAX_ORNAMENTS,
+    type OrnamentPlacement,
+  } from "$lib/calligraphy/spec";
+  import { PLACEABLE_ORNAMENTS } from "$lib/calligraphy/ornaments";
+  import {
+    ornamentFromPlacement,
+    type OrnamentPreset,
+  } from "$lib/calligraphy/ornaments-library";
+  import {
+    loadWorkspaceOrnaments,
+    saveWorkspaceOrnaments,
+  } from "$lib/ornaments-workspace";
   import { copyFileToAssets, getWorkspaceDir } from "$lib/fs";
   import { searchQuran, type Verse } from "$lib/quran";
   import {
@@ -298,6 +311,7 @@
   };
   $: composition = composedAt(fence, $calligraphyVersion);
   $: glyphs = composition?.glyphs ?? [];
+  $: glyphAdvances = composition?.glyphAdvances ?? [];
   $: glyphCount = glyphs[word] ?? 0;
   $: pathOk = !spec.path || isPathData(spec.path);
   $: framePathOk = !spec.framePath || isPathData(spec.framePath);
@@ -317,9 +331,82 @@
     );
   $: presetPreviews = presetPreviewsAt(presets, $calligraphyVersion);
 
+  /* CL25: independent ornaments and the workspace ornament library */
+  let ornamentDraft: OrnamentPlacement = {
+    id: "star-eight",
+    x: 0,
+    y: 0,
+    scale: 1,
+    rotate: 0,
+    color: "",
+    opacity: 1,
+    layer: "front",
+  };
+  let ornamentName = "";
+  let ornamentPresets: OrnamentPreset[] = [];
+  let ornamentProblems: string[] = [];
+  let ornamentNotice = "";
+  const ornamentLabel = (id: string) =>
+    PLACEABLE_ORNAMENTS.find((o) => o.id === id)?.labelAr ?? id;
+
+  const addOrnament = () => {
+    if (spec.ornaments.length >= MAX_ORNAMENTS) {
+      ornamentNotice = t("calligraphy.ornamentLimit");
+      return;
+    }
+    set("ornaments", [...spec.ornaments, { ...ornamentDraft }]);
+    ornamentNotice = "";
+  };
+  const removeOrnament = (index: number) =>
+    set(
+      "ornaments",
+      spec.ornaments.filter((_, i) => i !== index),
+    );
+  const editOrnament = (index: number) => {
+    const placement = spec.ornaments[index];
+    if (!placement) return;
+    ornamentDraft = { ...placement };
+    removeOrnament(index);
+  };
+  async function saveOrnamentToLibrary() {
+    const name =
+      ornamentName.trim() ||
+      t("calligraphy.ornamentDefaultName", { n: ornamentPresets.length + 1 });
+    const preset = ornamentFromPlacement(name, { ...ornamentDraft });
+    const next = [...ornamentPresets, preset];
+    try {
+      await saveWorkspaceOrnaments(next);
+      ornamentPresets = next;
+      ornamentProblems = [];
+      ornamentNotice = t("calligraphy.ornamentSaved");
+    } catch (e) {
+      ornamentProblems = [
+        t("calligraphy.presetSaveFailed", { error: errorText(e) }),
+      ];
+    }
+  }
+  function applySavedOrnament(preset: OrnamentPreset) {
+    if (spec.ornaments.length >= MAX_ORNAMENTS) {
+      ornamentNotice = t("calligraphy.ornamentLimit");
+      return;
+    }
+    set("ornaments", [...spec.ornaments, { ...preset.placement }]);
+  }
+  async function deleteSavedOrnament(preset: OrnamentPreset) {
+    const next = ornamentPresets.filter((p) => p.id !== preset.id);
+    try {
+      await saveWorkspaceOrnaments(next);
+      ornamentPresets = next;
+      ornamentProblems = [];
+    } catch (e) {
+      ornamentProblems = [
+        t("calligraphy.presetSaveFailed", { error: errorText(e) }),
+      ];
+    }
+  }
+
   /* CL14: recent compositions */
-  let history: CalligraphyHistoryEntry[] = [];
-  let historyProblems: string[] = [];
+  let history: CalligraphyHistoryEntry[] = [];  let historyProblems: string[] = [];
   let historyNotice = "";
   let compareA = "";
   let compareB = "";
@@ -348,6 +435,9 @@
       features: [...entry.spec.features],
       adjust: [...entry.spec.adjust],
       letters: [...entry.spec.letters],
+      marks: [...entry.spec.marks],
+      draw: [...entry.spec.draw],
+      ornaments: [...entry.spec.ornaments],
     };
     problems = [];
     word = 0;
@@ -380,15 +470,18 @@
 
   onMount(() => {
     void (async () => {
-      const [loaded, saved] = await Promise.all([
+      const [loaded, saved, ornaments] = await Promise.all([
         loadWorkspacePresets(),
         loadCalligraphyHistory(),
+        loadWorkspaceOrnaments(),
       ]);
       if (destroyed) return;
       userPresets = loaded.presets;
       presetProblems = loaded.problems;
       history = saved.entries;
       historyProblems = saved.problems;
+      ornamentPresets = ornaments.presets;
+      ornamentProblems = ornaments.problems;
     })();
   });
   const errorText = (e: unknown) =>
@@ -531,7 +624,7 @@
 
   function quick(q: (typeof QUICK)[number]) {
     problems = [];
-    spec = { ...spec, text: q.text, source: q.source, adjust: [], letters: [] };
+    spec = { ...spec, text: q.text, source: q.source, adjust: [], letters: [], marks: [] };
     sealText = q.text;
     word = 0;
     letter = null;
@@ -568,6 +661,7 @@
       source: quranSource(v.sname, v.ayah),
       adjust: [],
       letters: [],
+      marks: [],
     };
     sealText = text;
     word = 0;
@@ -580,7 +674,11 @@
   $: if (word >= words.length) word = Math.max(0, words.length - 1);
   $: if (letter !== null && letter >= glyphCount) letter = null;
   $: current = spec.adjust.find((a) => a.word === word);
-  $: currentLetter = spec.letters.find(
+  /** Zero-advance glyphs are diacritics, adjusted independently of their letters. */
+  const isMarkGlyph = (w: number, l: number | null) =>
+    l !== null && (glyphAdvances[w]?.[l] ?? 1) === 0;
+  $: selectedIsMark = isMarkGlyph(word, letter);
+  $: currentLetter = (selectedIsMark ? spec.marks : spec.letters).find(
     (a) => a.word === word && a.letter === letter,
   );
 
@@ -602,6 +700,8 @@
 
   function nudgeLetter(dx: number, dy: number, ds: number, dr = 0) {
     if (letter === null) return;
+    const key = isMarkGlyph(word, letter) ? "marks" : "letters";
+    const list = key === "marks" ? spec.marks : spec.letters;
     const a: LetterAdjust = currentLetter ?? {
       word,
       letter,
@@ -618,13 +718,13 @@
       scale: Math.min(5, Math.max(0.2, +(a.scale + ds).toFixed(2))),
       rotate: Math.min(180, Math.max(-180, +(a.rotate + dr).toFixed(1))),
     };
-    const rest = spec.letters.filter(
+    const rest = list.filter(
       (x) => !(x.word === word && x.letter === letter),
     );
     const neutral =
       next.dx === 0 && next.dy === 0 && next.scale === 1 && next.rotate === 0;
     set(
-      "letters",
+      key,
       neutral
         ? rest
         : [...rest, next].sort(
@@ -646,13 +746,16 @@
   const resetLetter = () => {
     if (letter !== null)
       set(
-        "letters",
-        spec.letters.filter((x) => !(x.word === word && x.letter === letter)),
+        selectedIsMark ? "marks" : "letters",
+        (selectedIsMark ? spec.marks : spec.letters).filter(
+          (x) => !(x.word === word && x.letter === letter),
+        ),
       );
   };
   const resetAll = () => {
     set("adjust", []);
     set("letters", []);
+    set("marks", []);
   };
   function setLevel(level: "word" | "letter") {
     editLevel = level;
@@ -728,7 +831,9 @@
       editLevel === "letter" && letter !== null ? "letter" : "word";
     const base =
       kind === "letter"
-        ? spec.letters.find((a) => a.word === word && a.letter === letter)
+        ? (isMarkGlyph(word, letter) ? spec.marks : spec.letters).find(
+            (a) => a.word === word && a.letter === letter,
+          )
         : spec.adjust.find((a) => a.word === word);
     dragging = {
       pointerId: event.pointerId,
@@ -821,7 +926,9 @@
     const d = dragging;
     dragging = null;
     if (d.kind === "letter" && d.letter !== null) {
-      const base = spec.letters.find(
+      const key = isMarkGlyph(d.word, d.letter) ? "marks" : "letters";
+      const list = key === "marks" ? spec.marks : spec.letters;
+      const base = list.find(
         (a) => a.word === d.word && a.letter === d.letter,
       );
       const next: LetterAdjust = {
@@ -832,13 +939,13 @@
         scale: base?.scale ?? 1,
         rotate: base?.rotate ?? 0,
       };
-      const rest = spec.letters.filter(
+      const rest = list.filter(
         (x) => !(x.word === d.word && x.letter === d.letter),
       );
       const neutral =
         next.dx === 0 && next.dy === 0 && next.scale === 1 && next.rotate === 0;
       set(
-        "letters",
+        key,
         neutral
           ? rest
           : [...rest, next].sort(
@@ -1812,6 +1919,206 @@
                 />
               </label>
             {/if}
+            <div class="wide ornaments-box">
+              <span>{t("calligraphy.ornaments")}</span>
+              <p class="hint">{t("calligraphy.ornamentHint")}</p>
+              <div class="grid">
+                <label>
+                  <span>{t("calligraphy.ornamentType")}</span>
+                  <select
+                    value={ornamentDraft.id}
+                    on:change={(e) =>
+                      (ornamentDraft = {
+                        ...ornamentDraft,
+                        id: e.currentTarget.value,
+                      })}
+                  >
+                    {#each PLACEABLE_ORNAMENTS as o}
+                      <option value={o.id}>{o.labelAr}</option>
+                    {/each}
+                  </select>
+                </label>
+                <label>
+                  <span>{t("calligraphy.ornamentColor")}</span>
+                  <select
+                    value={colorChoice(ornamentDraft.color)}
+                    on:change={(e) =>
+                      (ornamentDraft = {
+                        ...ornamentDraft,
+                        color:
+                          e.currentTarget.value === "custom"
+                            ? "#a67c00"
+                            : e.currentTarget.value,
+                      })}
+                  >
+                    <option value="">{t("calligraphy.inkColor")}</option>
+                    {#each Object.keys(NAMED_COLORS) as c}
+                      <option value={c}>{t(COLOR_LABEL[c])}</option>
+                    {/each}
+                    <option value="custom">#…</option>
+                  </select>
+                </label>
+                {#if ornamentDraft.color && !hasNamedColor(ornamentDraft.color)}
+                  <label>
+                    <span>#rrggbb</span>
+                    <input
+                      type="color"
+                      value={ornamentDraft.color}
+                      on:change={(e) =>
+                        (ornamentDraft = {
+                          ...ornamentDraft,
+                          color: e.currentTarget.value,
+                        })}
+                    />
+                  </label>
+                {/if}
+                <label>
+                  <span>{t("calligraphy.ornamentX")}: {ornamentDraft.x}</span>
+                  <input
+                    type="range"
+                    min="-20"
+                    max="20"
+                    step="0.25"
+                    value={ornamentDraft.x}
+                    on:input={(e) =>
+                      (ornamentDraft = {
+                        ...ornamentDraft,
+                        x: Number(e.currentTarget.value),
+                      })}
+                  />
+                </label>
+                <label>
+                  <span>{t("calligraphy.ornamentY")}: {ornamentDraft.y}</span>
+                  <input
+                    type="range"
+                    min="-20"
+                    max="20"
+                    step="0.25"
+                    value={ornamentDraft.y}
+                    on:input={(e) =>
+                      (ornamentDraft = {
+                        ...ornamentDraft,
+                        y: Number(e.currentTarget.value),
+                      })}
+                  />
+                </label>
+                <label>
+                  <span>{t("calligraphy.ornamentScale")}: {ornamentDraft.scale}</span>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="4"
+                    step="0.05"
+                    value={ornamentDraft.scale}
+                    on:input={(e) =>
+                      (ornamentDraft = {
+                        ...ornamentDraft,
+                        scale: Number(e.currentTarget.value),
+                      })}
+                  />
+                </label>
+                <label>
+                  <span>{t("calligraphy.ornamentRotate")}: {ornamentDraft.rotate}</span>
+                  <input
+                    type="range"
+                    min="-180"
+                    max="180"
+                    step="5"
+                    value={ornamentDraft.rotate}
+                    on:input={(e) =>
+                      (ornamentDraft = {
+                        ...ornamentDraft,
+                        rotate: Number(e.currentTarget.value),
+                      })}
+                  />
+                </label>
+                <label>
+                  <span>{t("calligraphy.ornamentOpacity")}: {ornamentDraft.opacity}</span>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="1"
+                    step="0.05"
+                    value={ornamentDraft.opacity}
+                    on:input={(e) =>
+                      (ornamentDraft = {
+                        ...ornamentDraft,
+                        opacity: Number(e.currentTarget.value),
+                      })}
+                  />
+                </label>
+                <label>
+                  <span>{t("calligraphy.ornamentLayer")}</span>
+                  <select
+                    value={ornamentDraft.layer}
+                    on:change={(e) =>
+                      (ornamentDraft = {
+                        ...ornamentDraft,
+                        layer:
+                          e.currentTarget.value === "behind" ? "behind" : "front",
+                      })}
+                  >
+                    <option value="front">{t("calligraphy.ornamentFront")}</option>
+                    <option value="behind">{t("calligraphy.ornamentBehind")}</option>
+                  </select>
+                </label>
+              </div>
+              <div class="row">
+                <button class="chip" on:click={addOrnament}
+                  >{t("calligraphy.addOrnament")}</button
+                >
+                <input
+                  class="ornament-name"
+                  value={ornamentName}
+                  placeholder={t("calligraphy.ornamentName")}
+                  on:input={(e) => (ornamentName = e.currentTarget.value)}
+                />
+                <button class="chip" on:click={saveOrnamentToLibrary}
+                  >{t("calligraphy.saveOrnament")}</button
+                >
+              </div>
+              {#if spec.ornaments.length}
+                <div class="row">
+                  {#each spec.ornaments as placement, i}
+                    <span class="ornament-item">
+                      <button
+                        class="chip"
+                        title={t("calligraphy.editOrnament")}
+                        on:click={() => editOrnament(i)}
+                        >{ornamentLabel(placement.id)}</button
+                      >
+                      <button
+                        class="chip"
+                        aria-label={t("calligraphy.removeOrnament")}
+                        on:click={() => removeOrnament(i)}>✕</button
+                      >
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+              {#if ornamentPresets.length}
+                <div class="row">
+                  <span class="hint">{t("calligraphy.ornamentLibrary")}</span>
+                  {#each ornamentPresets as preset}
+                    <span class="ornament-item">
+                      <button
+                        class="chip"
+                        title={t("calligraphy.applyOrnament")}
+                        on:click={() => applySavedOrnament(preset)}
+                        >{preset.nameAr}</button
+                      >
+                      <button
+                        class="chip"
+                        aria-label={t("calligraphy.deleteOrnament")}
+                        on:click={() => deleteSavedOrnament(preset)}>✕</button
+                      >
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+              {#if ornamentNotice}<p class="hint">{ornamentNotice}</p>{/if}
+              {#each ornamentProblems as problem}<p class="check check-unknown">{problem}</p>{/each}
+            </div>
           </div>
 
           <details class="ink">
@@ -2133,14 +2440,20 @@
                 aria-label={t("calligraphy.letter")}
               >
                 {#each Array(glyphCount) as _glyph, i}
+                  {@const isMark = (glyphAdvances[word]?.[i] ?? 1) === 0}
                   <button
                     role="radio"
                     aria-checked={letter === i}
                     class="chip"
                     class:on={letter === i}
+                    class:mark={isMark}
                     class:adjusted={spec.letters.some(
                       (a) => a.word === word && a.letter === i,
-                    )}
+                    ) ||
+                      spec.marks.some(
+                        (a) => a.word === word && a.letter === i,
+                      )}
+                    title={isMark ? t("calligraphy.mark") : undefined}
                     on:click={() => (letter = i)}>{i + 1}</button
                   >
                 {/each}
@@ -2148,6 +2461,9 @@
                     >{t("calligraphy.loading")}</span
                   >{/if}
               </div>
+              {#if selectedIsMark}
+                <p class="hint">{t("calligraphy.markHint")}</p>
+              {/if}
             {/if}
             <div class="row">
               <button class="chip" on:click={() => move(0, -0.1)}
@@ -2194,12 +2510,17 @@
               </button>
               <button
                 class="chip"
-                disabled={!spec.adjust.length && !spec.letters.length}
+                disabled={!spec.adjust.length && !spec.letters.length && !spec.marks.length}
                 on:click={resetAll}>{t("calligraphy.resetAll")}</button
               >
               {#if spec.letters.length}
                 <button class="chip" on:click={() => set("letters", [])}
                   >{t("calligraphy.resetLetters")}</button
+                >
+              {/if}
+              {#if spec.marks.length}
+                <button class="chip" on:click={() => set("marks", [])}
+                  >{t("calligraphy.resetMarks")}</button
                 >
               {/if}
             </div>
@@ -2514,6 +2835,27 @@
   }
   .chip.adjusted {
     text-decoration: underline dotted;
+  }
+  .chip.mark {
+    font-style: italic;
+    border-bottom: 2px solid var(--accent);
+  }
+  .ornaments-box {
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+    gap: 6px;
+  }
+  .ornament-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .ornament-item .chip:last-child {
+    padding: 3px 6px;
+  }
+  input.ornament-name {
+    flex: 1 1 8rem;
+    min-width: 6rem;
   }
   .fonts {
     display: grid;

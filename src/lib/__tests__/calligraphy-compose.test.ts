@@ -223,6 +223,41 @@ describe('compose', () => {
     expect(c.svg).toContain('fill="#8e244d"');
   });
 
+  it('moves a diacritic independently of its letter', () => {
+    const text = 'بِسْمِ';
+    const base = compose(spec({ text }), shaper)!;
+    const markIndex = base.glyphAdvances[0].findIndex((a) => a === 0);
+    expect(markIndex).toBeGreaterThanOrEqual(0);
+    const letterIndex = base.glyphAdvances[0].findIndex((a) => a !== 0);
+    expect(letterIndex).toBeGreaterThanOrEqual(0);
+    const moved = compose(
+      spec({ text, marks: [{ word: 0, letter: markIndex, dx: 0.2, dy: -0.2, scale: 1.3, rotate: 10 }] }),
+      shaper,
+    )!;
+    const groupAt = (svg: string, index: number) =>
+      svg.match(new RegExp(`data-word="0" data-letter="${index}"><path[^>]* d="([^"]+)"`))?.[1];
+    expect(groupAt(moved.svg, markIndex)).not.toBe(groupAt(base.svg, markIndex));
+    expect(groupAt(moved.svg, letterIndex)).toBe(groupAt(base.svg, letterIndex));
+    // a letter adjustment on the same glyph still applies when no mark adjustment exists
+    const letterMoved = compose(
+      spec({ text, letters: [{ word: 0, letter: markIndex, dx: 0.2, dy: 0, scale: 1, rotate: 0 }] }),
+      shaper,
+    )!;
+    expect(groupAt(letterMoved.svg, markIndex)).not.toBe(groupAt(base.svg, markIndex));
+  });
+
+  it('places independent ornaments behind or above the text and sizes the box', () => {
+    const base = { id: 'star-eight', x: 3, y: 0, scale: 1, rotate: 0, color: '', opacity: 1, layer: 'front' as const };
+    const plain = compose(spec({ text: 'نص' }), shaper)!;
+    const front = compose(spec({ text: 'نص', ornaments: [base] }), shaper)!;
+    const behind = compose(spec({ text: 'نص', ornaments: [{ ...base, layer: 'behind' }] }), shaper)!;
+    expect(front.svg).toContain('class="cali-ornament"');
+    expect(front.width).toBeGreaterThan(plain.width);
+    expect(front.svg.indexOf('cali-ornament')).toBeGreaterThan(front.svg.lastIndexOf('cali-word'));
+    expect(behind.svg.indexOf('cali-ornament')).toBeLessThan(behind.svg.indexOf('cali-word'));
+    expect(behind.svg).toContain('data-ornament="star-eight"');
+  });
+
   it('draws gradient ink, outlines and a shadow', () => {
     const gradient = compose(spec({ color: 'gold', color2: 'accent' }), shaper)!;
     expect(gradient.svg).toContain('<linearGradient id="caliInk');

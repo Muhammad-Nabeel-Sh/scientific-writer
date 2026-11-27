@@ -124,6 +124,13 @@ glyphs need the paint API in CL4 and don't export to LaTeX.
   coalesced events, supports pen/eraser/undo/clear and centre/quarter guides;
   strokes are ordinary SVG/TikZ paths in every export. The path layout adds
   arch, wave, crescent, diamond, hexagon, oval and teardrop templates.
+- **Independent marks and ornaments** (CL25): `marks:` moves a diacritic as its
+  own glyph, so a haraka can sit away from its letter without changing the
+  letter. `ornaments:` places a divider or stamp at an em offset from the
+  composition centre, in front of the ink or behind the text, with its own
+  colour, opacity, scale and rotation; the dialog saves named placements to
+  `{workspace}/ornaments.json` for reuse. Both are plain settings in the fence,
+  so SVG, TikZ and Pandoc exports keep them.
 - **Export**: PNG at 800/1600/3200 px with white, transparent or paper
   background; copy SVG/PNG/TikZ; save into `{workspace}/assets/`; export every
   calligraphy block in the note as an SVG file.

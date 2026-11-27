@@ -43,7 +43,7 @@ describe('calligraphy presets (CL9)', () => {
   });
 
   it('normalizes and round-trips user presets', () => {
-    const user = presetFromSpec('  لوحتي  ', spec({ font: 'naskh', layout: 'circle', letters: [{ word: 0, letter: 0, dx: 1, dy: 0, scale: 1, rotate: 5 }] }), 'preset-test');
+    const user = presetFromSpec('  لوحتي  ', spec({ font: 'naskh', layout: 'circle', letters: [{ word: 0, letter: 0, dx: 1, dy: 0, scale: 1, rotate: 5 }], marks: [{ word: 0, letter: 1, dx: 0, dy: -0.3, scale: 1.2, rotate: 0 }], ornaments: [{ id: 'seal-round', x: 2, y: 2, scale: 0.5, rotate: 0, color: 'gold', opacity: 1, layer: 'front' }] }), 'preset-test');
     const json = serializePresetsFile([...BUILTIN_PRESETS, user]);
     const parsed = parsePresetsFile(json);
     expect(parsed.problems).toEqual([]);

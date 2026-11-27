@@ -27,6 +27,7 @@ export function sealSpec(text: string, mode: SealMode, base: CalligraphySpec): C
     ...base,
     text: clean,
     letters: [],
+    marks: [],
     adjust: [],
     path: '',
     framePath: '',

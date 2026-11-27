@@ -4,7 +4,7 @@
  * its colour, so they print the same on paper in both themes.
  */
 import type { BBox } from './compose';
-import { CUSTOM_FRAME } from './spec';
+import { CUSTOM_FRAME, resolveColor } from './spec';
 
 export interface Ornament {
   id: string;
@@ -275,8 +275,8 @@ export function drawCustomFrame(path: string, box: BBox, color: string, em: numb
   return { svg: `<path fill="none" stroke="${color}" stroke-width="${sw}" d="${d}"/>`, box: outer };
 }
 
-/** A stand-alone divider (one em high, `width` em wide) as a complete SVG. */
-export function dividerSvg(id: string, color: string, label: string): string | null {
+/** A stand-alone divider's inner geometry (100 units per em, 12em × 1em). */
+export function dividerBody(id: string, color: string): { svg: string; width: number; height: number } | null {
   const em = 100;
   const W = 12 * em;
   const cy = em / 2;
@@ -326,5 +326,110 @@ export function dividerSvg(id: string, color: string, label: string): string | n
       dotRing(W / 2, cy, em * 0.48, 16, em * 0.04, color) +
       `<path fill="${color}" d="${starPath(W / 2, cy, em * 0.3)}"/>`;
   } else return null;
-  return `<svg xmlns="http://www.w3.org/2000/svg" class="calligraphy-divider" viewBox="0 0 ${W} ${em}" role="img" aria-label="${label}">${body}</svg>`;
+  return { svg: body, width: W, height: em };
+}
+
+/** A stand-alone divider (one em high, `width` em wide) as a complete SVG. */
+export function dividerSvg(id: string, color: string, label: string): string | null {
+  const body = dividerBody(id, color);
+  if (!body) return null;
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="calligraphy-divider" viewBox="0 0 ${body.width} ${body.height}" role="img" aria-label="${label}">${body.svg}</svg>`;
+}
+
+/* ── Independent ornament layer (CL25) ─────────────────────────────── */
+
+/** Ornaments that can be placed freely inside a composition. */
+export interface PlaceableOrnament {
+  id: string;
+  labelAr: string;
+}
+
+export const PLACEABLE_ORNAMENTS: PlaceableOrnament[] = [
+  { id: 'divider-star', labelAr: 'فاصل بنجمة' },
+  { id: 'divider-knot', labelAr: 'فاصل بعقدة' },
+  { id: 'divider-floral', labelAr: 'فاصل نباتي' },
+  { id: 'divider-geometric', labelAr: 'فاصل هندسي' },
+  { id: 'divider-seal', labelAr: 'فاصل بخاتم' },
+  { id: 'star-eight', labelAr: 'نجمة ثمانية' },
+  { id: 'seal-round', labelAr: 'خاتم دائري' },
+  { id: 'floral-rosette', labelAr: 'وريدة' },
+  { id: 'corner-flourish', labelAr: 'زاوية مزخرفة' },
+];
+
+/**
+ * Geometry in the ornament's own 100-units-per-em space, centred at (0,0).
+ * `width`/`height` are its native size in those units (so 1200 = 12em).
+ */
+export function placeableBody(id: string, color: string): { svg: string; width: number; height: number } | null {
+  const divider = dividerBody(id, color);
+  if (divider) {
+    const w = divider.width * 0.35;
+    const h = divider.height * 0.35;
+    return {
+      svg: `<g transform="scale(0.35) translate(${-divider.width / 2} ${-divider.height / 2})">${divider.svg}</g>`,
+      width: w,
+      height: h,
+    };
+  }
+  if (id === 'star-eight') {
+    return { svg: `<path fill="${color}" d="${starPath(0, 0, 100)}"/>`, width: 200, height: 200 };
+  }
+  if (id === 'seal-round') {
+    const svg =
+      `<circle r="95" fill="none" stroke="${color}" stroke-width="6"/>` +
+      `<circle r="78" fill="none" stroke="${color}" stroke-width="2"/>` +
+      dotRing(0, 0, 86, 24, 3.4, color) +
+      `<path fill="${color}" d="${starPath(0, 0, 46)}"/>`;
+    return { svg, width: 200, height: 200 };
+  }
+  if (id === 'floral-rosette') {
+    const petals: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const px = r1(Math.cos(a) * 58);
+      const py = r1(Math.sin(a) * 58);
+      petals.push(
+        `<ellipse cx="${px}" cy="${py}" rx="34" ry="17" transform="rotate(${r1((a * 180) / Math.PI)} ${px} ${py})" fill="none" stroke="${color}" stroke-width="5"/>`,
+      );
+    }
+    return { svg: `${petals.join('')}<circle r="18" fill="${color}"/>`, width: 200, height: 200 };
+  }
+  if (id === 'corner-flourish') {
+    const svg =
+      `<path d="M-96 -96 Q-96 -20 -20 -96 Z" fill="none" stroke="${color}" stroke-width="6"/>` +
+      `<path d="M-96 -96 Q-96 40 40 -96" fill="none" stroke="${color}" stroke-width="3"/>` +
+      `<path d="M-70 -70 Q-70 -34 -34 -70" fill="none" stroke="${color}" stroke-width="3"/>` +
+      `<circle cx="-96" cy="-96" r="9" fill="${color}"/>` +
+      `<circle cx="-20" cy="-96" r="5" fill="${color}"/><circle cx="-96" cy="-20" r="5" fill="${color}"/>`;
+    return { svg, width: 200, height: 200 };
+  }
+  return null;
+}
+
+/**
+ * One placed ornament as SVG, with the composition-space extent it adds to the
+ * bounding box. `cx`/`cy` are the composition centre and `ink` the fallback colour.
+ */
+export function ornamentPlacementSvg(
+  placement: { id: string; x: number; y: number; scale: number; rotate: number; color: string; opacity: number; layer: string },
+  cx: number,
+  cy: number,
+  em: number,
+  ink: string,
+): { svg: string; px: number; py: number; ex: number; ey: number; behind: boolean } | null {
+  const color = resolveColor(placement.color) ?? ink;
+  const body = placeableBody(placement.id, color);
+  if (!body) return null;
+  const k = (em / 100) * placement.scale;
+  const px = cx + placement.x * em;
+  const py = cy + placement.y * em;
+  const rad = (placement.rotate * Math.PI) / 180;
+  const w = body.width * k;
+  const h = body.height * k;
+  const ex = Math.abs((w / 2) * Math.cos(rad)) + Math.abs((h / 2) * Math.sin(rad));
+  const ey = Math.abs((w / 2) * Math.sin(rad)) + Math.abs((h / 2) * Math.cos(rad));
+  const svg =
+    `<g class="cali-ornament" data-ornament="${placement.id}" opacity="${placement.opacity}" ` +
+    `transform="translate(${r1(px)} ${r1(py)}) rotate(${r1(placement.rotate)}) scale(${k.toFixed(5)})">${body.svg}</g>`;
+  return { svg, px, py, ex, ey, behind: placement.layer === 'behind' };
 }

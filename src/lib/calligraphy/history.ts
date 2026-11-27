@@ -40,7 +40,7 @@ export function historyAdd(
     id: `hist-${at.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     name: name.trim() || historyName(spec),
     at,
-    spec: { ...spec, variations: { ...spec.variations }, palette: [...spec.palette], draw: [...spec.draw], features: [...spec.features], adjust: [...spec.adjust], letters: [...spec.letters] },
+    spec: { ...spec, variations: { ...spec.variations }, palette: [...spec.palette], draw: [...spec.draw], features: [...spec.features], adjust: [...spec.adjust], letters: [...spec.letters], marks: [...spec.marks], ornaments: [...spec.ornaments] },
   };
   return [entry, ...rest].slice(0, HISTORY_LIMIT);
 }
