@@ -9,14 +9,33 @@
   import { createEventDispatcher, onDestroy, onMount, tick } from "svelte";
   import { t, type MessageKey } from "$lib/i18n";
   import { sanitizeHtml } from "$lib/sanitize";
-  import { listFonts, getFont, shapeFontId, groupFonts, AXIS_LABELS } from "$lib/calligraphy";
+  import {
+    listFonts,
+    getFont,
+    shapeFontId,
+    groupFonts,
+    AXIS_LABELS,
+  } from "$lib/calligraphy";
   import { calligraphyHtml } from "$lib/calligraphy/render";
   import { calligraphyFences } from "$lib/calligraphy/export";
   import { calligraphyToTikz } from "$lib/calligraphy/latex-tikz";
   import { featureGroups, featureInfo } from "$lib/calligraphy/feature-info";
-  import { SEAL_MODES, SEAL_LABELS, sealSpec, sealName, type SealMode } from "$lib/calligraphy/seal";
-  import { historyAdd, historyRemove, type CalligraphyHistoryEntry } from "$lib/calligraphy/history";
-  import { loadCalligraphyHistory, saveCalligraphyHistory } from "$lib/calligraphy-history";
+  import {
+    SEAL_MODES,
+    SEAL_LABELS,
+    sealSpec,
+    sealName,
+    type SealMode,
+  } from "$lib/calligraphy/seal";
+  import {
+    historyAdd,
+    historyRemove,
+    type CalligraphyHistoryEntry,
+  } from "$lib/calligraphy/history";
+  import {
+    loadCalligraphyHistory,
+    saveCalligraphyHistory,
+  } from "$lib/calligraphy-history";
   import { copyFileToAssets, getWorkspaceDir } from "$lib/fs";
   import { searchQuran, type Verse } from "$lib/quran";
   import {
@@ -28,7 +47,12 @@
     isUnshapeable,
     retryEngine,
   } from "$lib/calligraphy/engine";
-  import { CUSTOM_FRAME, ORNAMENTS, dividerSvg, getOrnament } from "$lib/calligraphy/ornaments";
+  import {
+    CUSTOM_FRAME,
+    ORNAMENTS,
+    dividerSvg,
+    getOrnament,
+  } from "$lib/calligraphy/ornaments";
   import {
     DEFAULT_SPEC,
     DIRECTIONS,
@@ -52,7 +76,13 @@
     type LetterAdjust,
     type WordAdjust,
   } from "$lib/calligraphy/spec";
-  import { checkCalligraphySource, quranSource, sourceLabel, withoutDiacritics, type CalligraphyQuranCheck } from "$lib/calligraphy/quran-check";
+  import {
+    checkCalligraphySource,
+    quranSource,
+    sourceLabel,
+    withoutDiacritics,
+    type CalligraphyQuranCheck,
+  } from "$lib/calligraphy/quran-check";
   import {
     BUILTIN_PRESETS,
     applyPreset,
@@ -60,7 +90,10 @@
     type CalligraphyPreset,
     type PresetApplyMode,
   } from "$lib/calligraphy/presets";
-  import { loadWorkspacePresets, saveWorkspacePresets } from "$lib/calligraphy-presets";
+  import {
+    loadWorkspacePresets,
+    saveWorkspacePresets,
+  } from "$lib/calligraphy-presets";
 
   /** Fence content of the block being edited; empty for a new block. */
   export let content = "";
@@ -68,7 +101,8 @@
   export let pos: number | undefined = undefined;
   export let insertAtCursor: (text: string) => void;
   /** Replace the block at `pos`; false when it is gone (then it is inserted instead). */
-  export let updateAt: ((pos: number, content: string) => boolean) | undefined = undefined;
+  export let updateAt: ((pos: number, content: string) => boolean) | undefined =
+    undefined;
   /** The note's Markdown, for "export all calligraphy blocks". */
   export let noteContent = "";
   /** Bibliography keys in the workspace, for `source: bib <key>` checking. */
@@ -140,7 +174,10 @@
     rtl: "calligraphy.dirRtl",
     ltr: "calligraphy.dirLtr",
   };
-  const FEATURE_KIND_LABEL: Record<"ligature" | "contextual" | "stylistic" | "alternate" | "other", MessageKey> = {
+  const FEATURE_KIND_LABEL: Record<
+    "ligature" | "contextual" | "stylistic" | "alternate" | "other",
+    MessageKey
+  > = {
     ligature: "calligraphy.featureLigature",
     contextual: "calligraphy.featureContextual",
     stylistic: "calligraphy.featureStylistic",
@@ -155,14 +192,29 @@
     blue: "calligraphy.colorBlue",
   };
   const QUICK: { label: MessageKey; text: string; source: string }[] = [
-    { label: "calligraphy.basmala", text: "بسم الله الرحمن الرحيم", source: quranSource("الفاتحة", 1) },
-    { label: "calligraphy.hamdala", text: "الحمد لله رب العالمين", source: quranSource("الفاتحة", 2) },
-    { label: "calligraphy.salawat", text: "اللهم صل على محمد وعلى آل محمد", source: "" },
+    {
+      label: "calligraphy.basmala",
+      text: "بسم الله الرحمن الرحيم",
+      source: quranSource("الفاتحة", 1),
+    },
+    {
+      label: "calligraphy.hamdala",
+      text: "الحمد لله رب العالمين",
+      source: quranSource("الفاتحة", 2),
+    },
+    {
+      label: "calligraphy.salawat",
+      text: "اللهم صل على محمد وعلى آل محمد",
+      source: "",
+    },
   ];
   const PATH_EXAMPLES: { label: MessageKey; d: string }[] = [
     { label: "calligraphy.pathArch", d: "M-5 0 Q0 -4 5 0" },
     { label: "calligraphy.pathWave", d: "M-5 0 C-3 -2 -1 2 1 0 S3 -2 5 0" },
-    { label: "calligraphy.pathCrescent", d: "M-4 0 C-2 -4 2 -4 4 0 C2 -2 -2 -2 -4 0 Z" },
+    {
+      label: "calligraphy.pathCrescent",
+      d: "M-4 0 C-2 -4 2 -4 4 0 C2 -2 -2 -2 -4 0 Z",
+    },
   ];
 
   const fontAt = (id: string, _version: number) => getFont(id);
@@ -171,6 +223,7 @@
   $: familyGroups = fontGroupsAt($calligraphyVersion);
   $: offered = font?.features ?? [];
   $: featureList = featureGroups(offered);
+  $: featureShown = hoveredFeature ?? featureList[0]?.tags[0] ?? null;
   $: extraAxes = (font?.axes ?? []).filter((axis) => axis.tag !== "wght");
   $: coverageWarning = !font?.coverage
     ? ""
@@ -182,15 +235,22 @@
           ? t("calligraphy.coverageNoLatin")
           : "";
   // a variable font exposes its real axis; a static font with a bold file offers 400/700
-  $: weightAxis = font?.axes?.find((axis) => axis.tag === "wght") ??
-    (font?.boldFile ? { tag: "wght", min: 400, default: 400, max: 700 } : undefined);
+  $: weightAxis =
+    font?.axes?.find((axis) => axis.tag === "wght") ??
+    (font?.boldFile
+      ? { tag: "wght", min: 400, default: 400, max: 700 }
+      : undefined);
   $: weightStep = font?.axes?.some((axis) => axis.tag === "wght")
-    ? Math.max(1, Math.round(((weightAxis?.max ?? 700) - (weightAxis?.min ?? 400)) / 100))
+    ? Math.max(
+        1,
+        Math.round(((weightAxis?.max ?? 700) - (weightAxis?.min ?? 400)) / 100),
+      )
     : 300;
   $: words = specWords(spec.text);
   $: fence = serializeCalligraphy(spec);
   // the drawing; $calligraphyVersion redraws it when the engine or font has loaded
-  const draw = (src: string, _version: number) => sanitizeHtml(calligraphyHtml(src));
+  const draw = (src: string, _version: number) =>
+    sanitizeHtml(calligraphyHtml(src));
   $: preview = draw(fence, $calligraphyVersion);
   $: drawnAsText = preview.includes('data-state="text"');
   // the drawing can stay the same text while the engine learns the font cannot be shaped
@@ -198,7 +258,9 @@
   const unshapeableAt = (id: string, _version: number) => isUnshapeable(id);
   $: missingFont = missingFontAt(spec.font, $calligraphyVersion);
   $: activeFont = shapeFontId(spec);
-  $: textOnly = drawnAsText && (unshapeableAt(activeFont, $calligraphyVersion) || missingFont);
+  $: textOnly =
+    drawnAsText &&
+    (unshapeableAt(activeFont, $calligraphyVersion) || missingFont);
   const retry = () => retryEngine();
 
   /* glyph counts per word (letter-level selection) */
@@ -220,9 +282,14 @@
   let presetProblems: string[] = [];
   let presetNotice = "";
   let presetName = "";
-  $: presets = [...BUILTIN_PRESETS, ...userPresets.filter((p) => !BUILTIN_PRESETS.some((b) => b.id === p.id))];
+  $: presets = [
+    ...BUILTIN_PRESETS,
+    ...userPresets.filter((p) => !BUILTIN_PRESETS.some((b) => b.id === p.id)),
+  ];
   const presetPreviewsAt = (list: CalligraphyPreset[], _version: number) =>
-    list.map((p) => sanitizeHtml(calligraphyHtml(serializeCalligraphy(p.spec))));
+    list.map((p) =>
+      sanitizeHtml(calligraphyHtml(serializeCalligraphy(p.spec))),
+    );
   $: presetPreviews = presetPreviewsAt(presets, $calligraphyVersion);
 
   /* CL14: recent compositions */
@@ -231,7 +298,9 @@
   let historyNotice = "";
   let compareA = "";
   let compareB = "";
-  $: historyPreviews = history.map((e) => sanitizeHtml(calligraphyHtml(serializeCalligraphy(e.spec))));
+  $: historyPreviews = history.map((e) =>
+    sanitizeHtml(calligraphyHtml(serializeCalligraphy(e.spec))),
+  );
   $: compareAIndex = history.findIndex((e) => e.id === compareA);
   $: compareBIndex = history.findIndex((e) => e.id === compareB);
   async function rememberHistory(source: CalligraphySpec, name?: string) {
@@ -240,11 +309,21 @@
       await saveCalligraphyHistory(history);
       if (!destroyed) historyNotice = t("calligraphy.historySaved");
     } catch (e) {
-      if (!destroyed) historyProblems = [t("calligraphy.presetSaveFailed", { error: errorText(e) })];
+      if (!destroyed)
+        historyProblems = [
+          t("calligraphy.presetSaveFailed", { error: errorText(e) }),
+        ];
     }
   }
   function restoreHistory(entry: CalligraphyHistoryEntry) {
-    spec = { ...entry.spec, variations: { ...entry.spec.variations }, palette: [...entry.spec.palette], features: [...entry.spec.features], adjust: [...entry.spec.adjust], letters: [...entry.spec.letters] };
+    spec = {
+      ...entry.spec,
+      variations: { ...entry.spec.variations },
+      palette: [...entry.spec.palette],
+      features: [...entry.spec.features],
+      adjust: [...entry.spec.adjust],
+      letters: [...entry.spec.letters],
+    };
     problems = [];
     word = 0;
     letter = null;
@@ -257,7 +336,9 @@
     try {
       await saveCalligraphyHistory(history);
     } catch (e) {
-      historyProblems = [t("calligraphy.presetSaveFailed", { error: errorText(e) })];
+      historyProblems = [
+        t("calligraphy.presetSaveFailed", { error: errorText(e) }),
+      ];
     }
   }
   async function clearHistory() {
@@ -266,13 +347,18 @@
     try {
       await saveCalligraphyHistory(history);
     } catch (e) {
-      historyProblems = [t("calligraphy.presetSaveFailed", { error: errorText(e) })];
+      historyProblems = [
+        t("calligraphy.presetSaveFailed", { error: errorText(e) }),
+      ];
     }
   }
 
   onMount(() => {
     void (async () => {
-      const [loaded, saved] = await Promise.all([loadWorkspacePresets(), loadCalligraphyHistory()]);
+      const [loaded, saved] = await Promise.all([
+        loadWorkspacePresets(),
+        loadCalligraphyHistory(),
+      ]);
       if (destroyed) return;
       userPresets = loaded.presets;
       presetProblems = loaded.problems;
@@ -280,7 +366,8 @@
       historyProblems = saved.problems;
     })();
   });
-  const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const errorText = (e: unknown) =>
+    e instanceof Error ? e.message : String(e);
 
   function applyPresetToSpec(preset: CalligraphyPreset, mode: PresetApplyMode) {
     problems = [];
@@ -299,7 +386,9 @@
       presetProblems = check.problems;
       return;
     }
-    const name = presetName.trim() || t("calligraphy.presetDefaultName", { n: userPresets.length + 1 });
+    const name =
+      presetName.trim() ||
+      t("calligraphy.presetDefaultName", { n: userPresets.length + 1 });
     const preset = presetFromSpec(name, check.spec);
     const next = [...userPresets, preset];
     try {
@@ -309,7 +398,9 @@
       presetNotice = t("calligraphy.presetSaved", { name: preset.nameAr });
       presetProblems = [];
     } catch (e) {
-      presetProblems = [t("calligraphy.presetSaveFailed", { error: errorText(e) })];
+      presetProblems = [
+        t("calligraphy.presetSaveFailed", { error: errorText(e) }),
+      ];
     }
   }
 
@@ -321,7 +412,9 @@
       presetNotice = "";
       presetProblems = [];
     } catch (e) {
-      presetProblems = [t("calligraphy.presetSaveFailed", { error: errorText(e) })];
+      presetProblems = [
+        t("calligraphy.presetSaveFailed", { error: errorText(e) }),
+      ];
     }
   }
 
@@ -337,7 +430,10 @@
     const seq = ++checkSeq;
     checkTimer = setTimeout(async () => {
       try {
-        const r = await checkCalligraphySource({ source, text }, { bibKeys: keys });
+        const r = await checkCalligraphySource(
+          { source, text },
+          { bibKeys: keys },
+        );
         if (!destroyed && seq === checkSeq) check = r;
       } catch {
         if (!destroyed && seq === checkSeq) check = "unknown";
@@ -353,7 +449,10 @@
     window.removeEventListener("pointercancel", dragEnd);
   });
 
-  function set<K extends keyof CalligraphySpec>(key: K, value: CalligraphySpec[K]) {
+  function set<K extends keyof CalligraphySpec>(
+    key: K,
+    value: CalligraphySpec[K],
+  ) {
     problems = [];
     if (key === "text") {
       const count = specWords(String(value)).length;
@@ -372,10 +471,20 @@
     const next = getFont(id);
     const axis = next?.axes?.find((a) => a.tag === "wght");
     const range = axis ?? (next?.boldFile ? { min: 400, max: 700 } : undefined);
-    const weight = range ? Math.min(range.max, Math.max(range.min, spec.weight)) : 400;
+    const weight = range
+      ? Math.min(range.max, Math.max(range.min, spec.weight))
+      : 400;
     const tags = new Set((next?.axes ?? []).map((a) => a.tag));
-    const variations = Object.fromEntries(Object.entries(spec.variations).filter(([tag]) => tags.has(tag)));
-    spec = { ...spec, font: id, weight, variations, features: spec.features.filter((f) => next?.features?.includes(f)) };
+    const variations = Object.fromEntries(
+      Object.entries(spec.variations).filter(([tag]) => tags.has(tag)),
+    );
+    spec = {
+      ...spec,
+      font: id,
+      weight,
+      variations,
+      features: spec.features.filter((f) => next?.features?.includes(f)),
+    };
   }
 
   function setAxis(tag: string, value: number) {
@@ -387,7 +496,12 @@
   }
 
   function toggleFeature(tag: string) {
-    set("features", spec.features.includes(tag) ? spec.features.filter((f) => f !== tag) : [...spec.features, tag]);
+    set(
+      "features",
+      spec.features.includes(tag)
+        ? spec.features.filter((f) => f !== tag)
+        : [...spec.features, tag],
+    );
   }
 
   function quick(q: (typeof QUICK)[number]) {
@@ -406,20 +520,30 @@
     word = 0;
     letter = null;
     presetName = sealName(sealMode);
-    sealNotice = t("calligraphy.sealGenerated", { mode: SEAL_LABELS[sealMode] });
+    sealNotice = t("calligraphy.sealGenerated", {
+      mode: SEAL_LABELS[sealMode],
+    });
     void rememberHistory(spec, sealName(sealMode));
   }
 
   /* CL14: Quran picker */
   function quranSearch(event: Event & { currentTarget: HTMLInputElement }) {
     quranQuery = event.currentTarget.value;
-    quranResults = quranQuery.trim() ? searchQuran(quranQuery).slice(0, 12) : [];
+    quranResults = quranQuery.trim()
+      ? searchQuran(quranQuery).slice(0, 12)
+      : [];
   }
 
   function useVerse(v: Verse) {
     problems = [];
     const text = quranKeepDiacritics ? v.text : withoutDiacritics(v.text);
-    spec = { ...spec, text, source: quranSource(v.sname, v.ayah), adjust: [], letters: [] };
+    spec = {
+      ...spec,
+      text,
+      source: quranSource(v.sname, v.ayah),
+      adjust: [],
+      letters: [],
+    };
     sealText = text;
     word = 0;
     letter = null;
@@ -431,7 +555,9 @@
   $: if (word >= words.length) word = Math.max(0, words.length - 1);
   $: if (letter !== null && letter >= glyphCount) letter = null;
   $: current = spec.adjust.find((a) => a.word === word);
-  $: currentLetter = spec.letters.find((a) => a.word === word && a.letter === letter);
+  $: currentLetter = spec.letters.find(
+    (a) => a.word === word && a.letter === letter,
+  );
 
   function nudge(dx: number, dy: number, ds: number) {
     const a: WordAdjust = current ?? { word, dx: 0, dy: 0, scale: 1 };
@@ -443,12 +569,22 @@
     };
     const rest = spec.adjust.filter((x) => x.word !== word);
     const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1;
-    set("adjust", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word));
+    set(
+      "adjust",
+      neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word),
+    );
   }
 
   function nudgeLetter(dx: number, dy: number, ds: number, dr = 0) {
     if (letter === null) return;
-    const a: LetterAdjust = currentLetter ?? { word, letter, dx: 0, dy: 0, scale: 1, rotate: 0 };
+    const a: LetterAdjust = currentLetter ?? {
+      word,
+      letter,
+      dx: 0,
+      dy: 0,
+      scale: 1,
+      rotate: 0,
+    };
     const next: LetterAdjust = {
       word,
       letter,
@@ -457,9 +593,19 @@
       scale: Math.min(5, Math.max(0.2, +(a.scale + ds).toFixed(2))),
       rotate: Math.min(180, Math.max(-180, +(a.rotate + dr).toFixed(1))),
     };
-    const rest = spec.letters.filter((x) => !(x.word === word && x.letter === letter));
-    const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1 && next.rotate === 0;
-    set("letters", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word || x.letter - y.letter));
+    const rest = spec.letters.filter(
+      (x) => !(x.word === word && x.letter === letter),
+    );
+    const neutral =
+      next.dx === 0 && next.dy === 0 && next.scale === 1 && next.rotate === 0;
+    set(
+      "letters",
+      neutral
+        ? rest
+        : [...rest, next].sort(
+            (x, y) => x.word - y.word || x.letter - y.letter,
+          ),
+    );
   }
 
   function move(dx: number, dy: number, ds = 0, dr = 0) {
@@ -467,9 +613,17 @@
     else if (!dr) nudge(dx, dy, ds);
   }
 
-  const resetWord = () => set("adjust", spec.adjust.filter((x) => x.word !== word));
+  const resetWord = () =>
+    set(
+      "adjust",
+      spec.adjust.filter((x) => x.word !== word),
+    );
   const resetLetter = () => {
-    if (letter !== null) set("letters", spec.letters.filter((x) => !(x.word === word && x.letter === letter)));
+    if (letter !== null)
+      set(
+        "letters",
+        spec.letters.filter((x) => !(x.word === word && x.letter === letter)),
+      );
   };
   const resetAll = () => {
     set("adjust", []);
@@ -505,10 +659,13 @@
   function previewEmPerPx(): number {
     const svg = previewEl?.querySelector("svg");
     if (!svg) return 0;
-    const vb = svg.getAttribute("viewBox")?.split(/[\s,]+/).map(Number);
+    const vb = svg
+      .getAttribute("viewBox")
+      ?.split(/[\s,]+/)
+      .map(Number);
     const rect = svg.getBoundingClientRect();
     if (!vb || vb.length !== 4 || !rect.width) return 0;
-    return (vb[2] / rect.width) / (font?.unitsPerEm ?? 1000);
+    return vb[2] / rect.width / (font?.unitsPerEm ?? 1000);
   }
 
   /** Select the word/letter under the pointer (letter click also switches to letter level). */
@@ -541,10 +698,12 @@
     if (!words.length) return;
     const emPerPx = previewEmPerPx();
     if (!emPerPx) return;
-    const kind: "word" | "letter" = editLevel === "letter" && letter !== null ? "letter" : "word";
-    const base = kind === "letter"
-      ? spec.letters.find((a) => a.word === word && a.letter === letter)
-      : spec.adjust.find((a) => a.word === word);
+    const kind: "word" | "letter" =
+      editLevel === "letter" && letter !== null ? "letter" : "word";
+    const base =
+      kind === "letter"
+        ? spec.letters.find((a) => a.word === word && a.letter === letter)
+        : spec.adjust.find((a) => a.word === word);
     dragging = {
       pointerId: event.pointerId,
       kind,
@@ -568,7 +727,10 @@
   }
 
   /** Screen-space movement → composition units (undo the whole-turn angle). */
-  function toCompositionDelta(sx: number, sy: number): { x: number; y: number } {
+  function toCompositionDelta(
+    sx: number,
+    sy: number,
+  ): { x: number; y: number } {
     const rad = (spec.angle * Math.PI) / 180;
     const c = Math.cos(rad);
     const s = Math.sin(rad);
@@ -577,9 +739,15 @@
 
   function draggedGroup(): SVGGElement | null {
     if (!dragging || !previewEl) return null;
-    const wordEl = previewEl.querySelector(`g.cali-word[data-word="${dragging.word}"]`) as SVGGElement | null;
+    const wordEl = previewEl.querySelector(
+      `g.cali-word[data-word="${dragging.word}"]`,
+    ) as SVGGElement | null;
     if (dragging.kind === "letter" && dragging.letter !== null) {
-      return (wordEl?.querySelector(`g.cali-letter[data-letter="${dragging.letter}"]`) as SVGGElement | null) ?? null;
+      return (
+        (wordEl?.querySelector(
+          `g.cali-letter[data-letter="${dragging.letter}"]`,
+        ) as SVGGElement | null) ?? null
+      );
     }
     return wordEl;
   }
@@ -590,10 +758,19 @@
     const sx = (dragging.lastX - dragging.startX) * dragging.emPerPx;
     const sy = (dragging.lastY - dragging.startY) * dragging.emPerPx;
     const delta = toCompositionDelta(sx, sy);
-    dragging.currentDx = +Math.min(50, Math.max(-50, dragging.dx + delta.x)).toFixed(2);
-    dragging.currentDy = +Math.min(50, Math.max(-50, dragging.dy + delta.y)).toFixed(2);
+    dragging.currentDx = +Math.min(
+      50,
+      Math.max(-50, dragging.dx + delta.x),
+    ).toFixed(2);
+    dragging.currentDy = +Math.min(
+      50,
+      Math.max(-50, dragging.dy + delta.y),
+    ).toFixed(2);
     const upem = font?.unitsPerEm ?? 1000;
-    draggedGroup()?.setAttribute("transform", `translate(${(sx * upem).toFixed(2)} ${(sy * upem).toFixed(2)})`);
+    draggedGroup()?.setAttribute(
+      "transform",
+      `translate(${(sx * upem).toFixed(2)} ${(sy * upem).toFixed(2)})`,
+    );
   }
 
   function dragMove(event: PointerEvent) {
@@ -618,17 +795,44 @@
     const d = dragging;
     dragging = null;
     if (d.kind === "letter" && d.letter !== null) {
-      const base = spec.letters.find((a) => a.word === d.word && a.letter === d.letter);
-      const next: LetterAdjust = { word: d.word, letter: d.letter, dx: d.currentDx, dy: d.currentDy, scale: base?.scale ?? 1, rotate: base?.rotate ?? 0 };
-      const rest = spec.letters.filter((x) => !(x.word === d.word && x.letter === d.letter));
-      const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1 && next.rotate === 0;
-      set("letters", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word || x.letter - y.letter));
+      const base = spec.letters.find(
+        (a) => a.word === d.word && a.letter === d.letter,
+      );
+      const next: LetterAdjust = {
+        word: d.word,
+        letter: d.letter,
+        dx: d.currentDx,
+        dy: d.currentDy,
+        scale: base?.scale ?? 1,
+        rotate: base?.rotate ?? 0,
+      };
+      const rest = spec.letters.filter(
+        (x) => !(x.word === d.word && x.letter === d.letter),
+      );
+      const neutral =
+        next.dx === 0 && next.dy === 0 && next.scale === 1 && next.rotate === 0;
+      set(
+        "letters",
+        neutral
+          ? rest
+          : [...rest, next].sort(
+              (x, y) => x.word - y.word || x.letter - y.letter,
+            ),
+      );
     } else {
       const base = spec.adjust.find((a) => a.word === d.word);
-      const next: WordAdjust = { word: d.word, dx: d.currentDx, dy: d.currentDy, scale: base?.scale ?? 1 };
+      const next: WordAdjust = {
+        word: d.word,
+        dx: d.currentDx,
+        dy: d.currentDy,
+        scale: base?.scale ?? 1,
+      };
       const rest = spec.adjust.filter((x) => x.word !== d.word);
       const neutral = next.dx === 0 && next.dy === 0 && next.scale === 1;
-      set("adjust", neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word));
+      set(
+        "adjust",
+        neutral ? rest : [...rest, next].sort((x, y) => x.word - y.word),
+      );
     }
     window.removeEventListener("pointermove", dragMove);
     window.removeEventListener("pointerup", dragEnd);
@@ -650,21 +854,36 @@
   }
 
   /** Mark the selected word/letter on the rendered SVG (after @html updates). */
-  function markSelection(_html: string, w: number, l: number | null, _version: number) {
+  function markSelection(
+    _html: string,
+    w: number,
+    l: number | null,
+    _version: number,
+  ) {
     void tick().then(() => {
       if (!previewEl) return;
-      for (const g of previewEl.querySelectorAll("g[data-picked]")) g.removeAttribute("data-picked");
+      for (const g of previewEl.querySelectorAll("g[data-picked]"))
+        g.removeAttribute("data-picked");
       const wordEl = previewEl.querySelector(`g.cali-word[data-word="${w}"]`);
       wordEl?.setAttribute("data-picked", "word");
-      if (l !== null) wordEl?.querySelector(`g.cali-letter[data-letter="${l}"]`)?.setAttribute("data-picked", "letter");
+      if (l !== null)
+        wordEl
+          ?.querySelector(`g.cali-letter[data-letter="${l}"]`)
+          ?.setAttribute("data-picked", "letter");
     });
   }
   $: markSelection(preview, word, letter, $calligraphyVersion);
 
   /* Standalone SVG/PNG and workspace exports */
-  $: exportable = preview.includes("<svg") && !drawnAsText && !$calligraphyError;
+  $: exportable =
+    preview.includes("<svg") && !drawnAsText && !$calligraphyError;
   function fileStemOf(text: string): string {
-    const stem = text.trim().replace(/[\r\n]+/g, " ").replace(/[\\/:*?"<>|]+/g, "").replace(/[.\s]+$/, "").slice(0, 40);
+    const stem = text
+      .trim()
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[\\/:*?"<>|]+/g, "")
+      .replace(/[.\s]+$/, "")
+      .slice(0, 40);
     return stem || "calligraphy";
   }
   const fileStem = () => fileStemOf(spec.text);
@@ -681,10 +900,18 @@
   async function exportSvg() {
     const composition = await composeWhenReady(spec);
     if (!composition?.svg) return;
-    download(new Blob([composition.svg], { type: "image/svg+xml;charset=utf-8" }), `${fileStem()}.svg`);
+    download(
+      new Blob([composition.svg], { type: "image/svg+xml;charset=utf-8" }),
+      `${fileStem()}.svg`,
+    );
   }
 
-  async function rasterizePng(svg: string, width: number, height: number, background: typeof pngBackground): Promise<Blob | null> {
+  async function rasterizePng(
+    svg: string,
+    width: number,
+    height: number,
+    background: typeof pngBackground,
+  ): Promise<Blob | null> {
     const svgBlob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(svgBlob);
     try {
@@ -705,7 +932,9 @@
         ctx.fillRect(0, 0, width, height);
       }
       ctx.drawImage(image, 0, 0, width, height);
-      return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      return await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/png"),
+      );
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -714,7 +943,10 @@
   async function pngBlob(): Promise<Blob | null> {
     const composition = await composeWhenReady(spec);
     if (!composition?.svg) return null;
-    const height = Math.max(200, Math.round((pngWidth * composition.height) / composition.width));
+    const height = Math.max(
+      200,
+      Math.round((pngWidth * composition.height) / composition.width),
+    );
     return rasterizePng(composition.svg, pngWidth, height, pngBackground);
   }
 
@@ -740,8 +972,11 @@
   async function copyPng() {
     try {
       const blob = await pngBlob();
-      if (!blob || typeof ClipboardItem === "undefined") throw new Error("clipboard");
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      if (!blob || typeof ClipboardItem === "undefined")
+        throw new Error("clipboard");
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": blob }),
+      ]);
       exportNotice = t("calligraphy.copied");
     } catch {
       exportNotice = t("calligraphy.copyFailed");
@@ -771,7 +1006,9 @@
       const saved = await copyFileToAssets(workspace, name, Array.from(bytes));
       exportNotice = t("calligraphy.assetSaved", { name: saved });
     } catch (e) {
-      exportNotice = t("calligraphy.assetFailed", { error: e instanceof Error ? e.message : String(e) });
+      exportNotice = t("calligraphy.assetFailed", {
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
   }
 
@@ -782,14 +1019,24 @@
       const parsed = parseCalligraphy(content);
       if (!parsed.spec.text.trim() && !isOrnamentOnly(parsed.spec)) continue;
       const ornament = getOrnament(parsed.spec.frame);
-      const svg = ornament?.kind === "divider"
-        ? dividerSvg(ornament.id, specFrameColor(parsed.spec), ornament.labelAr)
-        : (await composeWhenReady(parsed.spec))?.svg;
+      const svg =
+        ornament?.kind === "divider"
+          ? dividerSvg(
+              ornament.id,
+              specFrameColor(parsed.spec),
+              ornament.labelAr,
+            )
+          : (await composeWhenReady(parsed.spec))?.svg;
       if (!svg) continue;
       count++;
-      download(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), `${fileStemOf(parsed.spec.text || ornament?.labelAr || "calligraphy")}-${i + 1}.svg`);
+      download(
+        new Blob([svg], { type: "image/svg+xml;charset=utf-8" }),
+        `${fileStemOf(parsed.spec.text || ornament?.labelAr || "calligraphy")}-${i + 1}.svg`,
+      );
     }
-    exportNotice = count ? t("calligraphy.exportedAll", { count }) : t("calligraphy.noCalligraphyBlocks");
+    exportNotice = count
+      ? t("calligraphy.exportedAll", { count })
+      : t("calligraphy.noCalligraphyBlocks");
   }
 
   function save() {
@@ -797,8 +1044,13 @@
       problems = [`لغة غير صالحة: ${spec.lang}`];
       return;
     }
-    if (spec.text.length > MAX_CALLIGRAPHY_CHARS || specWords(spec.text).length > MAX_CALLIGRAPHY_WORDS) {
-      problems = [`النص أطول من الحد المسموح (${MAX_CALLIGRAPHY_WORDS} كلمة / ${MAX_CALLIGRAPHY_CHARS} حرف)`];
+    if (
+      spec.text.length > MAX_CALLIGRAPHY_CHARS ||
+      specWords(spec.text).length > MAX_CALLIGRAPHY_WORDS
+    ) {
+      problems = [
+        `النص أطول من الحد المسموح (${MAX_CALLIGRAPHY_WORDS} كلمة / ${MAX_CALLIGRAPHY_CHARS} حرف)`,
+      ];
       return;
     }
     if (!spec.text.trim() && !isOrnamentOnly(spec)) return;
@@ -826,484 +1078,857 @@
     differs: "calligraphy.sourceDiffers",
     unknown: "calligraphy.sourceUnknown",
   };
-  const colorChoice = (value: string) => (value === "" ? "" : hasNamedColor(value) ? value : "custom");
+  const colorChoice = (value: string) =>
+    value === "" ? "" : hasNamedColor(value) ? value : "custom";
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="dialog-overlay" on:click={() => dispatch("close")} on:keydown role="presentation">
+<div
+  class="dialog-overlay"
+  on:click={() => dispatch("close")}
+  on:keydown
+  role="presentation"
+>
   <!-- svelte-ignore a11y_interactive_supports_focus -->
-  <div class="dialog calligraphy-dialog" on:click|stopPropagation on:keydown role="dialog" aria-label={t(editing ? "calligraphy.editTitle" : "calligraphy.dialogTitle")}>
+  <div
+    class="dialog calligraphy-dialog"
+    on:click|stopPropagation
+    on:keydown
+    role="dialog"
+    aria-label={t(
+      editing ? "calligraphy.editTitle" : "calligraphy.dialogTitle",
+    )}
+  >
     <h3>{t(editing ? "calligraphy.editTitle" : "calligraphy.dialogTitle")}</h3>
 
     <div class="body">
       <div class="controls">
-        <div class="tabs" role="tablist" aria-label={t("calligraphy.dialogTitle")}>
+        <div
+          class="tabs"
+          role="tablist"
+          aria-label={t("calligraphy.dialogTitle")}
+        >
           {#each TABS as item (item.id)}
-            <button role="tab" aria-selected={tab === item.id} class:on={tab === item.id} on:click={() => (tab = item.id)}>{t(item.label)}</button>
+            <button
+              role="tab"
+              aria-selected={tab === item.id}
+              class:on={tab === item.id}
+              on:click={() => (tab = item.id)}>{t(item.label)}</button
+            >
           {/each}
         </div>
         {#if problems.length}
-          <p class="check check-unknown" aria-live="polite">{problems.join(" · ")}</p>
+          <p class="check check-unknown" aria-live="polite">
+            {problems.join(" · ")}
+          </p>
         {/if}
 
+        <div class="tab-scroll">
         {#if tab === "library"}
-        <details class="presets" open>
-          <summary>{t("calligraphy.presets")}</summary>
-          <p class="hint">{t("calligraphy.presetHint")}</p>
-          <div class="preset-grid">
-            {#each presets as p, i (p.id)}
-              <div class="preset">
-                <div class="preset-thumb" title={t("calligraphy.presetPreview")}>{@html presetPreviews[i]}</div>
-                <div class="preset-name">
-                  {p.nameAr}
-                  {#if p.builtin}<span class="badge">{t("calligraphy.presetBuiltin")}</span>{/if}
-                </div>
-                <div class="row">
-                  <button class="chip" on:click={() => applyPresetToSpec(p, "all")}>{t("calligraphy.presetAll")}</button>
-                  <button class="chip" on:click={() => applyPresetToSpec(p, "look")}>{t("calligraphy.presetLook")}</button>
-                  <button class="chip" on:click={() => applyPresetToSpec(p, "layout")}>{t("calligraphy.presetLayout")}</button>
-                  {#if !p.builtin}
-                    <button class="chip" on:click={() => removePreset(p)}>{t("calligraphy.presetDelete")}</button>
-                  {/if}
-                </div>
-              </div>
-            {/each}
-          </div>
-          <div class="row preset-save">
-            <input value={presetName} placeholder={t("calligraphy.presetName")} on:input={(e) => (presetName = e.currentTarget.value)} />
-            <button class="chip" on:click={savePreset}>{t("calligraphy.presetSave")}</button>
-          </div>
-          {#if presetNotice}<p class="check check-ok" aria-live="polite">{presetNotice}</p>{/if}
-          {#if presetProblems.length}<p class="check check-unknown">{presetProblems.join(" · ")}</p>{/if}
-          {#if !userPresets.length && !presetProblems.length}<p class="hint">{t("calligraphy.presetsEmpty")}</p>{/if}
-        </details>
-
-        <details class="history">
-          <summary>{t("calligraphy.history")}</summary>
-          {#if history.length}
+          <details class="presets" open>
+            <summary>{t("calligraphy.presets")}</summary>
+            <p class="hint">{t("calligraphy.presetHint")}</p>
             <div class="preset-grid">
-              {#each history as e, i (e.id)}
+              {#each presets as p, i (p.id)}
                 <div class="preset">
-                  <div class="preset-thumb">{@html historyPreviews[i]}</div>
-                  <div class="preset-name">{e.name}</div>
+                  <div
+                    class="preset-thumb"
+                    title={t("calligraphy.presetPreview")}
+                  >
+                    {@html presetPreviews[i]}
+                  </div>
+                  <div class="preset-name">
+                    {p.nameAr}
+                    {#if p.builtin}<span class="badge"
+                        >{t("calligraphy.presetBuiltin")}</span
+                      >{/if}
+                  </div>
                   <div class="row">
-                    <button class="chip" on:click={() => restoreHistory(e)}>{t("calligraphy.historyRestore")}</button>
-                    <button class="chip" on:click={() => deleteHistory(e)}>{t("calligraphy.historyDelete")}</button>
+                    <button
+                      class="chip"
+                      on:click={() => applyPresetToSpec(p, "all")}
+                      >{t("calligraphy.presetAll")}</button
+                    >
+                    <button
+                      class="chip"
+                      on:click={() => applyPresetToSpec(p, "look")}
+                      >{t("calligraphy.presetLook")}</button
+                    >
+                    <button
+                      class="chip"
+                      on:click={() => applyPresetToSpec(p, "layout")}
+                      >{t("calligraphy.presetLayout")}</button
+                    >
+                    {#if !p.builtin}
+                      <button class="chip" on:click={() => removePreset(p)}
+                        >{t("calligraphy.presetDelete")}</button
+                      >
+                    {/if}
                   </div>
                 </div>
               {/each}
             </div>
-            <div class="field">
-              <span>{t("calligraphy.historyCompare")}</span>
-              <div class="row">
-                <select bind:value={compareA} aria-label={t("calligraphy.historyA")}>
-                  <option value="">{t("calligraphy.historyA")}</option>
-                  {#each history as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
-                </select>
-                <select bind:value={compareB} aria-label={t("calligraphy.historyB")}>
-                  <option value="">{t("calligraphy.historyB")}</option>
-                  {#each history as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
-                </select>
-              </div>
-              {#if compareAIndex >= 0 && compareBIndex >= 0}
-                <div class="compare-grid">
-                  <div class="preset-thumb">{@html historyPreviews[compareAIndex]}</div>
-                  <div class="preset-thumb">{@html historyPreviews[compareBIndex]}</div>
-                </div>
-              {/if}
+            <div class="row preset-save">
+              <input
+                value={presetName}
+                placeholder={t("calligraphy.presetName")}
+                on:input={(e) => (presetName = e.currentTarget.value)}
+              />
+              <button class="chip" on:click={savePreset}
+                >{t("calligraphy.presetSave")}</button
+              >
             </div>
-            <div class="row">
-              <button class="chip" on:click={clearHistory}>{t("calligraphy.historyClear")}</button>
-            </div>
-          {:else}
-            <p class="hint">{t("calligraphy.historyEmpty")}</p>
-          {/if}
-          {#if historyNotice}<p class="hint" aria-live="polite">{historyNotice}</p>{/if}
-          {#if historyProblems.length}<p class="check check-unknown">{historyProblems.join(" · ")}</p>{/if}
-        </details>
+            {#if presetNotice}<p class="check check-ok" aria-live="polite">
+                {presetNotice}
+              </p>{/if}
+            {#if presetProblems.length}<p class="check check-unknown">
+                {presetProblems.join(" · ")}
+              </p>{/if}
+            {#if !userPresets.length && !presetProblems.length}<p class="hint">
+                {t("calligraphy.presetsEmpty")}
+              </p>{/if}
+          </details>
 
+          <details class="history">
+            <summary>{t("calligraphy.history")}</summary>
+            {#if history.length}
+              <div class="preset-grid">
+                {#each history as e, i (e.id)}
+                  <div class="preset">
+                    <div class="preset-thumb">{@html historyPreviews[i]}</div>
+                    <div class="preset-name">{e.name}</div>
+                    <div class="row">
+                      <button class="chip" on:click={() => restoreHistory(e)}
+                        >{t("calligraphy.historyRestore")}</button
+                      >
+                      <button class="chip" on:click={() => deleteHistory(e)}
+                        >{t("calligraphy.historyDelete")}</button
+                      >
+                    </div>
+                  </div>
+                {/each}
+              </div>
+              <div class="field">
+                <span>{t("calligraphy.historyCompare")}</span>
+                <div class="row">
+                  <select
+                    bind:value={compareA}
+                    aria-label={t("calligraphy.historyA")}
+                  >
+                    <option value="">{t("calligraphy.historyA")}</option>
+                    {#each history as e (e.id)}<option value={e.id}
+                        >{e.name}</option
+                      >{/each}
+                  </select>
+                  <select
+                    bind:value={compareB}
+                    aria-label={t("calligraphy.historyB")}
+                  >
+                    <option value="">{t("calligraphy.historyB")}</option>
+                    {#each history as e (e.id)}<option value={e.id}
+                        >{e.name}</option
+                      >{/each}
+                  </select>
+                </div>
+                {#if compareAIndex >= 0 && compareBIndex >= 0}
+                  <div class="compare-grid">
+                    <div class="preset-thumb">
+                      {@html historyPreviews[compareAIndex]}
+                    </div>
+                    <div class="preset-thumb">
+                      {@html historyPreviews[compareBIndex]}
+                    </div>
+                  </div>
+                {/if}
+              </div>
+              <div class="row">
+                <button class="chip" on:click={clearHistory}
+                  >{t("calligraphy.historyClear")}</button
+                >
+              </div>
+            {:else}
+              <p class="hint">{t("calligraphy.historyEmpty")}</p>
+            {/if}
+            {#if historyNotice}<p class="hint" aria-live="polite">
+                {historyNotice}
+              </p>{/if}
+            {#if historyProblems.length}<p class="check check-unknown">
+                {historyProblems.join(" · ")}
+              </p>{/if}
+          </details>
         {/if}
 
         {#if tab === "content"}
-        <label>
-          <span>{t("calligraphy.text")}</span>
-          <textarea dir={spec.dir} rows="2" value={spec.text} title={t("calligraphy.textHint")} on:input={(e) => set("text", e.currentTarget.value)}></textarea>
-        </label>
-        <div class="row" role="group" aria-label={t("calligraphy.quick")}>
-          {#each QUICK as q}
-            <button class="chip" on:click={() => quick(q)}>{t(q.label)}</button>
-          {/each}
-        </div>
-
-        <details class="seal">
-          <summary>{t("calligraphy.sealGenerator")}</summary>
-          <p class="hint">{t("calligraphy.sealHint")}</p>
           <label>
-            <span>{t("calligraphy.sealText")}</span>
-            <input value={sealText} dir={spec.dir} on:input={(e) => { sealTouched = true; sealText = e.currentTarget.value; }} />
+            <span>{t("calligraphy.text")}</span>
+            <textarea
+              dir={spec.dir}
+              rows="2"
+              value={spec.text}
+              title={t("calligraphy.textHint")}
+              on:input={(e) => set("text", e.currentTarget.value)}></textarea>
           </label>
-          <div class="row" role="radiogroup" aria-label={t("calligraphy.sealGenerator")}>
-            {#each SEAL_MODES as m}
-              <button role="radio" aria-checked={sealMode === m} class="chip" class:on={sealMode === m} on:click={() => (sealMode = m)}>{SEAL_LABELS[m]}</button>
+          <div class="row" role="group" aria-label={t("calligraphy.quick")}>
+            {#each QUICK as q}
+              <button class="chip" on:click={() => quick(q)}
+                >{t(q.label)}</button
+              >
             {/each}
           </div>
-          <div class="row">
-            <button class="chip" disabled={!sealText.trim()} on:click={generateSeal}>{t("calligraphy.generateSeal")}</button>
-          </div>
-          {#if sealNotice}<p class="hint" aria-live="polite">{sealNotice}</p>{/if}
-        </details>
 
+          <details class="seal">
+            <summary>{t("calligraphy.sealGenerator")}</summary>
+            <p class="hint">{t("calligraphy.sealHint")}</p>
+            <label>
+              <span>{t("calligraphy.sealText")}</span>
+              <input
+                value={sealText}
+                dir={spec.dir}
+                on:input={(e) => {
+                  sealTouched = true;
+                  sealText = e.currentTarget.value;
+                }}
+              />
+            </label>
+            <div
+              class="row"
+              role="radiogroup"
+              aria-label={t("calligraphy.sealGenerator")}
+            >
+              {#each SEAL_MODES as m}
+                <button
+                  role="radio"
+                  aria-checked={sealMode === m}
+                  class="chip"
+                  class:on={sealMode === m}
+                  on:click={() => (sealMode = m)}>{SEAL_LABELS[m]}</button
+                >
+              {/each}
+            </div>
+            <div class="row">
+              <button
+                class="chip"
+                disabled={!sealText.trim()}
+                on:click={generateSeal}>{t("calligraphy.generateSeal")}</button
+              >
+            </div>
+            {#if sealNotice}<p class="hint" aria-live="polite">
+                {sealNotice}
+              </p>{/if}
+          </details>
         {/if}
 
         {#if tab === "font"}
-        <div class="field">
-          <span>{t("calligraphy.font")}</span>
-          {#each familyGroups as group (group.family)}
-            <div class="font-family">
-              <span class="family-label">{group.labelAr} · {group.family}</span>
-              <div class="fonts" role="radiogroup" aria-label={group.labelAr}>
-                {#each group.fonts as f (f.id)}
-                  <button role="radio" aria-checked={spec.font === f.id} class:on={spec.font === f.id} on:click={() => pickFont(f.id)} title={f.labelAr}>
-                    <span class="sample" style="font-family: '{f.family}'">{f.labelAr}</span>
-                    <span class="face-badges">
-                      {#if f.boldFile}<span class="face-badge">{t("calligraphy.faceBold")}</span>{/if}
-                      {#if f.axes?.length}<span class="face-badge">{t("calligraphy.faceVariable")}</span>{/if}
-                      {#if f.workspace}<span class="face-badge">{t("calligraphy.faceWorkspace")}</span>{/if}
-                    </span>
-                  </button>
-                {/each}
-              </div>
-            </div>
-          {/each}
-          {#if coverageWarning}<p class="check check-unknown">{coverageWarning}</p>{/if}
-        </div>
-
-        <div class="grid">
-          {#if weightAxis}
-            <label>
-              <span>{t("calligraphy.weight")}: {spec.weight}</span>
-              <input
-                type="range"
-                min={weightAxis.min}
-                max={weightAxis.max}
-                step={weightStep}
-                value={spec.weight}
-                on:input={(e) => set("weight", Number(e.currentTarget.value))}
-              />
-              <div class="row">
-                <button class="chip" class:on={spec.weight === weightAxis.default} on:click={() => set("weight", weightAxis.default)}>{t("calligraphy.axisRegular")}</button>
-                {#if weightAxis.max > weightAxis.default}
-                  <button class="chip" class:on={spec.weight === weightAxis.max} on:click={() => set("weight", weightAxis.max)}>{t("calligraphy.axisBold")}</button>
-                {/if}
-              </div>
-            </label>
-          {/if}
-          {#each extraAxes as axis (axis.tag)}
-            <label>
-              <span>{AXIS_LABELS[axis.tag] ?? axis.tag} ({axis.tag}): {spec.variations[axis.tag] ?? axis.default}</span>
-              <input
-                type="range"
-                min={axis.min}
-                max={axis.max}
-                step={Math.max(0.1, +(((axis.max - axis.min) / 100).toFixed(2)))}
-                value={spec.variations[axis.tag] ?? axis.default}
-                on:input={(e) => setAxis(axis.tag, Number(e.currentTarget.value))}
-              />
-            </label>
-          {/each}
-          {#if extraAxes.length && Object.keys(spec.variations).length}
-            <div class="row wide">
-              <button class="chip" on:click={() => set("variations", {})}>{t("calligraphy.axisReset")}</button>
-            </div>
-          {/if}
-        </div>
-
-        {/if}
-
-        {#if tab === "format"}
-        <div class="field">
-          <span>{t("calligraphy.layout")}</span>
-          <div class="row" role="radiogroup" aria-label={t("calligraphy.layout")}>
-            {#each LAYOUTS as l}
-              <button role="radio" aria-checked={spec.layout === l} class="chip" class:on={spec.layout === l} on:click={() => set("layout", l)}>{t(LAYOUT_LABEL[l])}</button>
-            {/each}
-          </div>
-        </div>
-
-        {#if spec.layout === "path"}
-          <label>
-            <span>{t("calligraphy.path")}</span>
-            <textarea class="code" dir="ltr" rows="2" value={spec.path} title={t("calligraphy.pathHint")} on:input={(e) => set("path", e.currentTarget.value)}></textarea>
-          </label>
-          <div class="row">
-            {#each PATH_EXAMPLES as ex}
-              <button class="chip" on:click={() => set("path", ex.d)}>{t(ex.label)}</button>
-            {/each}
-          </div>
-          {#if !pathOk}<p class="check check-unknown">{t("calligraphy.pathInvalid")}</p>{/if}
-        {/if}
-
-        <div class="field">
-          <span>{t("calligraphy.direction")}</span>
-          <div class="row" role="radiogroup" aria-label={t("calligraphy.direction")}>
-            {#each DIRECTIONS as d}
-              <button role="radio" aria-checked={spec.dir === d} class="chip" class:on={spec.dir === d} on:click={() => set("dir", d)}>{t(DIR_LABEL[d])}</button>
-            {/each}
-          </div>
-        </div>
-
-        <label>
-          <span>{t("calligraphy.language")}</span>
-          <input dir="ltr" value={spec.lang} placeholder="ar / fa / ur" title={t("calligraphy.languageHint")} on:input={(e) => set("lang", e.currentTarget.value.trim())} />
-        </label>
-
-        <div class="grid">
-          <label>
-            <span>{t("calligraphy.size")}: {spec.size}</span>
-            <input type="range" min="10" max="100" step="5" value={spec.size} on:input={(e) => set("size", Number(e.currentTarget.value))} />
-          </label>
-          <label>
-            <span>{t("calligraphy.angle")}: {spec.angle}°</span>
-            <input type="range" min="-360" max="360" step="5" value={spec.angle} on:input={(e) => set("angle", Number(e.currentTarget.value))} />
-          </label>
-          <label>
-            <span>{t("calligraphy.color")}</span>
-            <select value={colorChoice(spec.color)} on:change={(e) => set("color", e.currentTarget.value === "custom" ? "#5d4037" : e.currentTarget.value)}>
-              {#each Object.keys(NAMED_COLORS) as c}
-                <option value={c}>{t(COLOR_LABEL[c])}</option>
-              {/each}
-              <option value="custom">#…</option>
-            </select>
-          </label>
-          {#if !hasNamedColor(spec.color)}
-            <label>
-              <span>#rrggbb</span>
-              <input type="color" value={spec.color} on:change={(e) => set("color", e.currentTarget.value)} />
-            </label>
-          {/if}
-          <label>
-            <span>{t("calligraphy.frame")}</span>
-            <select value={spec.frame} on:change={(e) => set("frame", e.currentTarget.value)}>
-              <option value="">{t("calligraphy.frameNone")}</option>
-              {#each frames as o}
-                <option value={o.id}>{o.labelAr}</option>
-              {/each}
-              <option value={CUSTOM_FRAME}>{t("calligraphy.frameCustom")}</option>
-              {#if spec.frame && spec.frame !== CUSTOM_FRAME && !frames.some((o) => o.id === spec.frame)}
-                <option value={spec.frame}>{spec.frame}</option>
-              {/if}
-            </select>
-          </label>
-          {#if spec.frame}
-            <label>
-              <span>{t("calligraphy.frameColor")}</span>
-              <select value={colorChoice(spec.frameColor)} on:change={(e) => set("frameColor", e.currentTarget.value === "custom" ? "#a67c00" : e.currentTarget.value)}>
-                <option value="">{t("calligraphy.frameColorInk")}</option>
-                {#each Object.keys(NAMED_COLORS) as c}
-                  <option value={c}>{t(COLOR_LABEL[c])}</option>
-                {/each}
-                <option value="custom">#…</option>
-              </select>
-            </label>
-            {#if spec.frameColor && !hasNamedColor(spec.frameColor)}
-              <label>
-                <span>#rrggbb</span>
-                <input type="color" value={spec.frameColor} on:change={(e) => set("frameColor", e.currentTarget.value)} />
-              </label>
-            {/if}
-            <label>
-              <span>{t("calligraphy.frameWidth")}: {spec.frameWidth}</span>
-              <input type="range" min="0.5" max="8" step="0.5" value={spec.frameWidth} on:input={(e) => set("frameWidth", Number(e.currentTarget.value))} />
-            </label>
-            <label>
-              <span>{t("calligraphy.framePadding")}: {spec.framePadding}</span>
-              <input type="range" min="0" max="2" step="0.05" value={spec.framePadding} on:input={(e) => set("framePadding", Number(e.currentTarget.value))} />
-            </label>
-          {/if}
-          {#if spec.frame === CUSTOM_FRAME}
-            <label class="wide">
-              <span>{t("calligraphy.framePath")}</span>
-              <textarea class="code" dir="ltr" rows="2" value={spec.framePath} title={t("calligraphy.framePathHint")} on:input={(e) => set("framePath", e.currentTarget.value)}></textarea>
-            </label>
-            {#if !framePathOk}<p class="check check-unknown">{t("calligraphy.framePathInvalid")}</p>{/if}
-          {/if}
-          <label>
-            <span>{t("calligraphy.background")}</span>
-            <select value={colorChoice(spec.background)} on:change={(e) => set("background", e.currentTarget.value === "custom" ? "#fdf6df" : e.currentTarget.value)}>
-              <option value="">{t("calligraphy.backgroundNone")}</option>
-              {#each Object.keys(NAMED_COLORS) as c}
-                <option value={c}>{t(COLOR_LABEL[c])}</option>
-              {/each}
-              <option value="custom">#…</option>
-            </select>
-          </label>
-          {#if spec.background && !hasNamedColor(spec.background)}
-            <label>
-              <span>#rrggbb</span>
-              <input type="color" value={spec.background} on:change={(e) => set("background", e.currentTarget.value)} />
-            </label>
-          {/if}
-        </div>
-
-        <details class="ink">
-          <summary>{t("calligraphy.advancedInk")}</summary>
-          <div class="grid">
-            <label>
-              <span>{t("calligraphy.color2")}</span>
-              <select value={colorChoice(spec.color2)} on:change={(e) => set("color2", e.currentTarget.value === "custom" ? "#a67c00" : e.currentTarget.value)}>
-                <option value="">{t("calligraphy.color2None")}</option>
-                {#each Object.keys(NAMED_COLORS) as c}
-                  <option value={c}>{t(COLOR_LABEL[c])}</option>
-                {/each}
-                <option value="custom">#…</option>
-              </select>
-            </label>
-            {#if spec.color2 && !hasNamedColor(spec.color2)}
-              <label>
-                <span>#rrggbb</span>
-                <input type="color" value={spec.color2} on:change={(e) => set("color2", e.currentTarget.value)} />
-              </label>
-            {/if}
-            <label class="wide">
-              <span>{t("calligraphy.palette")}</span>
-              <input dir="ltr" value={spec.palette.join(" ")} placeholder="accent gold" title={t("calligraphy.paletteHint")} on:change={(e) => {
-                const colors = e.currentTarget.value.split(/[\s,]+/).filter((c) => hasNamedColor(c) || /^#[0-9a-fA-F]{6}$/.test(c)).slice(0, 8);
-                set("palette", colors);
-              }} />
-            </label>
-            <label>
-              <span>{t("calligraphy.outline")}</span>
-              <select value={colorChoice(spec.outlineColor)} on:change={(e) => set("outlineColor", e.currentTarget.value === "custom" ? "#1a1a1a" : e.currentTarget.value)}>
-                <option value="">{t("calligraphy.outlineNone")}</option>
-                {#each Object.keys(NAMED_COLORS) as c}
-                  <option value={c}>{t(COLOR_LABEL[c])}</option>
-                {/each}
-                <option value="custom">#…</option>
-              </select>
-            </label>
-            {#if spec.outlineColor && !hasNamedColor(spec.outlineColor)}
-              <label>
-                <span>#rrggbb</span>
-                <input type="color" value={spec.outlineColor} on:change={(e) => set("outlineColor", e.currentTarget.value)} />
-              </label>
-            {/if}
-            {#if spec.outlineColor}
-              <label>
-                <span>{t("calligraphy.outlineWidth")}: {spec.outlineWidth}</span>
-                <input type="range" min="0.5" max="10" step="0.5" value={spec.outlineWidth} on:input={(e) => set("outlineWidth", Number(e.currentTarget.value))} />
-              </label>
-            {/if}
-            <label>
-              <span>{t("calligraphy.shadow")}</span>
-              <select value={colorChoice(spec.shadowColor)} on:change={(e) => set("shadowColor", e.currentTarget.value === "custom" ? "#8a6d3b" : e.currentTarget.value)}>
-                <option value="">{t("calligraphy.shadowNone")}</option>
-                {#each Object.keys(NAMED_COLORS) as c}
-                  <option value={c}>{t(COLOR_LABEL[c])}</option>
-                {/each}
-                <option value="custom">#…</option>
-              </select>
-            </label>
-            {#if spec.shadowColor && !hasNamedColor(spec.shadowColor)}
-              <label>
-                <span>#rrggbb</span>
-                <input type="color" value={spec.shadowColor} on:change={(e) => set("shadowColor", e.currentTarget.value)} />
-              </label>
-            {/if}
-          </div>
-        </details>
-
-        {/if}
-
-        {#if tab === "font"}
-        {#if offered.length}
           <div class="field">
-            <span>{t("calligraphy.features")}</span>
-            <p class="hint">{t("calligraphy.featureHint")}</p>
-            {#each featureList as group (group.key)}
-              <div class="feature-group">
-                <span class="feature-group-label">{t(FEATURE_KIND_LABEL[group.key])}</span>
-                <div class="row">
-                  {#each group.tags as tag}
-                    {@const info = featureInfo(tag)}
+            <span>{t("calligraphy.font")}</span>
+            {#each familyGroups as group (group.family)}
+              <div class="font-family">
+                <span class="family-label"
+                  >{group.labelAr} · {group.family}</span
+                >
+                <div class="fonts" role="radiogroup" aria-label={group.labelAr}>
+                  {#each group.fonts as f (f.id)}
                     <button
-                      class="chip feature-chip"
-                      aria-pressed={spec.features.includes(tag)}
-                      class:on={spec.features.includes(tag)}
-                      title={`${info.descriptionAr}${info.defaultOn ? ` · ${t("calligraphy.defaultOn")}` : ""}`}
-                      on:mouseenter={() => (hoveredFeature = tag)}
-                      on:focus={() => (hoveredFeature = tag)}
-                      on:mouseleave={() => (hoveredFeature = null)}
-                      on:blur={() => (hoveredFeature = null)}
-                      on:click={() => toggleFeature(tag)}
+                      role="radio"
+                      aria-checked={spec.font === f.id}
+                      class:on={spec.font === f.id}
+                      on:click={() => pickFont(f.id)}
+                      title={f.labelAr}
                     >
-                      <span>{info.labelAr}</span>
-                      <span class="mono tag">{tag}</span>
-                      {#if info.defaultOn}<span class="default-dot" aria-hidden="true"></span>{/if}
+                      <span class="sample" style="font-family: '{f.family}'"
+                        >{f.labelAr}</span
+                      >
+                      <span class="face-badges">
+                        {#if f.boldFile}<span class="face-badge"
+                            >{t("calligraphy.faceBold")}</span
+                          >{/if}
+                        {#if f.axes?.length}<span class="face-badge"
+                            >{t("calligraphy.faceVariable")}</span
+                          >{/if}
+                        {#if f.workspace}<span class="face-badge"
+                            >{t("calligraphy.faceWorkspace")}</span
+                          >{/if}
+                      </span>
                     </button>
                   {/each}
                 </div>
               </div>
             {/each}
-            {#if hoveredFeature}
-              <p class="hint" aria-live="polite">{featureInfo(hoveredFeature).descriptionAr}{featureInfo(hoveredFeature).defaultOn ? ` · ${t("calligraphy.defaultOn")}` : ""}</p>
-              <p class="feature-preview" dir={spec.dir} style={`font-family: '${font?.family ?? "serif"}'; font-feature-settings: "${hoveredFeature}" 1`}>{spec.text.slice(0, 80)}</p>
+            {#if coverageWarning}<p class="check check-unknown">
+                {coverageWarning}
+              </p>{/if}
+          </div>
+
+          <div class="grid">
+            {#if weightAxis}
+              <label>
+                <span>{t("calligraphy.weight")}: {spec.weight}</span>
+                <input
+                  type="range"
+                  min={weightAxis.min}
+                  max={weightAxis.max}
+                  step={weightStep}
+                  value={spec.weight}
+                  on:input={(e) => set("weight", Number(e.currentTarget.value))}
+                />
+                <div class="row">
+                  <button
+                    class="chip"
+                    class:on={spec.weight === weightAxis.default}
+                    on:click={() => set("weight", weightAxis.default)}
+                    >{t("calligraphy.axisRegular")}</button
+                  >
+                  {#if weightAxis.max > weightAxis.default}
+                    <button
+                      class="chip"
+                      class:on={spec.weight === weightAxis.max}
+                      on:click={() => set("weight", weightAxis.max)}
+                      >{t("calligraphy.axisBold")}</button
+                    >
+                  {/if}
+                </div>
+              </label>
+            {/if}
+            {#each extraAxes as axis (axis.tag)}
+              <label>
+                <span
+                  >{AXIS_LABELS[axis.tag] ?? axis.tag} ({axis.tag}): {spec
+                    .variations[axis.tag] ?? axis.default}</span
+                >
+                <input
+                  type="range"
+                  min={axis.min}
+                  max={axis.max}
+                  step={Math.max(
+                    0.1,
+                    +((axis.max - axis.min) / 100).toFixed(2),
+                  )}
+                  value={spec.variations[axis.tag] ?? axis.default}
+                  on:input={(e) =>
+                    setAxis(axis.tag, Number(e.currentTarget.value))}
+                />
+              </label>
+            {/each}
+            {#if extraAxes.length && Object.keys(spec.variations).length}
+              <div class="row wide">
+                <button class="chip" on:click={() => set("variations", {})}
+                  >{t("calligraphy.axisReset")}</button
+                >
+              </div>
             {/if}
           </div>
         {/if}
+
+        {#if tab === "format"}
+          <div class="field">
+            <span>{t("calligraphy.layout")}</span>
+            <div
+              class="row"
+              role="radiogroup"
+              aria-label={t("calligraphy.layout")}
+            >
+              {#each LAYOUTS as l}
+                <button
+                  role="radio"
+                  aria-checked={spec.layout === l}
+                  class="chip"
+                  class:on={spec.layout === l}
+                  on:click={() => set("layout", l)}>{t(LAYOUT_LABEL[l])}</button
+                >
+              {/each}
+            </div>
+          </div>
+
+          {#if spec.layout === "path"}
+            <label>
+              <span>{t("calligraphy.path")}</span>
+              <textarea
+                class="code"
+                dir="ltr"
+                rows="2"
+                value={spec.path}
+                title={t("calligraphy.pathHint")}
+                on:input={(e) => set("path", e.currentTarget.value)}></textarea>
+            </label>
+            <div class="row">
+              {#each PATH_EXAMPLES as ex}
+                <button class="chip" on:click={() => set("path", ex.d)}
+                  >{t(ex.label)}</button
+                >
+              {/each}
+            </div>
+            {#if !pathOk}<p class="check check-unknown">
+                {t("calligraphy.pathInvalid")}
+              </p>{/if}
+          {/if}
+
+          <div class="field">
+            <span>{t("calligraphy.direction")}</span>
+            <div
+              class="row"
+              role="radiogroup"
+              aria-label={t("calligraphy.direction")}
+            >
+              {#each DIRECTIONS as d}
+                <button
+                  role="radio"
+                  aria-checked={spec.dir === d}
+                  class="chip"
+                  class:on={spec.dir === d}
+                  on:click={() => set("dir", d)}>{t(DIR_LABEL[d])}</button
+                >
+              {/each}
+            </div>
+          </div>
+
+          <label>
+            <span>{t("calligraphy.language")}</span>
+            <input
+              dir="ltr"
+              value={spec.lang}
+              placeholder="ar / fa / ur"
+              title={t("calligraphy.languageHint")}
+              on:input={(e) => set("lang", e.currentTarget.value.trim())}
+            />
+          </label>
+
+          <div class="grid">
+            <label>
+              <span>{t("calligraphy.size")}: {spec.size}</span>
+              <input
+                type="range"
+                min="10"
+                max="100"
+                step="5"
+                value={spec.size}
+                on:input={(e) => set("size", Number(e.currentTarget.value))}
+              />
+            </label>
+            <label>
+              <span>{t("calligraphy.angle")}: {spec.angle}°</span>
+              <input
+                type="range"
+                min="-360"
+                max="360"
+                step="5"
+                value={spec.angle}
+                on:input={(e) => set("angle", Number(e.currentTarget.value))}
+              />
+            </label>
+            <label>
+              <span>{t("calligraphy.color")}</span>
+              <select
+                value={colorChoice(spec.color)}
+                on:change={(e) =>
+                  set(
+                    "color",
+                    e.currentTarget.value === "custom"
+                      ? "#5d4037"
+                      : e.currentTarget.value,
+                  )}
+              >
+                {#each Object.keys(NAMED_COLORS) as c}
+                  <option value={c}>{t(COLOR_LABEL[c])}</option>
+                {/each}
+                <option value="custom">#…</option>
+              </select>
+            </label>
+            {#if !hasNamedColor(spec.color)}
+              <label>
+                <span>#rrggbb</span>
+                <input
+                  type="color"
+                  value={spec.color}
+                  on:change={(e) => set("color", e.currentTarget.value)}
+                />
+              </label>
+            {/if}
+            <label>
+              <span>{t("calligraphy.frame")}</span>
+              <select
+                value={spec.frame}
+                on:change={(e) => set("frame", e.currentTarget.value)}
+              >
+                <option value="">{t("calligraphy.frameNone")}</option>
+                {#each frames as o}
+                  <option value={o.id}>{o.labelAr}</option>
+                {/each}
+                <option value={CUSTOM_FRAME}
+                  >{t("calligraphy.frameCustom")}</option
+                >
+                {#if spec.frame && spec.frame !== CUSTOM_FRAME && !frames.some((o) => o.id === spec.frame)}
+                  <option value={spec.frame}>{spec.frame}</option>
+                {/if}
+              </select>
+            </label>
+            {#if spec.frame}
+              <label>
+                <span>{t("calligraphy.frameColor")}</span>
+                <select
+                  value={colorChoice(spec.frameColor)}
+                  on:change={(e) =>
+                    set(
+                      "frameColor",
+                      e.currentTarget.value === "custom"
+                        ? "#a67c00"
+                        : e.currentTarget.value,
+                    )}
+                >
+                  <option value="">{t("calligraphy.frameColorInk")}</option>
+                  {#each Object.keys(NAMED_COLORS) as c}
+                    <option value={c}>{t(COLOR_LABEL[c])}</option>
+                  {/each}
+                  <option value="custom">#…</option>
+                </select>
+              </label>
+              {#if spec.frameColor && !hasNamedColor(spec.frameColor)}
+                <label>
+                  <span>#rrggbb</span>
+                  <input
+                    type="color"
+                    value={spec.frameColor}
+                    on:change={(e) => set("frameColor", e.currentTarget.value)}
+                  />
+                </label>
+              {/if}
+              <label>
+                <span>{t("calligraphy.frameWidth")}: {spec.frameWidth}</span>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="8"
+                  step="0.5"
+                  value={spec.frameWidth}
+                  on:input={(e) =>
+                    set("frameWidth", Number(e.currentTarget.value))}
+                />
+              </label>
+              <label>
+                <span>{t("calligraphy.framePadding")}: {spec.framePadding}</span
+                >
+                <input
+                  type="range"
+                  min="0"
+                  max="2"
+                  step="0.05"
+                  value={spec.framePadding}
+                  on:input={(e) =>
+                    set("framePadding", Number(e.currentTarget.value))}
+                />
+              </label>
+            {/if}
+            {#if spec.frame === CUSTOM_FRAME}
+              <label class="wide">
+                <span>{t("calligraphy.framePath")}</span>
+                <textarea
+                  class="code"
+                  dir="ltr"
+                  rows="2"
+                  value={spec.framePath}
+                  title={t("calligraphy.framePathHint")}
+                  on:input={(e) => set("framePath", e.currentTarget.value)}
+                ></textarea>
+              </label>
+              {#if !framePathOk}<p class="check check-unknown">
+                  {t("calligraphy.framePathInvalid")}
+                </p>{/if}
+            {/if}
+            <label>
+              <span>{t("calligraphy.background")}</span>
+              <select
+                value={colorChoice(spec.background)}
+                on:change={(e) =>
+                  set(
+                    "background",
+                    e.currentTarget.value === "custom"
+                      ? "#fdf6df"
+                      : e.currentTarget.value,
+                  )}
+              >
+                <option value="">{t("calligraphy.backgroundNone")}</option>
+                {#each Object.keys(NAMED_COLORS) as c}
+                  <option value={c}>{t(COLOR_LABEL[c])}</option>
+                {/each}
+                <option value="custom">#…</option>
+              </select>
+            </label>
+            {#if spec.background && !hasNamedColor(spec.background)}
+              <label>
+                <span>#rrggbb</span>
+                <input
+                  type="color"
+                  value={spec.background}
+                  on:change={(e) => set("background", e.currentTarget.value)}
+                />
+              </label>
+            {/if}
+          </div>
+
+          <details class="ink">
+            <summary>{t("calligraphy.advancedInk")}</summary>
+            <div class="grid">
+              <label>
+                <span>{t("calligraphy.color2")}</span>
+                <select
+                  value={colorChoice(spec.color2)}
+                  on:change={(e) =>
+                    set(
+                      "color2",
+                      e.currentTarget.value === "custom"
+                        ? "#a67c00"
+                        : e.currentTarget.value,
+                    )}
+                >
+                  <option value="">{t("calligraphy.color2None")}</option>
+                  {#each Object.keys(NAMED_COLORS) as c}
+                    <option value={c}>{t(COLOR_LABEL[c])}</option>
+                  {/each}
+                  <option value="custom">#…</option>
+                </select>
+              </label>
+              {#if spec.color2 && !hasNamedColor(spec.color2)}
+                <label>
+                  <span>#rrggbb</span>
+                  <input
+                    type="color"
+                    value={spec.color2}
+                    on:change={(e) => set("color2", e.currentTarget.value)}
+                  />
+                </label>
+              {/if}
+              <label class="wide">
+                <span>{t("calligraphy.palette")}</span>
+                <input
+                  dir="ltr"
+                  value={spec.palette.join(" ")}
+                  placeholder="accent gold"
+                  title={t("calligraphy.paletteHint")}
+                  on:change={(e) => {
+                    const colors = e.currentTarget.value
+                      .split(/[\s,]+/)
+                      .filter(
+                        (c) => hasNamedColor(c) || /^#[0-9a-fA-F]{6}$/.test(c),
+                      )
+                      .slice(0, 8);
+                    set("palette", colors);
+                  }}
+                />
+              </label>
+              <label>
+                <span>{t("calligraphy.outline")}</span>
+                <select
+                  value={colorChoice(spec.outlineColor)}
+                  on:change={(e) =>
+                    set(
+                      "outlineColor",
+                      e.currentTarget.value === "custom"
+                        ? "#1a1a1a"
+                        : e.currentTarget.value,
+                    )}
+                >
+                  <option value="">{t("calligraphy.outlineNone")}</option>
+                  {#each Object.keys(NAMED_COLORS) as c}
+                    <option value={c}>{t(COLOR_LABEL[c])}</option>
+                  {/each}
+                  <option value="custom">#…</option>
+                </select>
+              </label>
+              {#if spec.outlineColor && !hasNamedColor(spec.outlineColor)}
+                <label>
+                  <span>#rrggbb</span>
+                  <input
+                    type="color"
+                    value={spec.outlineColor}
+                    on:change={(e) =>
+                      set("outlineColor", e.currentTarget.value)}
+                  />
+                </label>
+              {/if}
+              {#if spec.outlineColor}
+                <label>
+                  <span
+                    >{t("calligraphy.outlineWidth")}: {spec.outlineWidth}</span
+                  >
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="10"
+                    step="0.5"
+                    value={spec.outlineWidth}
+                    on:input={(e) =>
+                      set("outlineWidth", Number(e.currentTarget.value))}
+                  />
+                </label>
+              {/if}
+              <label>
+                <span>{t("calligraphy.shadow")}</span>
+                <select
+                  value={colorChoice(spec.shadowColor)}
+                  on:change={(e) =>
+                    set(
+                      "shadowColor",
+                      e.currentTarget.value === "custom"
+                        ? "#8a6d3b"
+                        : e.currentTarget.value,
+                    )}
+                >
+                  <option value="">{t("calligraphy.shadowNone")}</option>
+                  {#each Object.keys(NAMED_COLORS) as c}
+                    <option value={c}>{t(COLOR_LABEL[c])}</option>
+                  {/each}
+                  <option value="custom">#…</option>
+                </select>
+              </label>
+              {#if spec.shadowColor && !hasNamedColor(spec.shadowColor)}
+                <label>
+                  <span>#rrggbb</span>
+                  <input
+                    type="color"
+                    value={spec.shadowColor}
+                    on:change={(e) => set("shadowColor", e.currentTarget.value)}
+                  />
+                </label>
+              {/if}
+            </div>
+          </details>
+        {/if}
+
+        {#if tab === "font"}
+          {#if offered.length}
+            <div class="field">
+              <span>{t("calligraphy.features")}</span>
+              <p class="hint">{t("calligraphy.featureHint")}</p>
+              {#each featureList as group (group.key)}
+                <div class="feature-group">
+                  <span class="feature-group-label"
+                    >{t(FEATURE_KIND_LABEL[group.key])}</span
+                  >
+                  <div class="row">
+                    {#each group.tags as tag}
+                      {@const info = featureInfo(tag)}
+                      <button
+                        class="chip feature-chip"
+                        aria-pressed={spec.features.includes(tag)}
+                        class:on={spec.features.includes(tag)}
+                        title={`${info.descriptionAr}${info.defaultOn ? ` · ${t("calligraphy.defaultOn")}` : ""}`}
+                        on:mouseenter={() => (hoveredFeature = tag)}
+                        on:focus={() => (hoveredFeature = tag)}
+                        on:click={() => toggleFeature(tag)}
+                      >
+                        <span>{info.labelAr}</span>
+                        <span class="mono tag">{tag}</span>
+                        {#if info.defaultOn}<span
+                            class="default-dot"
+                            aria-hidden="true"
+                          ></span>{/if}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+              {/each}
+              {#if featureShown}
+                <div class="feature-info" aria-live="polite">
+                  <p class="hint">
+                    {featureInfo(featureShown).descriptionAr}{featureInfo(
+                      featureShown,
+                    ).defaultOn
+                      ? ` · ${t("calligraphy.defaultOn")}`
+                      : ""}
+                  </p>
+                  <p
+                    class="feature-preview"
+                    dir={spec.dir}
+                    style={`font-family: '${font?.family ?? "serif"}'; font-feature-settings: "${featureShown}" 1`}
+                  >
+                    {spec.text.slice(0, 80)}
+                  </p>
+                </div>
+              {/if}
+            </div>
+          {/if}
         {/if}
 
         {#if tab === "content"}
-        <label>
-          <span>{t("calligraphy.source")}</span>
-          <input dir="rtl" value={spec.source} placeholder="quran الفاتحة:1" title={t("calligraphy.sourceHint")} on:input={(e) => set("source", e.currentTarget.value)} />
-        </label>
-        <div class="grid">
           <label>
-            <span>{t("calligraphy.caption")}</span>
-            <input dir={spec.dir} value={spec.caption} placeholder={t("calligraphy.captionHint")} on:input={(e) => set("caption", e.currentTarget.value)} />
+            <span>{t("calligraphy.source")}</span>
+            <input
+              dir="rtl"
+              value={spec.source}
+              placeholder="quran الفاتحة:1"
+              title={t("calligraphy.sourceHint")}
+              on:input={(e) => set("source", e.currentTarget.value)}
+            />
           </label>
-          <label>
-            <span>{t("calligraphy.figureLabel")}</span>
-            <input dir="ltr" value={spec.label} placeholder="fig:..." title={t("calligraphy.figureLabelHint")} on:input={(e) => set("label", e.currentTarget.value.trim())} />
-          </label>
-          <label class="wide">
-            <span>{t("calligraphy.altText")}</span>
-            <input dir={spec.dir} value={spec.alt} placeholder={t("calligraphy.altHint")} on:input={(e) => set("alt", e.currentTarget.value)} />
-          </label>
-        </div>
-        <div class="field quran-picker">
-          <span>{t("calligraphy.quranPicker")}</span>
-          <div class="row">
-            <input class="grow" dir="rtl" value={quranQuery} placeholder={t("calligraphy.quranSearchHint")} on:input={quranSearch} />
-            <label class="inline">
-              <input type="checkbox" bind:checked={quranKeepDiacritics} />
-              {t("calligraphy.keepDiacritics")}
+          <div class="grid">
+            <label>
+              <span>{t("calligraphy.caption")}</span>
+              <input
+                dir={spec.dir}
+                value={spec.caption}
+                placeholder={t("calligraphy.captionHint")}
+                on:input={(e) => set("caption", e.currentTarget.value)}
+              />
+            </label>
+            <label>
+              <span>{t("calligraphy.figureLabel")}</span>
+              <input
+                dir="ltr"
+                value={spec.label}
+                placeholder="fig:..."
+                title={t("calligraphy.figureLabelHint")}
+                on:input={(e) => set("label", e.currentTarget.value.trim())}
+              />
+            </label>
+            <label class="wide">
+              <span>{t("calligraphy.altText")}</span>
+              <input
+                dir={spec.dir}
+                value={spec.alt}
+                placeholder={t("calligraphy.altHint")}
+                on:input={(e) => set("alt", e.currentTarget.value)}
+              />
             </label>
           </div>
-          {#if quranResults.length}
-            <div class="quran-results">
-              {#each quranResults as v (v.surah + '-' + v.ayah)}
-                <button class="quran-result" on:click={() => useVerse(v)}>
-                  <span class="ref">{v.sname}: {v.ayah}</span>
-                  <span class="verse">{v.text}</span>
-                </button>
-              {/each}
+          <div class="field quran-picker">
+            <span>{t("calligraphy.quranPicker")}</span>
+            <div class="row">
+              <input
+                class="grow"
+                dir="rtl"
+                value={quranQuery}
+                placeholder={t("calligraphy.quranSearchHint")}
+                on:input={quranSearch}
+              />
+              <label class="inline">
+                <input type="checkbox" bind:checked={quranKeepDiacritics} />
+                {t("calligraphy.keepDiacritics")}
+              </label>
             </div>
+            {#if quranResults.length}
+              <div class="quran-results">
+                {#each quranResults as v (v.surah + "-" + v.ayah)}
+                  <button class="quran-result" on:click={() => useVerse(v)}>
+                    <span class="ref">{v.sname}: {v.ayah}</span>
+                    <span class="verse">{v.text}</span>
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+          {#if check}
+            <p class="check check-{check}" aria-live="polite">
+              {t(checkLabel[check])}
+            </p>
           {/if}
-        </div>
-        {#if check}
-          <p class="check check-{check}" aria-live="polite">{t(checkLabel[check])}</p>
-        {/if}
         {/if}
 
         {#if tab === "format"}
-        {#if spec.frame && spec.frame !== CUSTOM_FRAME && !frames.some((o) => o.id === spec.frame)}
-          <p class="check check-unknown">الزخرفة غير معروفة: {spec.frame}</p>
-        {/if}
-        {#if isDividerFrame(spec.frame) && spec.text.trim()}
-          <p class="check check-unknown">{t("calligraphy.dividerText")}</p>
-        {/if}
-
+          {#if spec.frame && spec.frame !== CUSTOM_FRAME && !frames.some((o) => o.id === spec.frame)}
+            <p class="check check-unknown">الزخرفة غير معروفة: {spec.frame}</p>
+          {/if}
+          {#if isDividerFrame(spec.frame) && spec.text.trim()}
+            <p class="check check-unknown">{t("calligraphy.dividerText")}</p>
+          {/if}
         {/if}
 
         {#if tab === "adjust"}
@@ -1312,43 +1937,125 @@
             <p class="hint">{t("calligraphy.adjustHint")}</p>
             <p class="hint">{t("calligraphy.dragHint")}</p>
             <p class="hint">{t("calligraphy.keyboardHint")}</p>
-            <div class="row" role="radiogroup" aria-label={t("calligraphy.editLevel")}>
-              <button role="radio" aria-checked={editLevel === "word"} class="chip" class:on={editLevel === "word"} on:click={() => setLevel("word")}>{t("calligraphy.editWord")}</button>
-              <button role="radio" aria-checked={editLevel === "letter"} class="chip" class:on={editLevel === "letter"} on:click={() => setLevel("letter")}>{t("calligraphy.editLetter")}</button>
+            <div
+              class="row"
+              role="radiogroup"
+              aria-label={t("calligraphy.editLevel")}
+            >
+              <button
+                role="radio"
+                aria-checked={editLevel === "word"}
+                class="chip"
+                class:on={editLevel === "word"}
+                on:click={() => setLevel("word")}
+                >{t("calligraphy.editWord")}</button
+              >
+              <button
+                role="radio"
+                aria-checked={editLevel === "letter"}
+                class="chip"
+                class:on={editLevel === "letter"}
+                on:click={() => setLevel("letter")}
+                >{t("calligraphy.editLetter")}</button
+              >
             </div>
-            <div class="row" role="radiogroup" aria-label={t("calligraphy.word")}>
+            <div
+              class="row"
+              role="radiogroup"
+              aria-label={t("calligraphy.word")}
+            >
               {#each words as w, i}
-                <button role="radio" aria-checked={word === i} class="chip" class:on={word === i} class:adjusted={spec.adjust.some((a) => a.word === i)} on:click={() => selectWord(i)}>{w}</button>
+                <button
+                  role="radio"
+                  aria-checked={word === i}
+                  class="chip"
+                  class:on={word === i}
+                  class:adjusted={spec.adjust.some((a) => a.word === i)}
+                  on:click={() => selectWord(i)}>{w}</button
+                >
               {/each}
             </div>
             {#if editLevel === "letter"}
               <p class="hint">{t("calligraphy.letterHint")}</p>
-              <div class="row" role="radiogroup" aria-label={t("calligraphy.letter")}>
+              <div
+                class="row"
+                role="radiogroup"
+                aria-label={t("calligraphy.letter")}
+              >
                 {#each Array(glyphCount) as _glyph, i}
-                  <button role="radio" aria-checked={letter === i} class="chip" class:on={letter === i} class:adjusted={spec.letters.some((a) => a.word === word && a.letter === i)} on:click={() => (letter = i)}>{i + 1}</button>
+                  <button
+                    role="radio"
+                    aria-checked={letter === i}
+                    class="chip"
+                    class:on={letter === i}
+                    class:adjusted={spec.letters.some(
+                      (a) => a.word === word && a.letter === i,
+                    )}
+                    on:click={() => (letter = i)}>{i + 1}</button
+                  >
                 {/each}
-                {#if !glyphCount}<span class="hint">{t("calligraphy.loading")}</span>{/if}
+                {#if !glyphCount}<span class="hint"
+                    >{t("calligraphy.loading")}</span
+                  >{/if}
               </div>
             {/if}
             <div class="row">
-              <button class="chip" on:click={() => move(0, -0.1)}>{t("calligraphy.moveUp")}</button>
-              <button class="chip" on:click={() => move(0, 0.1)}>{t("calligraphy.moveDown")}</button>
-              <button class="chip" on:click={() => move(0.1, 0)}>{t("calligraphy.moveRight")}</button>
-              <button class="chip" on:click={() => move(-0.1, 0)}>{t("calligraphy.moveLeft")}</button>
-              <button class="chip" on:click={() => move(0, 0, 0.1)}>{t("calligraphy.bigger")}</button>
-              <button class="chip" on:click={() => move(0, 0, -0.1)}>{t("calligraphy.smaller")}</button>
-              <button class="chip" disabled={editLevel !== "letter" || letter === null} on:click={() => move(0, 0, 0, -5)}>{t("calligraphy.rotateLeft")}</button>
-              <button class="chip" disabled={editLevel !== "letter" || letter === null} on:click={() => move(0, 0, 0, 5)}>{t("calligraphy.rotateRight")}</button>
-              <button class="chip" disabled={editLevel === "letter" ? letter === null : !current} on:click={() => (editLevel === "letter" ? resetLetter() : resetWord())}>
-                {t(editLevel === "letter" ? "calligraphy.resetLetter" : "calligraphy.resetWord")}
+              <button class="chip" on:click={() => move(0, -0.1)}
+                >{t("calligraphy.moveUp")}</button
+              >
+              <button class="chip" on:click={() => move(0, 0.1)}
+                >{t("calligraphy.moveDown")}</button
+              >
+              <button class="chip" on:click={() => move(0.1, 0)}
+                >{t("calligraphy.moveRight")}</button
+              >
+              <button class="chip" on:click={() => move(-0.1, 0)}
+                >{t("calligraphy.moveLeft")}</button
+              >
+              <button class="chip" on:click={() => move(0, 0, 0.1)}
+                >{t("calligraphy.bigger")}</button
+              >
+              <button class="chip" on:click={() => move(0, 0, -0.1)}
+                >{t("calligraphy.smaller")}</button
+              >
+              <button
+                class="chip"
+                disabled={editLevel !== "letter" || letter === null}
+                on:click={() => move(0, 0, 0, -5)}
+                >{t("calligraphy.rotateLeft")}</button
+              >
+              <button
+                class="chip"
+                disabled={editLevel !== "letter" || letter === null}
+                on:click={() => move(0, 0, 0, 5)}
+                >{t("calligraphy.rotateRight")}</button
+              >
+              <button
+                class="chip"
+                disabled={editLevel === "letter" ? letter === null : !current}
+                on:click={() =>
+                  editLevel === "letter" ? resetLetter() : resetWord()}
+              >
+                {t(
+                  editLevel === "letter"
+                    ? "calligraphy.resetLetter"
+                    : "calligraphy.resetWord",
+                )}
               </button>
-              <button class="chip" disabled={!spec.adjust.length && !spec.letters.length} on:click={resetAll}>{t("calligraphy.resetAll")}</button>
+              <button
+                class="chip"
+                disabled={!spec.adjust.length && !spec.letters.length}
+                on:click={resetAll}>{t("calligraphy.resetAll")}</button
+              >
               {#if spec.letters.length}
-                <button class="chip" on:click={() => set("letters", [])}>{t("calligraphy.resetLetters")}</button>
+                <button class="chip" on:click={() => set("letters", [])}
+                  >{t("calligraphy.resetLetters")}</button
+                >
               {/if}
             </div>
           </details>
         {/if}
+        </div>
       </div>
 
       <div class="preview-pane">
@@ -1364,26 +2071,55 @@
           aria-label={t("calligraphy.preview")}
           on:pointerdown={dragStart}
           on:keydown={previewKeydown}
-        >{@html preview}</div>
-        {#if spec.source}<p class="hint">{t("calligraphy.sourceLabel")}: {sourceLabel(spec.source)}</p>{/if}
+        >
+          {@html preview}
+        </div>
+        {#if spec.source}<p class="hint">
+            {t("calligraphy.sourceLabel")}: {sourceLabel(spec.source)}
+          </p>{/if}
         <div class="export-row">
-          <button class="chip" disabled={!exportable} on:click={exportSvg}>{t("calligraphy.exportSvg")}</button>
-          <button class="chip" disabled={!exportable} on:click={exportPng}>{t("calligraphy.exportPng")}</button>
+          <button class="chip" disabled={!exportable} on:click={exportSvg}
+            >{t("calligraphy.exportSvg")}</button
+          >
+          <button class="chip" disabled={!exportable} on:click={exportPng}
+            >{t("calligraphy.exportPng")}</button
+          >
         </div>
         <details class="export-more">
           <summary>{t("calligraphy.exportMore")}</summary>
           <div class="export-row">
-            <button class="chip" disabled={!exportable} on:click={copySvg}>{t("calligraphy.copySvg")}</button>
-            <button class="chip" disabled={!exportable} on:click={copyPng}>{t("calligraphy.copyPng")}</button>
-            <button class="chip" disabled={!exportable} on:click={copyTikz}>{t("calligraphy.copyTikz")}</button>
-            <button class="chip" disabled={!exportable} on:click={() => saveAsset("svg")}>{t("calligraphy.saveAsset")} SVG</button>
-            <button class="chip" disabled={!exportable} on:click={() => saveAsset("png")}>{t("calligraphy.saveAsset")} PNG</button>
-            <button class="chip" disabled={!noteContent} on:click={exportAll}>{t("calligraphy.exportAll")}</button>
+            <button class="chip" disabled={!exportable} on:click={copySvg}
+              >{t("calligraphy.copySvg")}</button
+            >
+            <button class="chip" disabled={!exportable} on:click={copyPng}
+              >{t("calligraphy.copyPng")}</button
+            >
+            <button class="chip" disabled={!exportable} on:click={copyTikz}
+              >{t("calligraphy.copyTikz")}</button
+            >
+            <button
+              class="chip"
+              disabled={!exportable}
+              on:click={() => saveAsset("svg")}
+              >{t("calligraphy.saveAsset")} SVG</button
+            >
+            <button
+              class="chip"
+              disabled={!exportable}
+              on:click={() => saveAsset("png")}
+              >{t("calligraphy.saveAsset")} PNG</button
+            >
+            <button class="chip" disabled={!noteContent} on:click={exportAll}
+              >{t("calligraphy.exportAll")}</button
+            >
           </div>
           <div class="export-options">
             <label>
               <span>{t("calligraphy.pngWidth")}</span>
-              <select value={String(pngWidth)} on:change={(e) => (pngWidth = Number(e.currentTarget.value))}>
+              <select
+                value={String(pngWidth)}
+                on:change={(e) => (pngWidth = Number(e.currentTarget.value))}
+              >
                 <option value="800">800 px</option>
                 <option value="1600">1600 px</option>
                 <option value="3200">3200 px</option>
@@ -1391,23 +2127,37 @@
             </label>
             <label>
               <span>{t("calligraphy.pngBackground")}</span>
-              <select value={pngBackground} on:change={(e) => (pngBackground = e.currentTarget.value as typeof pngBackground)}>
+              <select
+                value={pngBackground}
+                on:change={(e) =>
+                  (pngBackground = e.currentTarget
+                    .value as typeof pngBackground)}
+              >
                 <option value="white">{t("calligraphy.pngWhite")}</option>
-                <option value="transparent">{t("calligraphy.pngTransparent")}</option>
+                <option value="transparent"
+                  >{t("calligraphy.pngTransparent")}</option
+                >
                 <option value="paper">{t("calligraphy.pngPaper")}</option>
               </select>
             </label>
           </div>
         </details>
-        {#if exportNotice}<p class="hint" aria-live="polite">{exportNotice}</p>{/if}
+        {#if exportNotice}<p class="hint" aria-live="polite">
+            {exportNotice}
+          </p>{/if}
         {#if words.length}
           <p class="hint">{t("calligraphy.dragHint")}</p>
         {/if}
         {#if $calligraphyError}
-          <p class="check check-differs" aria-live="polite">{t("calligraphy.engineFailed", { error: $calligraphyError })}</p>
-          <button class="chip" on:click={retry}>{t("calligraphy.retry")}</button>
+          <p class="check check-differs" aria-live="polite">
+            {t("calligraphy.engineFailed", { error: $calligraphyError })}
+          </p>
+          <button class="chip" on:click={retry}>{t("calligraphy.retry")}</button
+          >
         {:else if missingFont}
-          <p class="hint">{t("calligraphy.fontMissing", { font: spec.font })}</p>
+          <p class="hint">
+            {t("calligraphy.fontMissing", { font: spec.font })}
+          </p>
         {:else if textOnly}
           <p class="hint">{t("calligraphy.asText")}</p>
         {:else if drawnAsText}
@@ -1417,8 +2167,15 @@
     </div>
 
     <div class="dialog-actions">
-      <button class="btn-cancel" on:click={() => dispatch("close")}>{t("common.cancel")}</button>
-      <button class="btn-insert" disabled={!spec.text.trim() && !isOrnamentOnly(spec)} on:click={save}>{t(editing ? "calligraphy.update" : "calligraphy.insert")}</button>
+      <button class="btn-cancel" on:click={() => dispatch("close")}
+        >{t("common.cancel")}</button
+      >
+      <button
+        class="btn-insert"
+        disabled={!spec.text.trim() && !isOrnamentOnly(spec)}
+        on:click={save}
+        >{t(editing ? "calligraphy.update" : "calligraphy.insert")}</button
+      >
     </div>
   </div>
 </div>
@@ -1447,15 +2204,76 @@
     max-height: 90vh;
     overflow: hidden;
   }
-  h3 { margin: 0; }
-  .body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 16px; align-items: start; min-height: 0; }
-  .controls { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-height: calc(90vh - 165px); overflow-y: auto; padding-inline-end: 4px; scrollbar-gutter: stable; }
-  .tabs { display: flex; flex-wrap: wrap; gap: 3px; border-bottom: 1px solid var(--border); padding-bottom: 5px; position: sticky; top: 0; z-index: 1; background: var(--glass, var(--bg-panel)); }
-  .tabs button { border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 0.86rem; cursor: pointer; padding: 5px 10px; border-radius: 7px; }
-  .tabs button:hover { background: var(--hover-tint); color: var(--fg); }
-  .tabs button.on { background: var(--sel); color: var(--fg); box-shadow: var(--sel-edge); }
-  label, .field { display: flex; flex-direction: column; gap: 4px; color: var(--fg-muted); font-size: 0.85rem; }
-  textarea, input:not([type="range"]):not([type="color"]), select {
+  h3 {
+    margin: 0;
+  }
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: 16px;
+    align-items: start;
+    min-height: 0;
+  }
+  .controls {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+    min-width: 0;
+    max-height: calc(90vh - 165px);
+    height: calc(90vh - 165px);
+    overflow: hidden;
+    padding-top: 0;
+  }
+  .tab-scroll {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    padding-inline-end: 4px;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+    contain: paint;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    /* border-bottom: 1px solid var(--border); */
+    padding-bottom: 5px;
+    position: static;
+    z-index: 1;
+    background: var(--bg);
+  }
+  .tabs button {
+    border: 0;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.86rem;
+    cursor: pointer;
+    padding: 5px 10px;
+    border-radius: 7px;
+  }
+  .tabs button:hover {
+    background: var(--hover-tint);
+    color: var(--fg);
+  }
+  .tabs button.on {
+    background: var(--sel);
+    color: var(--fg);
+    box-shadow: var(--sel-edge);
+  }
+  label,
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--fg-muted);
+    font-size: 0.85rem;
+  }
+  textarea,
+  input:not([type="range"]):not([type="color"]),
+  select {
     padding: 5px 8px;
     background: var(--bg-panel);
     color: var(--fg);
@@ -1464,12 +2282,29 @@
     font: inherit;
     font-size: 1rem;
   }
-  textarea { resize: vertical; }
-  textarea.code { font-family: var(--font-mono); font-size: 0.8rem; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .grid .wide { grid-column: 1 / -1; }
-  .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-  .chip, .fonts button {
+  textarea {
+    resize: vertical;
+  }
+  textarea.code {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+  }
+  .grid {
+    display: grid;
+    /* grid-template-columns: 1fr 1fr; */
+    gap: 8px;
+  }
+  .grid .wide {
+    grid-column: 1 / -1;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+  }
+  .chip,
+  .fonts button {
     padding: 3px 10px;
     border: 1px solid var(--glass-edge, var(--border));
     border-radius: 999px;
@@ -1479,40 +2314,193 @@
     font-size: 0.85rem;
     cursor: pointer;
   }
-  .chip:hover, .fonts button:hover { background: var(--hover-tint); }
-  .chip.on, .fonts button.on { background: var(--sel); box-shadow: var(--sel-edge); }
-  .chip:disabled { opacity: 0.5; cursor: default; }
-  .chip.mono { font-family: var(--font-mono); }
-  .chip.adjusted { text-decoration: underline dotted; }
-  .fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px; }
-  .fonts button { border-radius: 8px; padding: 4px 8px; display: flex; flex-direction: column; gap: 2px; }
-  .font-family { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
-  .family-label { color: var(--fg-muted); font-size: 0.75rem; }
-  .face-badges { display: flex; flex-wrap: wrap; gap: 3px; }
-  .face-badge { font-size: 0.6rem; border: 1px solid var(--border); border-radius: 999px; padding: 0 5px; color: var(--fg-muted); }
-  .feature-group { display: flex; flex-direction: column; gap: 3px; margin-top: 3px; }
-  .feature-group-label { font-size: 0.75rem; color: var(--fg-muted); }
-  .feature-chip { display: inline-flex; align-items: center; gap: 5px; }
-  .feature-chip .tag { font-size: 0.7rem; color: var(--fg-muted); }
-  .feature-preview { margin: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 1.3rem; line-height: 1.6; background: #fff; color: #1a1a1a; }
-  .default-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-  .quran-results { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow: auto; margin-top: 4px; }
-  .quran-result { display: flex; gap: 8px; align-items: baseline; text-align: start; background: var(--bg-panel); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font: inherit; cursor: pointer; }
-  .quran-result:hover { background: var(--hover-tint); }
-  .quran-result .ref { color: var(--accent); font-size: 0.75rem; white-space: nowrap; }
-  .quran-result .verse { font-family: var(--font-serif); font-size: 0.95rem; }
-  input.grow { flex: 1 1 160px; }
-  .inline { flex-direction: row !important; align-items: center; gap: 5px; white-space: nowrap; }
-  .export-options { display: flex; flex-wrap: wrap; gap: 8px; }
-  .export-options label { flex: 1 1 130px; }
-  .seal summary, .ink summary { cursor: pointer; color: var(--fg); }
-  .seal, .ink { display: flex; flex-direction: column; gap: 6px; }
-  .sample { font-size: 1.2rem; line-height: 1.8; }
-  .presets summary { cursor: pointer; color: var(--fg); font-weight: 600; }
-  .presets { display: flex; flex-direction: column; gap: 8px; }
-  .preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
-  .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
-  .compare-grid .preset-thumb { height: 150px; }
+  .chip:hover,
+  .fonts button:hover {
+    background: var(--hover-tint);
+  }
+  .chip.on,
+  .fonts button.on {
+    background: var(--sel);
+    box-shadow: var(--sel-edge);
+  }
+  .chip:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .chip.mono {
+    font-family: var(--font-mono);
+  }
+  .chip.adjusted {
+    text-decoration: underline dotted;
+  }
+  .fonts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 4px;
+  }
+  .fonts button {
+    border-radius: 8px;
+    padding: 4px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .font-family {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-bottom: 4px;
+  }
+  .family-label {
+    color: var(--fg-muted);
+    font-size: 0.75rem;
+  }
+  .face-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  .face-badge {
+    font-size: 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0 5px;
+    color: var(--fg-muted);
+  }
+  .feature-group {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 3px;
+  }
+  .feature-group-label {
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+  }
+  .feature-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .feature-chip .tag {
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+  }
+  .feature-preview {
+    margin: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 1.3rem;
+    line-height: 1.6;
+    background: #fff;
+    color: #1a1a1a;
+    flex: 0 0 44px;
+    overflow: hidden;
+  }
+  .feature-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    height: 112px;
+    overflow: hidden;
+    margin-top: 4px;
+  }
+  .default-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .quran-results {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 180px;
+    overflow: auto;
+    margin-top: 4px;
+  }
+  .quran-result {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    text-align: start;
+    background: var(--bg-panel);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font: inherit;
+    cursor: pointer;
+  }
+  .quran-result:hover {
+    background: var(--hover-tint);
+  }
+  .quran-result .ref {
+    color: var(--accent);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+  .quran-result .verse {
+    font-family: var(--font-serif);
+    font-size: 0.95rem;
+  }
+  input.grow {
+    flex: 1 1 160px;
+  }
+  .inline {
+    flex-direction: row !important;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .export-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .export-options label {
+    flex: 1 1 130px;
+  }
+  .seal summary,
+  .ink summary {
+    cursor: pointer;
+    color: var(--fg);
+  }
+  .seal,
+  .ink {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sample {
+    font-size: 1.2rem;
+    line-height: 1.8;
+  }
+  .presets summary {
+    cursor: pointer;
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .presets {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .preset-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 8px;
+  }
+  .compare-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .compare-grid .preset-thumb {
+    height: 150px;
+  }
   .preset {
     border: 1px solid var(--glass-edge, var(--border));
     border-radius: 10px;
@@ -1532,14 +2520,46 @@
     overflow: hidden;
     padding: 4px;
   }
-  .preset-thumb :global(.calligraphy-block) { margin: 0; width: 100%; }
-  .preset-thumb :global(.calligraphy-art) { width: 100% !important; }
-  .preset-thumb :global(svg) { max-height: 76px; width: 100%; }
-  .preset-name { font-size: 0.85rem; color: var(--fg); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .badge { font-size: 0.7rem; color: var(--fg-muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
-  .preset-save input { flex: 1 1 120px; }
-  .preview-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; position: sticky; top: 0; }
-  .caption { color: var(--fg-muted); font-size: 0.85rem; }
+  .preset-thumb :global(.calligraphy-block) {
+    margin: 0;
+    width: 100%;
+  }
+  .preset-thumb :global(.calligraphy-art) {
+    width: 100% !important;
+  }
+  .preset-thumb :global(svg) {
+    max-height: 76px;
+    width: 100%;
+  }
+  .preset-name {
+    font-size: 0.85rem;
+    color: var(--fg);
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .badge {
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0 6px;
+  }
+  .preset-save input {
+    flex: 1 1 120px;
+  }
+  .preview-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    position: static;
+  }
+  .caption {
+    color: var(--fg-muted);
+    font-size: 0.85rem;
+  }
   .calligraphy-preview {
     background: #fff;
     color: #1a1a1a;
@@ -1554,8 +2574,12 @@
     cursor: grab;
     outline: none;
   }
-  .calligraphy-preview:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
-  .calligraphy-preview:active { cursor: grabbing; }
+  .calligraphy-preview:focus-visible {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  .calligraphy-preview:active {
+    cursor: grabbing;
+  }
   .calligraphy-preview :global(g.cali-word[data-picked] path),
   .calligraphy-preview :global(g.cali-letter[data-picked] path) {
     stroke: var(--accent);
@@ -1563,18 +2587,60 @@
     vector-effect: non-scaling-stroke;
     paint-order: stroke;
   }
-  .calligraphy-preview :global(g.cali-letter[data-picked] path) { stroke-dasharray: 3 2; }
-  .export-row { display: flex; flex-wrap: wrap; gap: 4px; }
-  .export-more summary { cursor: pointer; color: var(--fg-muted); font-size: 0.82rem; }
-  .export-more { display: flex; flex-direction: column; gap: 5px; border-top: 1px solid var(--border); padding-top: 4px; }
-  .calligraphy-preview :global(.calligraphy-block) { margin: 0; width: 100%; }
-  .hint { margin: 0; color: var(--fg-muted); font-size: 0.8rem; }
-  .check { margin: 0; font-size: 0.85rem; }
-  .check-ok { color: var(--ok, #2e7d32); }
-  .check-differs, .check-unknown { color: var(--warn); }
-  .adjust summary { cursor: pointer; color: var(--fg); }
-  .adjust { display: flex; flex-direction: column; gap: 6px; }
-  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .calligraphy-preview :global(g.cali-letter[data-picked] path) {
+    stroke-dasharray: 3 2;
+  }
+  .export-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .export-more summary {
+    cursor: pointer;
+    color: var(--fg-muted);
+    font-size: 0.82rem;
+  }
+  .export-more {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    border-top: 1px solid var(--border);
+    padding-top: 4px;
+  }
+  .calligraphy-preview :global(.calligraphy-block) {
+    margin: 0;
+    width: 100%;
+  }
+  .hint {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: 0.8rem;
+  }
+  .check {
+    margin: 0;
+    font-size: 0.85rem;
+  }
+  .check-ok {
+    color: var(--ok, #2e7d32);
+  }
+  .check-differs,
+  .check-unknown {
+    color: var(--warn);
+  }
+  .adjust summary {
+    cursor: pointer;
+    color: var(--fg);
+  }
+  .adjust {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
   .dialog-actions button {
     padding: 6px 16px;
     border-radius: 8px;
@@ -1584,7 +2650,32 @@
     font: inherit;
     cursor: pointer;
   }
-  .dialog-actions .btn-insert { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .dialog-actions .btn-insert:disabled { opacity: 0.5; cursor: default; }
-  @media (max-width: 760px) { .body { grid-template-columns: 1fr; } .controls { max-height: none; overflow: visible; } .preview-pane { position: static; } .dialog { overflow: auto; } }
+  .dialog-actions .btn-insert {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .dialog-actions .btn-insert:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  @media (max-width: 760px) {
+    .body {
+      grid-template-columns: 1fr;
+    }
+    .controls {
+      max-height: none;
+      height: auto;
+      overflow: visible;
+    }
+    .tab-scroll {
+      overflow: visible;
+    }
+    .preview-pane {
+      position: static;
+    }
+    .dialog {
+      overflow: auto;
+    }
+  }
 </style>
