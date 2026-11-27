@@ -124,7 +124,8 @@ glyphs need the paint API in CL4 and don't export to LaTeX.
   calligraphy block in the note as an SVG file.
 - **Inline editing**: a click on a block opens a small text/font/colour/layout
   editor below the drawing. It redraws locally and commits one undo step;
-  double-click or «فتح المحرر» opens the full dialog.
+  double-click or «فتح المحرر» opens the full dialog, whose controls are grouped
+  into content/font/format/adjust/library tabs.
 - **History**: accepted, generated and inserted compositions go to
   `{workspace}/calligraphy-history.json`, deduplicated and capped; the dialog
   can restore any entry or compare two side by side.

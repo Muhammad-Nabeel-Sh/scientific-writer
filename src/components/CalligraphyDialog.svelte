@@ -111,6 +111,16 @@
   let pngWidth = 1600;
   let pngBackground: "white" | "transparent" | "paper" = "white";
   let exportNotice = "";
+  /** The controls are grouped in tabs so the dialog stays short. */
+  type DialogTab = "content" | "font" | "format" | "adjust" | "library";
+  let tab: DialogTab = "content";
+  const TABS: { id: DialogTab; label: MessageKey }[] = [
+    { id: "content", label: "calligraphy.tabContent" },
+    { id: "font", label: "calligraphy.tabFont" },
+    { id: "format", label: "calligraphy.tabFormat" },
+    { id: "adjust", label: "calligraphy.tabAdjust" },
+    { id: "library", label: "calligraphy.tabLibrary" },
+  ];
 
   const frames = ORNAMENTS;
   const LAYOUT_LABEL: Record<CalligraphyLayout, MessageKey> = {
@@ -827,7 +837,17 @@
 
     <div class="body">
       <div class="controls">
-        <details class="presets">
+        <div class="tabs" role="tablist" aria-label={t("calligraphy.dialogTitle")}>
+          {#each TABS as item (item.id)}
+            <button role="tab" aria-selected={tab === item.id} class:on={tab === item.id} on:click={() => (tab = item.id)}>{t(item.label)}</button>
+          {/each}
+        </div>
+        {#if problems.length}
+          <p class="check check-unknown" aria-live="polite">{problems.join(" · ")}</p>
+        {/if}
+
+        {#if tab === "library"}
+        <details class="presets" open>
           <summary>{t("calligraphy.presets")}</summary>
           <p class="hint">{t("calligraphy.presetHint")}</p>
           <div class="preset-grid">
@@ -902,6 +922,9 @@
           {#if historyProblems.length}<p class="check check-unknown">{historyProblems.join(" · ")}</p>{/if}
         </details>
 
+        {/if}
+
+        {#if tab === "content"}
         <label>
           <span>{t("calligraphy.text")}</span>
           <textarea dir={spec.dir} rows="2" value={spec.text} title={t("calligraphy.textHint")} on:input={(e) => set("text", e.currentTarget.value)}></textarea>
@@ -930,6 +953,9 @@
           {#if sealNotice}<p class="hint" aria-live="polite">{sealNotice}</p>{/if}
         </details>
 
+        {/if}
+
+        {#if tab === "font"}
         <div class="field">
           <span>{t("calligraphy.font")}</span>
           {#each familyGroups as group (group.family)}
@@ -952,6 +978,49 @@
           {#if coverageWarning}<p class="check check-unknown">{coverageWarning}</p>{/if}
         </div>
 
+        <div class="grid">
+          {#if weightAxis}
+            <label>
+              <span>{t("calligraphy.weight")}: {spec.weight}</span>
+              <input
+                type="range"
+                min={weightAxis.min}
+                max={weightAxis.max}
+                step={weightStep}
+                value={spec.weight}
+                on:input={(e) => set("weight", Number(e.currentTarget.value))}
+              />
+              <div class="row">
+                <button class="chip" class:on={spec.weight === weightAxis.default} on:click={() => set("weight", weightAxis.default)}>{t("calligraphy.axisRegular")}</button>
+                {#if weightAxis.max > weightAxis.default}
+                  <button class="chip" class:on={spec.weight === weightAxis.max} on:click={() => set("weight", weightAxis.max)}>{t("calligraphy.axisBold")}</button>
+                {/if}
+              </div>
+            </label>
+          {/if}
+          {#each extraAxes as axis (axis.tag)}
+            <label>
+              <span>{AXIS_LABELS[axis.tag] ?? axis.tag} ({axis.tag}): {spec.variations[axis.tag] ?? axis.default}</span>
+              <input
+                type="range"
+                min={axis.min}
+                max={axis.max}
+                step={Math.max(0.1, +(((axis.max - axis.min) / 100).toFixed(2)))}
+                value={spec.variations[axis.tag] ?? axis.default}
+                on:input={(e) => setAxis(axis.tag, Number(e.currentTarget.value))}
+              />
+            </label>
+          {/each}
+          {#if extraAxes.length && Object.keys(spec.variations).length}
+            <div class="row wide">
+              <button class="chip" on:click={() => set("variations", {})}>{t("calligraphy.axisReset")}</button>
+            </div>
+          {/if}
+        </div>
+
+        {/if}
+
+        {#if tab === "format"}
         <div class="field">
           <span>{t("calligraphy.layout")}</span>
           <div class="row" role="radiogroup" aria-label={t("calligraphy.layout")}>
@@ -993,43 +1062,6 @@
             <span>{t("calligraphy.size")}: {spec.size}</span>
             <input type="range" min="10" max="100" step="5" value={spec.size} on:input={(e) => set("size", Number(e.currentTarget.value))} />
           </label>
-          {#if weightAxis}
-            <label>
-              <span>{t("calligraphy.weight")}: {spec.weight}</span>
-              <input
-                type="range"
-                min={weightAxis.min}
-                max={weightAxis.max}
-                step={weightStep}
-                value={spec.weight}
-                on:input={(e) => set("weight", Number(e.currentTarget.value))}
-              />
-              <div class="row">
-                <button class="chip" class:on={spec.weight === weightAxis.default} on:click={() => set("weight", weightAxis.default)}>{t("calligraphy.axisRegular")}</button>
-                {#if weightAxis.max > weightAxis.default}
-                  <button class="chip" class:on={spec.weight === weightAxis.max} on:click={() => set("weight", weightAxis.max)}>{t("calligraphy.axisBold")}</button>
-                {/if}
-              </div>
-            </label>
-          {/if}
-          {#each extraAxes as axis (axis.tag)}
-            <label>
-              <span>{AXIS_LABELS[axis.tag] ?? axis.tag} ({axis.tag}): {spec.variations[axis.tag] ?? axis.default}</span>
-              <input
-                type="range"
-                min={axis.min}
-                max={axis.max}
-                step={Math.max(0.1, +(((axis.max - axis.min) / 100).toFixed(2)))}
-                value={spec.variations[axis.tag] ?? axis.default}
-                on:input={(e) => setAxis(axis.tag, Number(e.currentTarget.value))}
-              />
-            </label>
-          {/each}
-          {#if extraAxes.length && Object.keys(spec.variations).length}
-            <div class="row wide">
-              <button class="chip" on:click={() => set("variations", {})}>{t("calligraphy.axisReset")}</button>
-            </div>
-          {/if}
           <label>
             <span>{t("calligraphy.angle")}: {spec.angle}°</span>
             <input type="range" min="-360" max="360" step="5" value={spec.angle} on:input={(e) => set("angle", Number(e.currentTarget.value))} />
@@ -1180,6 +1212,9 @@
           </div>
         </details>
 
+        {/if}
+
+        {#if tab === "font"}
         {#if offered.length}
           <div class="field">
             <span>{t("calligraphy.features")}</span>
@@ -1215,7 +1250,9 @@
             {/if}
           </div>
         {/if}
+        {/if}
 
+        {#if tab === "content"}
         <label>
           <span>{t("calligraphy.source")}</span>
           <input dir="rtl" value={spec.source} placeholder="quran الفاتحة:1" title={t("calligraphy.sourceHint")} on:input={(e) => set("source", e.currentTarget.value)} />
@@ -1257,9 +1294,9 @@
         {#if check}
           <p class="check check-{check}" aria-live="polite">{t(checkLabel[check])}</p>
         {/if}
-        {#if problems.length}
-          <p class="check check-unknown">{problems.join(" · ")}</p>
         {/if}
+
+        {#if tab === "format"}
         {#if spec.frame && spec.frame !== CUSTOM_FRAME && !frames.some((o) => o.id === spec.frame)}
           <p class="check check-unknown">الزخرفة غير معروفة: {spec.frame}</p>
         {/if}
@@ -1267,7 +1304,9 @@
           <p class="check check-unknown">{t("calligraphy.dividerText")}</p>
         {/if}
 
-        {#if words.length > 1}
+        {/if}
+
+        {#if tab === "adjust"}
           <details class="adjust" open>
             <summary>{t("calligraphy.adjust")}</summary>
             <p class="hint">{t("calligraphy.adjustHint")}</p>
@@ -1330,31 +1369,36 @@
         <div class="export-row">
           <button class="chip" disabled={!exportable} on:click={exportSvg}>{t("calligraphy.exportSvg")}</button>
           <button class="chip" disabled={!exportable} on:click={exportPng}>{t("calligraphy.exportPng")}</button>
-          <button class="chip" disabled={!exportable} on:click={copySvg}>{t("calligraphy.copySvg")}</button>
-          <button class="chip" disabled={!exportable} on:click={copyPng}>{t("calligraphy.copyPng")}</button>
-          <button class="chip" disabled={!exportable} on:click={copyTikz}>{t("calligraphy.copyTikz")}</button>
-          <button class="chip" disabled={!exportable} on:click={() => saveAsset("svg")}>{t("calligraphy.saveAsset")} SVG</button>
-          <button class="chip" disabled={!exportable} on:click={() => saveAsset("png")}>{t("calligraphy.saveAsset")} PNG</button>
-          <button class="chip" disabled={!noteContent} on:click={exportAll}>{t("calligraphy.exportAll")}</button>
         </div>
-        <div class="export-options">
-          <label>
-            <span>{t("calligraphy.pngWidth")}</span>
-            <select value={String(pngWidth)} on:change={(e) => (pngWidth = Number(e.currentTarget.value))}>
-              <option value="800">800 px</option>
-              <option value="1600">1600 px</option>
-              <option value="3200">3200 px</option>
-            </select>
-          </label>
-          <label>
-            <span>{t("calligraphy.pngBackground")}</span>
-            <select value={pngBackground} on:change={(e) => (pngBackground = e.currentTarget.value as typeof pngBackground)}>
-              <option value="white">{t("calligraphy.pngWhite")}</option>
-              <option value="transparent">{t("calligraphy.pngTransparent")}</option>
-              <option value="paper">{t("calligraphy.pngPaper")}</option>
-            </select>
-          </label>
-        </div>
+        <details class="export-more">
+          <summary>{t("calligraphy.exportMore")}</summary>
+          <div class="export-row">
+            <button class="chip" disabled={!exportable} on:click={copySvg}>{t("calligraphy.copySvg")}</button>
+            <button class="chip" disabled={!exportable} on:click={copyPng}>{t("calligraphy.copyPng")}</button>
+            <button class="chip" disabled={!exportable} on:click={copyTikz}>{t("calligraphy.copyTikz")}</button>
+            <button class="chip" disabled={!exportable} on:click={() => saveAsset("svg")}>{t("calligraphy.saveAsset")} SVG</button>
+            <button class="chip" disabled={!exportable} on:click={() => saveAsset("png")}>{t("calligraphy.saveAsset")} PNG</button>
+            <button class="chip" disabled={!noteContent} on:click={exportAll}>{t("calligraphy.exportAll")}</button>
+          </div>
+          <div class="export-options">
+            <label>
+              <span>{t("calligraphy.pngWidth")}</span>
+              <select value={String(pngWidth)} on:change={(e) => (pngWidth = Number(e.currentTarget.value))}>
+                <option value="800">800 px</option>
+                <option value="1600">1600 px</option>
+                <option value="3200">3200 px</option>
+              </select>
+            </label>
+            <label>
+              <span>{t("calligraphy.pngBackground")}</span>
+              <select value={pngBackground} on:change={(e) => (pngBackground = e.currentTarget.value as typeof pngBackground)}>
+                <option value="white">{t("calligraphy.pngWhite")}</option>
+                <option value="transparent">{t("calligraphy.pngTransparent")}</option>
+                <option value="paper">{t("calligraphy.pngPaper")}</option>
+              </select>
+            </label>
+          </div>
+        </details>
         {#if exportNotice}<p class="hint" aria-live="polite">{exportNotice}</p>{/if}
         {#if words.length}
           <p class="hint">{t("calligraphy.dragHint")}</p>
@@ -1401,11 +1445,15 @@
     backdrop-filter: blur(18px);
     width: min(1020px, 94vw);
     max-height: 90vh;
-    overflow: auto;
+    overflow: hidden;
   }
   h3 { margin: 0; }
-  .body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 16px; }
-  .controls { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 16px; align-items: start; min-height: 0; }
+  .controls { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-height: calc(90vh - 165px); overflow-y: auto; padding-inline-end: 4px; scrollbar-gutter: stable; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 3px; border-bottom: 1px solid var(--border); padding-bottom: 5px; position: sticky; top: 0; z-index: 1; background: var(--glass, var(--bg-panel)); }
+  .tabs button { border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 0.86rem; cursor: pointer; padding: 5px 10px; border-radius: 7px; }
+  .tabs button:hover { background: var(--hover-tint); color: var(--fg); }
+  .tabs button.on { background: var(--sel); color: var(--fg); box-shadow: var(--sel-edge); }
   label, .field { display: flex; flex-direction: column; gap: 4px; color: var(--fg-muted); font-size: 0.85rem; }
   textarea, input:not([type="range"]):not([type="color"]), select {
     padding: 5px 8px;
@@ -1490,7 +1538,7 @@
   .preset-name { font-size: 0.85rem; color: var(--fg); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .badge { font-size: 0.7rem; color: var(--fg-muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
   .preset-save input { flex: 1 1 120px; }
-  .preview-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .preview-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; position: sticky; top: 0; }
   .caption { color: var(--fg-muted); font-size: 0.85rem; }
   .calligraphy-preview {
     background: #fff;
@@ -1517,6 +1565,8 @@
   }
   .calligraphy-preview :global(g.cali-letter[data-picked] path) { stroke-dasharray: 3 2; }
   .export-row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .export-more summary { cursor: pointer; color: var(--fg-muted); font-size: 0.82rem; }
+  .export-more { display: flex; flex-direction: column; gap: 5px; border-top: 1px solid var(--border); padding-top: 4px; }
   .calligraphy-preview :global(.calligraphy-block) { margin: 0; width: 100%; }
   .hint { margin: 0; color: var(--fg-muted); font-size: 0.8rem; }
   .check { margin: 0; font-size: 0.85rem; }
@@ -1536,5 +1586,5 @@
   }
   .dialog-actions .btn-insert { background: var(--accent); border-color: var(--accent); color: #fff; }
   .dialog-actions .btn-insert:disabled { opacity: 0.5; cursor: default; }
-  @media (max-width: 760px) { .body { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { .body { grid-template-columns: 1fr; } .controls { max-height: none; overflow: visible; } .preview-pane { position: static; } .dialog { overflow: auto; } }
 </style>

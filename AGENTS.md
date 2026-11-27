@@ -229,7 +229,9 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
 - **Inline editing** (`CalligraphyView` in `wysiwyg/editor.ts`): a click opens
   a small text/font/colour/layout editor under the block; edits redraw locally
   and commit as one undo step. Double-click or «فتح المحرر» opens the full
-  dialog. The composition is not replaced; only the changed fields are.
+  dialog. The full dialog groups controls into content/font/format/adjust/
+  library tabs so every feature stays one click away without a long form.
+  The composition is not replaced; only the changed fields are.
 - **History** (`calligraphy/history.ts`): accepted, inserted and generated
   specs are kept newest-first in `{workspace}/calligraphy-history.json`
   (`calligraphy-history.ts`), deduplicated, capped and restorable or
