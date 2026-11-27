@@ -34,6 +34,18 @@ import {
 } from './spec';
 import { drawCustomFrame, drawFrame, ornamentPlacementSvg } from './ornaments';
 import { type FontMetrics, type Shaper, type ShapedWord, type GlyphPart } from './shaper';
+import { serializeStroke, strokeInk, type BrushStroke, type StrokeInk } from './brush';
+
+/** Inked strokes by their encoding: redrawing a panel re-uses unchanged strokes (bounded). */
+const inkCache = new Map<string, StrokeInk | null>();
+function cachedStrokeInk(stroke: BrushStroke, em: number): StrokeInk | null {
+  const key = `${em}|${serializeStroke(stroke)}`;
+  if (inkCache.has(key)) return inkCache.get(key)!;
+  const ink = strokeInk(stroke, em);
+  if (inkCache.size > 600) inkCache.delete(inkCache.keys().next().value!);
+  inkCache.set(key, ink);
+  return ink;
+}
 
 /** Affine matrix [a, b, c, d, e, f]: (x, y) → (a·x + c·y + e, b·x + d·y + f). */
 export type Mat = [number, number, number, number, number, number];
@@ -614,6 +626,16 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
       return `<path data-draw-index="${index}" fill="${resolveColor(s.color) ?? color}" d="${d}"/>`;
     })
     .join('');
+  // brush strokes (CL25): re-inked from their pen samples with their own nib
+  const brushPaths = spec.strokes
+    .map((s, index) => {
+      const ink = cachedStrokeInk(s, em);
+      if (!ink) return '';
+      const d = transformPath(ink.d, turn, box);
+      const opacity = s.nib.opacity < 1 ? ` fill-opacity="${+s.nib.opacity.toFixed(2)}"` : '';
+      return `<path data-stroke-index="${index}" fill="${resolveColor(s.nib.color) ?? color}"${opacity} d="${d}"/>`;
+    })
+    .join('');
   if (!Number.isFinite(box.minX)) {
     // nothing drawable (spaces only): a one-em box
     Object.assign(box, { minX: 0, minY: -em, maxX: em, maxY: 0 });
@@ -669,6 +691,7 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
     (shadowWords ? `<g>${shadowWords}</g>` : '') +
     `<g fill="${gradient ? 'url(#swInk)' : color}">${plainWords}</g>` +
     (drawPaths ? `<g class="cali-draw">${drawPaths}</g>` : '') +
+    (brushPaths ? `<g class="cali-brush">${brushPaths}</g>` : '') +
     (frontOrnaments ? `<g>${frontOrnaments}</g>` : '') +
     `</svg>`;
   return { svg, width: vb[2], height: vb[3], glyphs: words.map((w) => w.parts.length), glyphAdvances: words.map((w) => w.parts.map((p) => p.advance)) };

@@ -36,7 +36,22 @@
     loadCalligraphyHistory,
     saveCalligraphyHistory,
   } from "$lib/calligraphy-history";
-  import { strokeOutline, type DrawPoint } from "$lib/calligraphy/drawing";
+  import {
+    ALIF_DOTS,
+    BRUSH_PRESETS,
+    NIB_SHAPES,
+    StrokeCapture,
+    clampNib,
+    getBrushPreset,
+    nibFromPreset,
+    nibSample,
+    nuqtaLadder,
+    strokeInk,
+    type BrushStroke,
+    type NibSettings,
+    type NibShape,
+    type RawPointer,
+  } from "$lib/calligraphy/brush";
   import {
     MAX_ORNAMENTS,
     type OrnamentPlacement,
@@ -72,6 +87,7 @@
     DIRECTIONS,
     LANG_RE,
     LAYOUTS,
+    MAX_BRUSH_STROKES,
     MAX_CALLIGRAPHY_CHARS,
     MAX_CALLIGRAPHY_WORDS,
     NAMED_COLORS,
@@ -159,19 +175,44 @@
   let pngWidth = 1600;
   let pngBackground: "white" | "transparent" | "paper" = "white";
   let exportNotice = "";
-  /** CL24: freehand drawing. */
-  let brushColor = "accent";
-  let brushWidth = 2;
-  let livePoints: DrawPoint[] = [];
-  let liveD = "";
+  /** CL25: brush drawing — a nib, a pen capture and a canvas that stays put while you draw. */
+  let brushColor = "text";
+  let brushPresetId = "qalam-naskh";
+  let nib: NibSettings = nibFromPreset(getBrushPreset("qalam-naskh")!, "text");
+  $: nib = { ...nib, color: brushColor };
+  let drawTool: "pen" | "eraser" | "select" = "pen";
+  let smoothing = 0.3;
+  let simulatePressure = true;
+  let capture: StrokeCapture | null = null;
+  let liveStroke: BrushStroke | null = null;
+  let liveFrame = 0;
   let drawingPointer: number | null = null;
-  let drawEraser = false;
+  let erasing = false;
+  let redoStrokes: BrushStroke[] = [];
+  let selectedStroke: number | null = null;
   let guides = false;
-  $: drawingMode = tab === "draw" && preview.includes("<svg");
-  $: drawWidthUnits = ((font?.unitsPerEm ?? 1000) * brushWidth) / 100;
-  $: liveD = livePoints.length ? strokeOutline(livePoints, drawWidthUnits) : "";
-  $: previewVb = /viewBox="([^"]+)"/.exec(preview)?.[1] ?? "0 0 1000 1000";
+  let guideNuqta = false;
+  let guideAngle = false;
+  let scriptId = "naskh";
+  let alifDots = 5;
+  let device = { pen: false, pressure: false, tilt: false, twist: false };
+  let drawSvgEl: SVGSVGElement | undefined;
+  /** The canvas's viewBox, fixed when the Draw tab opens (the composition's own box grows with each stroke). */
+  let canvasVb = "";
+  $: em = font?.unitsPerEm ?? 1000;
+  $: drawingMode = tab === "draw";
+  $: previewVb = /viewBox="([^"]+)"/.exec(preview)?.[1] ?? "";
+  $: if (tab === "draw" && !canvasVb) canvasVb = fitCanvas(previewVb);
+  $: if (tab !== "draw" && canvasVb) canvasVb = "";
   $: if (tab !== "draw" && drawingPointer !== null) drawCancel();
+  // in the Draw tab the composition is shown in the fixed canvas, so strokes and letters line up
+  $: shownPreview = tab === "draw" && canvasVb ? preview.replace(/viewBox="[^"]+"/, `viewBox="${canvasVb}"`) : preview;
+  $: hasArt = preview.includes("<svg");
+  $: liveInk = liveStroke ? strokeInk(liveStroke, em) : null;
+  $: selectedInk = selectedStroke !== null && spec.strokes[selectedStroke] ? strokeInk(spec.strokes[selectedStroke], em) : null;
+  $: nibUnits = nib.size * em;
+  $: ladder = guideNuqta ? nuqtaLadder(nibUnits, alifDots, vbNumbers(canvasVb)[0] + nibUnits * 1.2, 0) : null;
+  const brushThumbs = BRUSH_PRESETS.map((p) => ({ preset: p, ink: nibSample(nibFromPreset(p, "text"), 1000) }));
   /** The controls are grouped in tabs so the dialog stays short. */
   type DialogTab = "content" | "draw" | "font" | "format" | "adjust" | "library";
   let tab: DialogTab = "content";
@@ -211,6 +252,11 @@
     stylistic: "calligraphy.featureStylistic",
     alternate: "calligraphy.featureAlternate",
     other: "calligraphy.featureOther",
+  };
+  const NIB_SHAPE_LABEL: Record<NibShape, MessageKey> = {
+    flat: "calligraphy.shapeFlat",
+    round: "calligraphy.shapeRound",
+    oval: "calligraphy.shapeOval",
   };
   const COLOR_LABEL: Record<string, MessageKey> = {
     text: "calligraphy.colorText",
@@ -972,99 +1018,262 @@
     window.removeEventListener("pointercancel", dragEnd);
   }
 
-  /** Screen client point → composition units (before the whole-turn angle). */
-  function compositionPoint(event: PointerEvent): DrawPoint | null {
-    const svg = previewEl?.querySelector("svg") as SVGSVGElement | null;
-    const ctm = svg?.getScreenCTM();
-    if (!svg || !ctm) return null;
-    const point = svg.createSVGPoint();
-    point.x = event.clientX;
-    point.y = event.clientY;
+  /* ── CL25: brush drawing ── */
+
+  function vbNumbers(vb: string): [number, number, number, number] {
+    const n = vb.split(/\s+/).map(Number);
+    return n.length === 4 && n.every(Number.isFinite) ? (n as [number, number, number, number]) : [-3 * em, -2 * em, 6 * em, 4 * em];
+  }
+
+  /** A canvas around the composition with room to draw (or a blank sheet when there is nothing yet). */
+  function fitCanvas(vb: string): string {
+    if (!vb) return [-3 * em, -2.2 * em, 6 * em, 4 * em].join(" ");
+    const [x, y, w, h] = vbNumbers(vb);
+    const mx = Math.max(w * 0.25, em * 0.8);
+    const my = Math.max(h * 0.35, em * 0.8);
+    return [x - mx, y - my, w + 2 * mx, h + 2 * my].map((n) => +n.toFixed(1)).join(" ");
+  }
+
+  function pickBrush(id: string) {
+    const preset = getBrushPreset(id);
+    if (!preset) return;
+    brushPresetId = id;
+    nib = nibFromPreset(preset, brushColor);
+  }
+
+  function setNib<K extends keyof NibSettings>(key: K, value: NibSettings[K]) {
+    nib = clampNib({ ...nib, [key]: value });
+    brushPresetId = "";
+  }
+
+  function pickScript(id: string) {
+    scriptId = id;
+    alifDots = ALIF_DOTS.find((s) => s.id === id)?.dots ?? alifDots;
+  }
+
+  /** Screen point → composition units (before the whole-turn angle), through the fixed canvas. */
+  function canvasPoint(clientX: number, clientY: number): { x: number; y: number } | null {
+    const ctm = drawSvgEl?.getScreenCTM();
+    if (!drawSvgEl || !ctm) return null;
+    const point = drawSvgEl.createSVGPoint();
+    point.x = clientX;
+    point.y = clientY;
     const p = point.matrixTransform(ctm.inverse());
     const rad = (spec.angle * Math.PI) / 180;
     const c = Math.cos(rad);
     const s = Math.sin(rad);
+    return { x: c * p.x + s * p.y, y: -s * p.x + c * p.y };
+  }
+
+  function rawPointer(e: PointerEvent): RawPointer | null {
+    const p = canvasPoint(e.clientX, e.clientY);
+    if (!p) return null;
+    const ev = e as PointerEvent & { altitudeAngle?: number; azimuthAngle?: number };
     return {
-      x: c * p.x + s * p.y,
-      y: -s * p.x + c * p.y,
-      pressure: event.pressure || 0.5,
+      x: p.x,
+      y: p.y,
+      pressure: e.pressure,
+      pointerType: e.pointerType,
+      time: e.timeStamp,
+      altitude: ev.altitudeAngle,
+      azimuth: ev.azimuthAngle,
+      tiltX: e.tiltX,
+      tiltY: e.tiltY,
+      twist: e.twist,
     };
   }
 
+  /**
+   * The stroke (brush or old outline) under a screen point, as the composition
+   * draws it. `radius` (screen px) makes a disc, so thin and tapered ink is
+   * still easy to hit; the centre wins, then the nearest ring.
+   */
+  function strokeAt(clientX: number, clientY: number, radius = 0): { kind: "strokes" | "draw"; index: number } | null {
+    const svg = previewEl?.querySelector("svg") as SVGSVGElement | null;
+    const ctm = svg?.getScreenCTM();
+    if (!svg || !ctm) return null;
+    const inv = ctm.inverse();
+    const probes: DOMPoint[] = [];
+    for (const r of radius > 0 ? [0, radius / 2, radius] : [0]) {
+      const n = r === 0 ? 1 : 8;
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const point = svg.createSVGPoint();
+        point.x = clientX + Math.cos(a) * r;
+        point.y = clientY + Math.sin(a) * r;
+        const p = point.matrixTransform(inv);
+        probes.push(new DOMPoint(p.x, p.y));
+      }
+    }
+    const paths = [...previewEl.querySelectorAll<SVGPathElement>("path[data-stroke-index], path[data-draw-index]")].reverse();
+    for (const probe of probes) {
+      for (const path of paths) {
+        if (!path.isPointInFill?.(probe)) continue;
+        if (path.dataset.strokeIndex !== undefined) return { kind: "strokes", index: Number(path.dataset.strokeIndex) };
+        return { kind: "draw", index: Number(path.dataset.drawIndex) };
+      }
+    }
+    return null;
+  }
+
+  function eraseAt(event: PointerEvent) {
+    const hit = strokeAt(event.clientX, event.clientY, 8);
+    if (!hit || !Number.isInteger(hit.index)) return;
+    if (hit.kind === "strokes") {
+      redoStrokes = [spec.strokes[hit.index], ...redoStrokes].slice(0, 100);
+      set("strokes", spec.strokes.filter((_, i) => i !== hit.index));
+      selectedStroke = null;
+    } else set("draw", spec.draw.filter((_, i) => i !== hit.index));
+  }
+
   function drawDown(event: PointerEvent) {
-    if (!drawingMode || !previewEl || event.button !== 0) return;
-    if (drawEraser) {
-      event.preventDefault();
-      eraseAt(event);
+    if (!drawingMode || event.button !== 0) return;
+    event.preventDefault();
+    drawSvgEl?.focus({ preventScroll: true });
+    if (drawTool === "select") {
+      const hit = strokeAt(event.clientX, event.clientY, 6);
+      selectedStroke = hit?.kind === "strokes" ? hit.index : null;
       return;
     }
-    const p = compositionPoint(event);
-    if (!p) return;
-    drawingPointer = event.pointerId;
-    livePoints = [p];
+    if (drawTool === "eraser") {
+      erasing = true;
+      drawingPointer = event.pointerId;
+      eraseAt(event);
+    } else {
+      const raw = rawPointer(event);
+      if (!raw) return;
+      capture = new StrokeCapture({ smoothing, simulatePressure, em });
+      capture.add(raw);
+      drawingPointer = event.pointerId;
+      liveStroke = { nib: { ...nib }, points: capture.points.slice() };
+    }
     try {
-      (event.currentTarget as SVGSVGElement | null)?.setPointerCapture?.(event.pointerId);
+      drawSvgEl?.setPointerCapture?.(event.pointerId);
     } catch {
       // synthetic/older pointer implementations may not have an active pointer
     }
-    event.preventDefault();
   }
 
   function drawMove(event: PointerEvent) {
     if (drawingPointer !== event.pointerId) return;
-    const coalesced = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : [];
-    const events = coalesced.length ? coalesced : [event];
-    for (const e of events) {
-      const p = compositionPoint(e);
-      if (!p) continue;
-      const last = livePoints[livePoints.length - 1];
-      if (!last || Math.hypot(p.x - last.x, p.y - last.y) > drawWidthUnits * 0.12) livePoints = [...livePoints, p];
-      else if (p.pressure > last.pressure) livePoints = [...livePoints.slice(0, -1), p];
-    }
     event.preventDefault();
+    if (erasing) {
+      eraseAt(event);
+      return;
+    }
+    if (!capture) return;
+    const coalesced = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : [];
+    for (const e of coalesced.length ? coalesced : [event]) {
+      const raw = rawPointer(e);
+      if (raw) capture.add(raw);
+    }
+    // redraw the live ink once per frame, however fast the pen reports
+    if (!liveFrame) {
+      liveFrame = requestAnimationFrame(() => {
+        liveFrame = 0;
+        if (capture) liveStroke = { nib: { ...nib }, points: capture.points.slice() };
+      });
+    }
   }
 
   function drawUp(event: PointerEvent) {
     if (drawingPointer !== event.pointerId) return;
     drawingPointer = null;
-    const d = livePoints.length ? strokeOutline(livePoints, drawWidthUnits) : "";
-    livePoints = [];
-    if (d) set("draw", [...spec.draw, { color: brushColor, d }]);
     try {
-      (event.currentTarget as SVGSVGElement | null)?.releasePointerCapture?.(event.pointerId);
+      drawSvgEl?.releasePointerCapture?.(event.pointerId);
     } catch {
       // synthetic pointer: nothing to release
     }
+    if (erasing) {
+      erasing = false;
+      return;
+    }
+    if (!capture) return;
+    const raw = rawPointer(event);
+    const points = capture.finish(raw ?? undefined);
+    device = {
+      pen: event.pointerType === "pen" || device.pen,
+      pressure: capture.sawPressure || device.pressure,
+      tilt: capture.sawTilt || device.tilt,
+      twist: capture.sawTwist || device.twist,
+    };
+    capture = null;
+    liveStroke = null;
+    if (liveFrame) cancelAnimationFrame(liveFrame);
+    liveFrame = 0;
+    if (!points.length) return;
+    if (spec.strokes.length >= MAX_BRUSH_STROKES) {
+      problems = [t("calligraphy.tooManyStrokes")];
+      return;
+    }
+    redoStrokes = [];
+    set("strokes", [...spec.strokes, { nib: { ...nib }, points: points.map((q) => ({ ...q })) }]);
   }
 
   function drawCancel() {
     drawingPointer = null;
-    livePoints = [];
-  }
-
-  function eraseAt(event: PointerEvent) {
-    const svg = previewEl?.querySelector("svg") as SVGSVGElement | null;
-    const ctm = svg?.getScreenCTM();
-    if (!svg || !ctm) return;
-    const point = svg.createSVGPoint();
-    point.x = event.clientX;
-    point.y = event.clientY;
-    const p = point.matrixTransform(ctm.inverse());
-    for (const path of previewEl.querySelectorAll<SVGPathElement>("path[data-draw-index]")) {
-      if (path.isPointInFill?.(new DOMPoint(p.x, p.y))) {
-        const index = Number(path.dataset.drawIndex);
-        if (Number.isInteger(index)) set("draw", spec.draw.filter((_, i) => i !== index));
-        return;
-      }
-    }
+    erasing = false;
+    capture = null;
+    liveStroke = null;
   }
 
   function undoDrawing() {
-    if (spec.draw.length) set("draw", spec.draw.slice(0, -1));
+    if (spec.strokes.length) {
+      redoStrokes = [spec.strokes[spec.strokes.length - 1], ...redoStrokes].slice(0, 100);
+      set("strokes", spec.strokes.slice(0, -1));
+    } else if (spec.draw.length) set("draw", spec.draw.slice(0, -1));
+    selectedStroke = null;
+  }
+
+  function redoDrawing() {
+    if (!redoStrokes.length) return;
+    const [next, ...rest] = redoStrokes;
+    redoStrokes = rest;
+    set("strokes", [...spec.strokes, next]);
   }
 
   function clearDrawing() {
+    if (spec.strokes.length) redoStrokes = [...spec.strokes].reverse().concat(redoStrokes).slice(0, 100);
+    set("strokes", []);
     set("draw", []);
+    selectedStroke = null;
+  }
+
+  /** Re-ink strokes with the current nib (their pen samples are kept, so this is lossless). */
+  function applyNib(which: "selected" | "all") {
+    set(
+      "strokes",
+      spec.strokes.map((s, i) => (which === "all" || i === selectedStroke ? { ...s, nib: { ...nib } } : s)),
+    );
+  }
+
+  function deleteSelected() {
+    if (selectedStroke === null) return;
+    const i = selectedStroke;
+    redoStrokes = [spec.strokes[i], ...redoStrokes].slice(0, 100);
+    set("strokes", spec.strokes.filter((_, k) => k !== i));
+    selectedStroke = null;
+  }
+
+  function drawKeydown(event: KeyboardEvent) {
+    const mod = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (mod && key === "z") {
+      event.preventDefault();
+      if (event.shiftKey) redoDrawing();
+      else undoDrawing();
+    } else if (mod && key === "y") {
+      event.preventDefault();
+      redoDrawing();
+    } else if (event.key === "[" || event.key === "]") {
+      event.preventDefault();
+      setNib("size", +(nib.size * (event.key === "]" ? 1.15 : 1 / 1.15)).toFixed(4));
+    } else if ((event.key === "Delete" || event.key === "Backspace") && selectedStroke !== null) {
+      event.preventDefault();
+      deleteSelected();
+    } else if (!mod && key === "b") drawTool = "pen";
+    else if (!mod && key === "e") drawTool = "eraser";
+    else if (!mod && key === "v") drawTool = "select";
   }
 
   function previewKeydown(event: KeyboardEvent) {
@@ -1548,9 +1757,47 @@
         {/if}
 
         {#if tab === "draw"}
-          <div class="field">
-            <span>{t("calligraphy.drawHint")}</span>
-            <div class="grid">
+          <div class="field draw-panel">
+            <p class="hint">{t("calligraphy.drawHint")}</p>
+            <div class="row" role="radiogroup" aria-label={t("calligraphy.drawTool")}>
+              <button class="chip" role="radio" aria-checked={drawTool === "pen"} class:on={drawTool === "pen"} title="B" on:click={() => (drawTool = "pen")}>{t("calligraphy.pen")}</button>
+              <button class="chip" role="radio" aria-checked={drawTool === "eraser"} class:on={drawTool === "eraser"} title="E" on:click={() => (drawTool = "eraser")}>{t("calligraphy.eraser")}</button>
+              <button class="chip" role="radio" aria-checked={drawTool === "select"} class:on={drawTool === "select"} title="V" on:click={() => (drawTool = "select")}>{t("calligraphy.toolSelect")}</button>
+              <span class="row-gap"></span>
+              <button class="chip" disabled={!spec.strokes.length && !spec.draw.length} title="Ctrl+Z" on:click={undoDrawing}>{t("calligraphy.undoStroke")}</button>
+              <button class="chip" disabled={!redoStrokes.length} title="Ctrl+Y" on:click={redoDrawing}>{t("calligraphy.redoStroke")}</button>
+              <button class="chip" disabled={!spec.strokes.length && !spec.draw.length} on:click={clearDrawing}>{t("calligraphy.clearDraw")}</button>
+            </div>
+
+            <span class="caption">{t("calligraphy.nibs")}</span>
+            <div class="nib-gallery" role="radiogroup" aria-label={t("calligraphy.nibs")}>
+              {#each brushThumbs as b (b.preset.id)}
+                <button
+                  role="radio"
+                  aria-checked={brushPresetId === b.preset.id}
+                  class:on={brushPresetId === b.preset.id}
+                  title={b.preset.hintAr}
+                  on:click={() => pickBrush(b.preset.id)}
+                >
+                  {#if b.ink}
+                    <svg viewBox="{b.ink.minX - 40} {b.ink.minY - 40} {b.ink.maxX - b.ink.minX + 80} {b.ink.maxY - b.ink.minY + 80}" aria-hidden="true">
+                      <path d={b.ink.d} />
+                    </svg>
+                  {/if}
+                  <span>{b.preset.labelAr}</span>
+                </button>
+              {/each}
+            </div>
+
+            <div class="grid nib-grid">
+              <label>
+                <span>{t("calligraphy.nibShape")}</span>
+                <select value={nib.shape} on:change={(e) => setNib("shape", e.currentTarget.value as NibShape)}>
+                  {#each NIB_SHAPES as shape}
+                    <option value={shape}>{t(NIB_SHAPE_LABEL[shape])}</option>
+                  {/each}
+                </select>
+              </label>
               <label>
                 <span>{t("calligraphy.brush")}</span>
                 <select value={brushColor} on:change={(e) => (brushColor = e.currentTarget.value)}>
@@ -1560,18 +1807,98 @@
                 </select>
               </label>
               <label>
-                <span>{t("calligraphy.brushWidth")}: {brushWidth}</span>
-                <input type="range" min="0.5" max="10" step="0.5" value={brushWidth} on:input={(e) => (brushWidth = Number(e.currentTarget.value))} />
+                <span>{t("calligraphy.nibSize")}: {(nib.size * 100).toFixed(1)}٪</span>
+                <input type="range" min="0.5" max="60" step="0.5" value={nib.size * 100} on:input={(e) => setNib("size", Number(e.currentTarget.value) / 100)} />
+              </label>
+              <label>
+                <span>{t("calligraphy.nibAngle")}: {nib.angle}°</span>
+                <input type="range" min="0" max="180" step="1" value={nib.angle} on:input={(e) => setNib("angle", Number(e.currentTarget.value))} />
+              </label>
+              {#if nib.shape !== "round"}
+                <label>
+                  <span>{t(nib.shape === "flat" ? "calligraphy.nibThin" : "calligraphy.nibAspect")}: {Math.round(nib.thin * 100)}٪</span>
+                  <input type="range" min="2" max="100" step="1" value={nib.thin * 100} on:input={(e) => setNib("thin", Number(e.currentTarget.value) / 100)} />
+                </label>
+              {/if}
+              <label>
+                <span>{t("calligraphy.nibPressure")}: {Math.round(nib.pressure * 100)}٪</span>
+                <input type="range" min="0" max="100" step="1" value={nib.pressure * 100} on:input={(e) => setNib("pressure", Number(e.currentTarget.value) / 100)} />
+              </label>
+              <label>
+                <span>{t("calligraphy.nibCurve")}: {nib.curve.toFixed(2)}</span>
+                <input type="range" min="0.2" max="4" step="0.05" value={nib.curve} on:input={(e) => setNib("curve", Number(e.currentTarget.value))} />
+              </label>
+              <label>
+                <span>{t("calligraphy.opacity")}: {Math.round(nib.opacity * 100)}٪</span>
+                <input type="range" min="5" max="100" step="1" value={nib.opacity * 100} on:input={(e) => setNib("opacity", Number(e.currentTarget.value) / 100)} />
+              </label>
+              <label>
+                <span>{t("calligraphy.taperStart")}: {nib.taperStart.toFixed(2)}</span>
+                <input type="range" min="0" max="2" step="0.05" value={nib.taperStart} on:input={(e) => setNib("taperStart", Number(e.currentTarget.value))} />
+              </label>
+              <label>
+                <span>{t("calligraphy.taperEnd")}: {nib.taperEnd.toFixed(2)}</span>
+                <input type="range" min="0" max="2" step="0.05" value={nib.taperEnd} on:input={(e) => setNib("taperEnd", Number(e.currentTarget.value))} />
+              </label>
+              <label>
+                <span>{t("calligraphy.nibTilt")}: {Math.round(nib.tilt * 100)}٪</span>
+                <input type="range" min="0" max="100" step="1" value={nib.tilt * 100} on:input={(e) => setNib("tilt", Number(e.currentTarget.value) / 100)} />
+              </label>
+              <label>
+                <span>{t("calligraphy.smoothing")}: {Math.round(smoothing * 100)}٪</span>
+                <input type="range" min="0" max="90" step="1" value={smoothing * 100} on:input={(e) => (smoothing = Number(e.currentTarget.value) / 100)} />
               </label>
             </div>
             <div class="row">
-              <button class="chip" class:on={!drawEraser} on:click={() => (drawEraser = false)}>{t("calligraphy.pen")}</button>
-              <button class="chip" class:on={drawEraser} on:click={() => (drawEraser = true)}>{t("calligraphy.eraser")}</button>
-              <button class="chip" class:on={guides} on:click={() => (guides = !guides)}>{t("calligraphy.guides")}</button>
-              <button class="chip" disabled={!spec.draw.length} on:click={undoDrawing}>{t("calligraphy.undoStroke")}</button>
-              <button class="chip" disabled={!spec.draw.length} on:click={clearDrawing}>{t("calligraphy.clearDraw")}</button>
+              <label class="check"><input type="checkbox" checked={nib.twist} on:change={(e) => setNib("twist", e.currentTarget.checked)} />{t("calligraphy.nibTwist")}</label>
+              <label class="check"><input type="checkbox" bind:checked={simulatePressure} />{t("calligraphy.simulatePressure")}</label>
             </div>
-            {#if !drawingMode}<p class="hint">{t("calligraphy.drawUnavailable")}</p>{/if}
+
+            {#if selectedStroke !== null}
+              <div class="row selected-stroke" aria-live="polite">
+                <span>{t("calligraphy.strokeSelected", { n: selectedStroke + 1 })}</span>
+                <button class="chip" on:click={() => applyNib("selected")}>{t("calligraphy.applyNibSelected")}</button>
+                <button class="chip" on:click={deleteSelected}>{t("calligraphy.deleteStroke")}</button>
+              </div>
+            {/if}
+            {#if spec.strokes.length > 1}
+              <div class="row"><button class="chip" on:click={() => applyNib("all")}>{t("calligraphy.applyNibAll")}</button></div>
+            {/if}
+
+            <span class="caption">{t("calligraphy.guides")}</span>
+            <div class="row">
+              <button class="chip" class:on={guides} title={t("calligraphy.guidesHint")} on:click={() => (guides = !guides)}>{t("calligraphy.guideGrid")}</button>
+              <button class="chip" class:on={guideNuqta} title={t("calligraphy.nuqtaHint")} on:click={() => (guideNuqta = !guideNuqta)}>{t("calligraphy.guideNuqta")}</button>
+              <button class="chip" class:on={guideAngle} on:click={() => (guideAngle = !guideAngle)}>{t("calligraphy.guideAngle")}</button>
+              <button class="chip" on:click={() => (canvasVb = fitCanvas(previewVb))}>{t("calligraphy.fitCanvas")}</button>
+            </div>
+            {#if guideNuqta}
+              <div class="grid">
+                <label>
+                  <span>{t("calligraphy.script")}</span>
+                  <select value={scriptId} on:change={(e) => pickScript(e.currentTarget.value)}>
+                    {#each ALIF_DOTS as s}
+                      <option value={s.id}>{s.labelAr}</option>
+                    {/each}
+                  </select>
+                </label>
+                <label>
+                  <span>{t("calligraphy.alifDots")}: {alifDots}</span>
+                  <input type="range" min="1" max="12" step="1" value={alifDots} on:input={(e) => (alifDots = Number(e.currentTarget.value))} />
+                </label>
+              </div>
+            {/if}
+            <p class="hint device" aria-live="polite">
+              {#if device.pen}
+                {t("calligraphy.deviceStatus", {
+                  pressure: t(device.pressure ? "calligraphy.yes" : "calligraphy.no"),
+                  tilt: t(device.tilt ? "calligraphy.yes" : "calligraphy.no"),
+                  twist: t(device.twist ? "calligraphy.yes" : "calligraphy.no"),
+                })}
+              {:else}
+                {t("calligraphy.deviceNone")}
+              {/if}
+            </p>
           </div>
         {/if}
 
@@ -2543,35 +2870,71 @@
           on:pointerdown={dragStart}
           on:keydown={previewKeydown}
         >
-          <div class="calli-canvas">
-            {@html preview}
-            {#if guides}
-              <svg class="guide-overlay" viewBox={previewVb} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-                <line x1="50%" y1="0" x2="50%" y2="100%" />
-                <line x1="0" y1="50%" x2="100%" y2="50%" />
-                <line x1="25%" y1="0" x2="25%" y2="100%" />
-                <line x1="75%" y1="0" x2="75%" y2="100%" />
-                <line x1="0" y1="25%" x2="100%" y2="25%" />
-                <line x1="0" y1="75%" x2="100%" y2="75%" />
+          <div class="calli-canvas" class:drawing={drawingMode}>
+            {@html shownPreview}
+            {#if drawingMode && !hasArt}
+              <svg class="blank-sheet" viewBox={canvasVb} aria-hidden="true"></svg>
+            {/if}
+            {#if guides || (drawingMode && (guideNuqta || guideAngle))}
+              {@const vb = vbNumbers(drawingMode ? canvasVb : previewVb)}
+              <svg class="guide-overlay" viewBox={drawingMode ? canvasVb : previewVb} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+                {#if guides}
+                  <line x1="50%" y1="0" x2="50%" y2="100%" />
+                  <line x1="0" y1="50%" x2="100%" y2="50%" />
+                  <line x1="25%" y1="0" x2="25%" y2="100%" />
+                  <line x1="75%" y1="0" x2="75%" y2="100%" />
+                  <line x1="0" y1="25%" x2="100%" y2="25%" />
+                  <line x1="0" y1="75%" x2="100%" y2="75%" />
+                {/if}
+                <g transform={spec.angle ? `rotate(${spec.angle})` : undefined}>
+                  {#if drawingMode && ladder}
+                    <line class="baseline" x1={vb[0]} x2={vb[0] + vb[2]} y1="0" y2="0" />
+                    {#each ladder.lines as y}
+                      <line class="dot-line" x1={vb[0]} x2={vb[0] + vb[2]} y1={y} y2={y} />
+                    {/each}
+                    <path class="nuqta" d={ladder.dots} />
+                  {/if}
+                  {#if drawingMode && guideAngle}
+                    {#each Array.from({ length: 13 }, (_, i) => i - 6) as k}
+                      {@const step = Math.max(vb[2], vb[3]) / 6}
+                      {@const cx = vb[0] + vb[2] / 2 + k * step}
+                      {@const cy = vb[1] + vb[3] / 2}
+                      {@const r = Math.max(vb[2], vb[3])}
+                      {@const a = (nib.angle * Math.PI) / 180}
+                      <line class="angle-line" x1={cx - Math.cos(a) * r} y1={cy + Math.sin(a) * r} x2={cx + Math.cos(a) * r} y2={cy - Math.sin(a) * r} />
+                    {/each}
+                  {/if}
+                </g>
               </svg>
             {/if}
             {#if drawingMode}
+              <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
               <svg
-                class="draw-overlay"
-                viewBox={previewVb}
+                bind:this={drawSvgEl}
+                class="draw-overlay tool-{drawTool}"
+                viewBox={canvasVb}
                 preserveAspectRatio="xMidYMid meet"
                 role="application"
+                tabindex="0"
                 aria-label={t("calligraphy.drawHint")}
                 on:pointerdown={drawDown}
                 on:pointermove={drawMove}
                 on:pointerup={drawUp}
                 on:pointercancel={drawCancel}
+                on:keydown={drawKeydown}
               >
                 <g transform={spec.angle ? `rotate(${spec.angle})` : undefined}>
-                  {#each spec.draw as s}
-                    <path d={s.d} fill={drawColor(s.color)} />
-                  {/each}
-                  {#if liveD}<path d={liveD} fill={drawColor(brushColor)} />{/if}
+                  {#if selectedInk}
+                    <path class="selected-ink" d={selectedInk.d} />
+                    <rect
+                      class="selected-box"
+                      x={selectedInk.minX - nibUnits * 0.3}
+                      y={selectedInk.minY - nibUnits * 0.3}
+                      width={selectedInk.maxX - selectedInk.minX + nibUnits * 0.6}
+                      height={selectedInk.maxY - selectedInk.minY + nibUnits * 0.6}
+                    />
+                  {/if}
+                  {#if liveInk}<path d={liveInk.d} fill={drawColor(nib.color)} fill-opacity={nib.opacity} />{/if}
                 </g>
               </svg>
             {/if}
@@ -3110,6 +3473,109 @@
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+  .calli-canvas.drawing :global(.calligraphy-art) {
+    width: 100% !important;
+  }
+  .calli-canvas.drawing :global(.calligraphy-block) {
+    width: 100%;
+  }
+  .blank-sheet {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 260px;
+  }
+  .draw-overlay.tool-eraser {
+    cursor: cell;
+  }
+  .draw-overlay.tool-select {
+    cursor: pointer;
+  }
+  .draw-overlay:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .draw-overlay .selected-ink {
+    fill: var(--accent);
+    fill-opacity: 0.45;
+  }
+  .draw-overlay .selected-box {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5px;
+    stroke-dasharray: 6 4;
+    vector-effect: non-scaling-stroke;
+  }
+  .guide-overlay .baseline {
+    stroke: #c62828;
+    stroke-opacity: 0.45;
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+  }
+  .guide-overlay .dot-line,
+  .guide-overlay .angle-line {
+    stroke: #1565c0;
+    stroke-opacity: 0.22;
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+  }
+  .guide-overlay .nuqta {
+    fill: #1565c0;
+    fill-opacity: 0.35;
+  }
+  .nib-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 4px;
+  }
+  .nib-gallery button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--glass-edge, var(--border));
+    border-radius: 8px;
+    background: var(--bg-panel);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+  }
+  .nib-gallery button:hover {
+    background: var(--hover-tint);
+  }
+  .nib-gallery button.on {
+    background: var(--sel);
+    box-shadow: var(--sel-edge);
+  }
+  .nib-gallery svg {
+    width: 100%;
+    height: 34px;
+    background: #fff;
+    border-radius: 4px;
+  }
+  .nib-gallery svg path {
+    fill: #1a1a1a;
+  }
+  .nib-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .row-gap {
+    flex: 1;
+  }
+  .draw-panel label.check {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    color: var(--fg);
+  }
+  .draw-panel .caption {
+    margin-top: 4px;
+  }
+  .selected-stroke {
+    align-items: center;
   }
   .draw-overlay {
     position: absolute;

@@ -18,9 +18,12 @@
  * the editor did not touch is written back byte for byte (to-markdown.ts).
  */
 
+import { parseStroke, serializeStroke, type BrushStroke } from './brush';
+export type { BrushStroke } from './brush';
+
 export const CALLIGRAPHY_FENCE = 'calligraphy';
 /** Current fence schema: version 2 adds captions/labels, ink, variations and sources. */
-export const CALLIGRAPHY_VERSION = 3;
+export const CALLIGRAPHY_VERSION = 4;
 /** A composition is a title/panel, not a page: bound what can become one SVG. */
 export const MAX_CALLIGRAPHY_WORDS = 200;
 export const MAX_CALLIGRAPHY_CHARS = 5000;
@@ -29,6 +32,9 @@ export const MAX_DRAW_STROKES = 200;
 export const MAX_DRAW_CHARS = 80000;
 export const MAX_DRAW_PATH_CHARS = 60000;
 export const MAX_DRAW_PATH_COMMANDS = 4200;
+/** Brush strokes (CL25): pen samples, re-inked on every render. */
+export const MAX_BRUSH_STROKES = 400;
+export const MAX_BRUSH_CHARS = 400000;
 
 export type CalligraphyLayout =
   | 'line'
@@ -83,9 +89,16 @@ export function isDividerFrame(id: string): boolean {
 export const CUSTOM_FRAME = 'custom';
 
 /** A block that can stand alone, with no text (a divider, placed ornament, or custom ornament path). */
-export function isOrnamentOnly(spec: Pick<CalligraphySpec, 'frame' | 'framePath' | 'text' | 'ornaments'>): boolean {
+export function isOrnamentOnly(spec: Pick<CalligraphySpec, 'frame' | 'framePath' | 'text' | 'ornaments'> & Partial<Pick<CalligraphySpec, 'strokes' | 'draw'>>): boolean {
   if (spec.text.trim()) return false;
-  return isDividerFrame(spec.frame) || (spec.frame === CUSTOM_FRAME && !!spec.framePath.trim()) || (spec.ornaments ?? []).length > 0;
+  return (
+    isDividerFrame(spec.frame) ||
+    (spec.frame === CUSTOM_FRAME && !!spec.framePath.trim()) ||
+    (spec.ornaments ?? []).length > 0 ||
+    // a panel drawn by hand (CL25) needs no typed text
+    (spec.strokes ?? []).length > 0 ||
+    (spec.draw ?? []).length > 0
+  );
 }
 
 export interface CalligraphySpec {
@@ -147,8 +160,10 @@ export interface CalligraphySpec {
   alt: string;
   /** Unknown future settings, kept verbatim so editing never drops them. */
   extra: string[];
-  /** Freehand drawing layer, drawn above the letters. */
+  /** Freehand drawing layer, drawn above the letters (CL24 baked outlines). */
   draw: DrawStroke[];
+  /** Brush strokes (CL25): pen samples and the nib that drew them, drawn above the letters. */
+  strokes: BrushStroke[];
   /** Manual composition (CL8): `word-index dx dy scale` per adjusted word. */
   adjust: WordAdjust[];
   /** Letter-level composition: `word.letter dx dy scale rotate`. */
@@ -242,6 +257,7 @@ export const DEFAULT_SPEC: Omit<CalligraphySpec, 'text'> = {
   alt: '',
   extra: [],
   draw: [],
+  strokes: [],
   adjust: [],
   letters: [],
   marks: [],
@@ -282,6 +298,7 @@ const KEYS = [
   'label',
   'alt',
   'draw',
+  'strokes',
   'adjust',
   'letters',
   'marks',
@@ -398,6 +415,26 @@ function parseDraw(v: string, problems: string[]): DrawStroke[] {
       break;
     }
     out.push({ color, d });
+  }
+  return out;
+}
+
+/** Brush strokes, separated by `;` (brush.ts serializeStroke). */
+function parseStrokes(v: string, problems: string[]): BrushStroke[] {
+  const out: BrushStroke[] = [];
+  if (v.length > MAX_BRUSH_CHARS) {
+    problems.push('الرسم أكبر من الحد المسموح');
+    return out;
+  }
+  const isColor = (c: string) => hasNamedColor(c) || COLOR_RE.test(c);
+  for (const part of v.split(';').map((p) => p.trim()).filter(Boolean)) {
+    if (out.length >= MAX_BRUSH_STROKES) {
+      problems.push('عدد الضربات أكبر من الحد المسموح');
+      break;
+    }
+    const stroke = parseStroke(part, isColor);
+    if (stroke) out.push(stroke);
+    else problems.push('ضربة فرشاة غير صالحة أُهملت');
   }
   return out;
 }
@@ -624,6 +661,9 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
       case 'draw':
         spec.draw = parseDraw(value, problems);
         break;
+      case 'strokes':
+        spec.strokes = parseStrokes(value, problems);
+        break;
       case 'adjust':
         spec.adjust = parseAdjust(value, problems);
         break;
@@ -672,6 +712,10 @@ export function serializeCalligraphy(spec: CalligraphySpec): string {
     else if (key === 'draw') {
       const strokes = v as DrawStroke[];
       if (strokes.length) head.push(`draw: ${strokes.map((s) => `${s.color} ${s.d}`).join('; ')}`);
+    }
+    else if (key === 'strokes') {
+      const strokes = v as BrushStroke[];
+      if (strokes.length) head.push(`strokes: ${strokes.map(serializeStroke).join('; ')}`);
     }
     else if (key === 'palette') {
       const colors = v as string[];

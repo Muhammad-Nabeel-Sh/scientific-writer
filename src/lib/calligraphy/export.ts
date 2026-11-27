@@ -9,7 +9,7 @@ import type { BlockNode, CalligraphyNode, DocumentModel } from '../publishing/as
 import { getFont } from './fonts';
 import { composeNow, composeWhenReady } from './engine';
 import { getOrnament, dividerSvg } from './ornaments';
-import { CALLIGRAPHY_FENCE, CUSTOM_FRAME, MAX_CALLIGRAPHY_WORDS, parseCalligraphy, specFrameColor, specLines, specWords } from './spec';
+import { CALLIGRAPHY_FENCE, MAX_CALLIGRAPHY_WORDS, isOrnamentOnly, parseCalligraphy, specFrameColor, specLines, specWords } from './spec';
 
 /** The AST node for a fence (drawn now if the engine has its font). */
 export function calligraphyBlock(content: string): CalligraphyNode {
@@ -18,7 +18,7 @@ export function calligraphyBlock(content: string): CalligraphyNode {
   const node: CalligraphyNode = { type: 'calligraphy', source, spec, family: getFont(spec.font)?.family };
   const ornament = spec.frame ? getOrnament(spec.frame) : undefined;
   if (ornament?.kind === 'divider') node.svg = dividerSvg(ornament.id, specFrameColor(spec), ornament.labelAr) ?? undefined;
-  else if (spec.text || spec.frame === CUSTOM_FRAME || spec.ornaments.length) node.svg = composeNow(spec)?.svg;
+  else if (spec.text || isOrnamentOnly(spec)) node.svg = composeNow(spec)?.svg;
   return node;
 }
 
@@ -43,7 +43,7 @@ export async function prepareCalligraphy(markdown: string): Promise<string[]> {
   for (const m of markdown.matchAll(FENCE_RE)) {
     const { spec, problems } = parseCalligraphy(m[3]);
     warnings.push(...problems);
-    if (!spec.text && spec.frame !== CUSTOM_FRAME && !spec.ornaments.length) continue;
+    if (!spec.text && !isOrnamentOnly(spec)) continue;
     jobs.push(
       composeWhenReady(spec)
         .then((c) => {
@@ -62,7 +62,7 @@ export async function prepareCalligraphyForModel(model: DocumentModel): Promise<
   const visit = async (blocks: BlockNode[]) => {
     for (const block of blocks) {
       if (block.type === 'calligraphy') {
-        if (!block.spec.text && block.spec.frame !== CUSTOM_FRAME) continue;
+        if (!block.spec.text && !isOrnamentOnly(block.spec)) continue;
         const c = await composeWhenReady(block.spec);
         if (c) block.svg = c.svg;
         else warnings.push(`تعذّر رسم لوحة الخط «${block.spec.text.slice(0, 40)}»`);

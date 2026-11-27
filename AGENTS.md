@@ -223,12 +223,23 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   `outlineColor`/`outlineWidth` add a stroke, and `shadowColor` draws an
   offset translucent shadow. TikZ maps these to `\shade`, fills and
   translucent paths.
-- **Freehand drawing** (`calligraphy/drawing.ts`, `draw:`): pointer samples
-  become a pressure-varied filled outline in composition units, stored with
-  the fence and drawn above the letters. The dialog’s Draw tab captures
-  pointer pressure and coalesced events, supports pen/eraser/undo/clear and
-  optional centre/quarter guides; strokes export as SVG and TikZ paths. The
-  path layout also offers arch, wave, crescent, diamond, hexagon, oval and
+- **Brush drawing** (`calligraphy/brush.ts`, `strokes:`, CL25): a stroke is
+  stored as its pen samples (`x,y,p[,alt,az,tw]`) plus the nib that drew it,
+  never as a baked outline, so strokes can be re-inked with another nib. The
+  ink is the exact sweep of the nib (flat qalam, round or oval brush) along a
+  centripetal Catmull-Rom path: an envelope outline, with per-step convex
+  hulls where the envelope is unreliable (sharp turns, a flat nib flipping
+  edges, self-crossing pieces). All pieces share one winding, so nonzero fill
+  is their union. Nibs have size (em), cut angle, hairline/aspect, pressure
+  amount and curve, tapers, tilt response, barrel twist and opacity;
+  `BRUSH_PRESETS` holds the qalams and brushes. `StrokeCapture` turns pointer
+  events into samples (stabiliser, real or speed-simulated pressure, tilt from
+  altitude/azimuth or tiltX/tiltY, twist). The Draw tab has pen/eraser/select
+  tools, undo/redo, re-ink selected/all, a fixed canvas (`canvasVb`, so the view
+  does not rescale per stroke) and guides: grid, nuqta ladder (`nuqtaLadder`,
+  `ALIF_DOTS`) and nib-angle lines. A panel with strokes needs no text.
+  Old `draw:` outlines (CL24) still render and erase, but new ink is `strokes:`.
+  The path layout also offers arch, wave, crescent, diamond, hexagon, oval and
   teardrop templates for shaped text.
 - **Independent marks and ornaments**: `marks:` (`word.letter dx dy scale
   rotate`) moves a zero-advance diacritic without moving its letter; the
@@ -255,7 +266,7 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   figure caption, a `[ref:fig:<label>]` target and accessible description.
   Captions are emitted in Typst/LaTeX figure environments and Pandoc image
   captions; labels can be cross-referenced like image figures.
-- **Schema versioning**: fences carry `version:` (`CALLIGRAPHY_VERSION` 3).
+- **Schema versioning**: fences carry `version:` (`CALLIGRAPHY_VERSION` 4).
   A newer version is reported, and unknown setting lines are kept verbatim in
   `extra` so editing an old/new block never silently drops them.
 - **Accessibility and performance**: the SVG has `role="img"`, `aria-label`
