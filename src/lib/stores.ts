@@ -160,7 +160,13 @@ export type EditorDialog =
       focus?: CalligraphyDialogFocus;
       /** A new panel drawn by hand (no text). */
       blank?: boolean;
-    };
+      /** Draw with this brush preset (the ribbon's brush gallery). */
+      brush?: string;
+    }
+  | OrnamentGalleryDialog;
+
+/** The ornament gallery (CL28), opened at a category. */
+export type OrnamentGalleryDialog = { id: 'ornaments'; category?: 'separator' | 'motif' | 'frame' };
 
 /** The calligraphy dialog's tabs and the sections the ribbon can open directly. */
 export type CalligraphyDialogTab = 'content' | 'draw' | 'font' | 'format' | 'adjust' | 'library';

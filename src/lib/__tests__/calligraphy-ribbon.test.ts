@@ -12,6 +12,7 @@ import { activeDialog } from '$lib/stores';
 import { setMode } from '$lib/modes';
 import { COMPACT_TABS, RIBBON_TABS, appCommands, commandLabel, menuChoices, ribbonGroups, type AppCommand } from '$lib/commands/registry';
 import { parseCalligraphy, type CalligraphySpec } from '$lib/calligraphy/spec';
+import { applyFrame, insertOrnamentBlock } from '$lib/commands/calligraphy';
 import { t } from '$lib/i18n';
 
 beforeEach(() => {
@@ -69,13 +70,13 @@ describe('the خط عربي ribbon tab (CL26)', () => {
     expect(COMPACT_TABS).toContain('calligraphy');
     expect(t('ribbon.tabCalligraphy')).toBe('خط عربي');
     const groups = ribbonGroups('calligraphy');
-    expect(groups.map(([g]) => g)).toEqual(['ribbon.gCalInsert', 'ribbon.gCalFont', 'ribbon.gCalLayout', 'ribbon.gCalInk', 'ribbon.gCalPresets', 'ribbon.gCalExport', 'ribbon.gCalEditor']);
+    expect(groups.map(([g]) => g)).toEqual(['ribbon.gCalInsert', 'ribbon.gCalBrushes', 'ribbon.gCalFont', 'ribbon.gCalLayout', 'ribbon.gCalInk', 'ribbon.gCalPresets', 'ribbon.gCalExport', 'ribbon.gCalEditor']);
     expect(groups[groups.length - 1][1].map((c) => c.id)).toEqual(['calligraphy']);
     expect(ribbonGroups('insert').flatMap(([, c]) => c.map((x) => x.id)).filter((id) => /calligraph|importFont/i.test(id))).toEqual([]);
     for (const c of groups.flatMap(([, cmds]) => cmds)) expect(commandLabel(c), c.id).not.toMatch(/^ribbon\./);
   });
 
-  it('only the full editor opens the dialog', () => {
+  it('panel buttons act in place; the full editor opens the dialog', () => {
     make(`فقرة\n\n${FENCE}\n`);
     selectPanel();
     const pos = wp.selectedCalligraphy()!.pos;
@@ -87,13 +88,40 @@ describe('the خط عربي ribbon tab (CL26)', () => {
     expect(get(activeDialog)).toMatchObject({ id: 'calligraphy', pos });
   });
 
+  it('the brush gallery previews every brush and draws with the one chosen', () => {
+    make(`فقرة\n\n${FENCE}\n`);
+    const gallery = cmd('calligraphyBrushes').gallery!;
+    const items = gallery.items();
+    expect(items.map((i) => i.id)).toEqual(expect.arrayContaining(['qalam-naskh', 'qalam-thuluth', 'brush-pointed', 'pen-fine']));
+    expect(items.length).toBeGreaterThanOrEqual(10);
+    for (const i of items) {
+      expect(i.d, i.id).toMatch(/^M/);
+      expect(i.viewBox, i.id).toMatch(/^-?\d+ -?\d+ \d+ \d+$/);
+    }
+    expect(gallery.visible).toBeLessThan(items.length); // a strip, paged, like Office
+
+    // nothing selected: a new hand-drawn panel, Draw tab, that brush in hand
+    gallery.choose('qalam-thuluth');
+    expect(get(activeDialog)).toMatchObject({ id: 'calligraphy', tab: 'draw', blank: true, brush: 'qalam-thuluth', pos: undefined });
+    expect(gallery.value()).toBe('qalam-thuluth');
+
+    // a panel selected: draw on it
+    selectPanel();
+    const pos = wp.selectedCalligraphy()!.pos;
+    gallery.choose('brush-pointed');
+    expect(get(activeDialog)).toMatchObject({ tab: 'draw', blank: false, brush: 'brush-pointed', pos });
+    // the large button draws with the last brush
+    run('calligraphyDrawing');
+    expect(get(activeDialog)).toMatchObject({ tab: 'draw', brush: 'brush-pointed' });
+  });
+
   it('panel buttons are greyed out without a panel at the caret', () => {
     make('فقرة\n');
-    for (const id of ['calligraphyFontBox', 'calligraphyLayoutBox', 'calligraphyFrameBox', 'calligraphyBigger', 'calligraphyRotateRight', 'calligraphyInk', 'calligraphyExportSvg', 'calligraphyCopySvg']) {
+    for (const id of ['calligraphyFontBox', 'calligraphyLayoutBox', 'calligraphyBigger', 'calligraphyRotateRight', 'calligraphyInk', 'calligraphyExportSvg', 'calligraphyCopySvg']) {
       expect(cmd(id).enabled?.(), id).toBe(false);
     }
     // inserting needs no panel
-    for (const id of ['calligraphyNew', 'calligraphyBasmala', 'calligraphyDivider', 'calligraphySeal', 'calligraphyPresetBox', 'calligraphyExportAll', 'calligraphy']) {
+    for (const id of ['calligraphyNew', 'calligraphyBasmala', 'calligraphyOrnaments', 'calligraphyFrames', 'calligraphySeal', 'calligraphyPresetBox', 'calligraphyExportAll', 'calligraphy']) {
       expect(cmd(id).enabled?.() ?? true, id).toBe(true);
     }
   });
@@ -106,7 +134,7 @@ describe('the خط عربي ribbon tab (CL26)', () => {
     selectPanel();
     choose('calligraphyLayoutBox', 'arc');
     selectPanel();
-    choose('calligraphyFrameBox', 'sarlawh');
+    applyFrame('sarlawh', 'gold'); // the gallery's frame tile
     selectPanel();
     menuChoices(cmd('calligraphyInk')).find((c) => c.id === 'calInk-gold')!.run();
     selectPanel();
@@ -141,13 +169,34 @@ describe('the خط عربي ribbon tab (CL26)', () => {
     wp.view.dispatch(wp.view.state.tr.setSelection(TextSelection.create(wp.view.state.doc, 1, 9)));
     run('calligraphyNew');
     run('calligraphyBasmala');
-    menuChoices(cmd('calligraphyDivider')).find((c) => c.id === 'calDivider-divider-knot')!.run();
+    insertOrnamentBlock('divider-knot', 'gold', 60); // the gallery's separator tile
     const ps = panels();
     expect(ps.some((s) => s.text === 'بسم الله')).toBe(true);
     // the selected words left the paragraph; the rest of it stays
     expect(written.split('\n')[0].trim()).toBe('الرحمن الرحيم');
     expect(ps.some((s) => s.source === 'quran الفاتحة:1' && s.frame === 'sarlawh')).toBe(true);
     expect(ps.some((s) => s.frame === 'divider-knot' && !s.text)).toBe(true);
+  });
+
+  it('separators, motifs and frames live in the ornament gallery', () => {
+    make('فقرة\n');
+    run('calligraphyOrnaments');
+    expect(get(activeDialog)).toEqual({ id: 'ornaments', category: 'separator' });
+    run('calligraphyFrames');
+    expect(get(activeDialog)).toEqual({ id: 'ornaments', category: 'frame' });
+    // a motif goes in as its own block, at the chosen size and ink
+    insertOrnamentBlock('divider-khatima', '#b71c1c', 25);
+    const motif = panels().find((s) => s.frame === 'divider-khatima')!;
+    expect(motif).toMatchObject({ text: '', size: 25, frameColor: '#b71c1c' });
+    // with no panel at the caret, a frame wraps the selected text in a new panel
+    make('بسم الله الرحمن الرحيم\n');
+    wp.view.dispatch(wp.view.state.tr.setSelection(TextSelection.create(wp.view.state.doc, 1, 9)));
+    applyFrame('jadwal-red', 'text');
+    expect(panels()[0]).toMatchObject({ text: 'بسم الله', frame: 'jadwal-red', frameColor: 'text' });
+    // and '' takes the frame off the panel at the caret
+    selectPanel();
+    applyFrame('', 'text');
+    expect(panels()[0].frame).toBe('');
   });
 
   it('a seal turns the selected panel into a seal; a preset restyles it, keeping its text', () => {

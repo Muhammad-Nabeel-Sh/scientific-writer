@@ -27,6 +27,7 @@
   import TableEditor from "./TableEditor.svelte";
   import TypographySettings from "./TypographySettings.svelte";
   import CalligraphyDialog from "./CalligraphyDialog.svelte";
+  import OrnamentGalleryDialog from "./OrnamentGalleryDialog.svelte";
   import FontImportDialog from "./FontImportDialog.svelte";
 
   $: dialog = $activeDialog;
@@ -136,12 +137,15 @@
     initialTab={dialog.tab ?? (dialog.blank ? "draw" : "content")}
     focus={dialog.focus}
     blank={!!dialog.blank}
+    initialBrush={dialog.brush}
     noteContent={$noteContent}
     bibKeys={bibKeys}
     {insertAtCursor}
     updateAt={usesWordProcessor($appMode) && $wordProcessor ? (p, c) => $wordProcessor?.updateCalligraphy(p, c) ?? false : undefined}
     on:close={close}
   />
+{:else if dialog?.id === "ornaments"}
+  <OrnamentGalleryDialog initialCategory={dialog.category ?? "separator"} on:close={close} />
 {:else if id === "fontImport"}
   <FontImportDialog on:close={close} />
 {:else if id === "spellcheck"}

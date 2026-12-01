@@ -139,6 +139,8 @@
   export let focus: CalligraphyDialogFocus | undefined = undefined;
   /** Start a panel drawn by hand: no text, Draw tab. */
   export let blank = false;
+  /** Brush preset to draw with (the ribbon's brush gallery). */
+  export let initialBrush: string | undefined = undefined;
   /** Bibliography keys in the workspace, for `source: bib <key>` checking. */
   export let bibKeys: string[] = [];
 
@@ -182,8 +184,8 @@
   let exportNotice = "";
   /** CL25: brush drawing — a nib, a pen capture and a canvas that stays put while you draw. */
   let brushColor = "text";
-  let brushPresetId = "qalam-naskh";
-  let nib: NibSettings = nibFromPreset(getBrushPreset("qalam-naskh")!, "text");
+  let brushPresetId = initialBrush && getBrushPreset(initialBrush) ? initialBrush : "qalam-naskh";
+  let nib: NibSettings = nibFromPreset(getBrushPreset(brushPresetId)!, "text");
   $: nib = { ...nib, color: brushColor };
   let drawTool: "pen" | "eraser" | "select" = "pen";
   let smoothing = 0.3;

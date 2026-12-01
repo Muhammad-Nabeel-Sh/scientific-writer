@@ -21,7 +21,7 @@
   import { get } from "svelte/store";
   import { t } from "$lib/i18n";
   import Icon from "./Icon.svelte";
-  import { appCommands, visibleTabs, ribbonGroups, commandLabel, menuChoices, COMPACT_TABS, type AppCommand, type RibbonTab } from "$lib/commands/registry";
+  import { appCommands, visibleTabs, ribbonGroups, commandLabel, menuChoices, COMPACT_TABS, type AppCommand, type RibbonGalleryItem, type RibbonTab } from "$lib/commands/registry";
   import { wpInfo, inspectorTab, INSPECTOR_TABS } from "$lib/wysiwyg/store";
   import { appMode, usesWordProcessor } from "$lib/modes";
   import { suggestMode } from "$lib/review/review-workspace";
@@ -29,7 +29,7 @@
   import { docZoom } from "$lib/ui/view-settings";
   import { pagedMode } from "$lib/publish/store";
   import { bookMode } from "$lib/publish/book";
-  import { noteContent } from "$lib/stores";
+  import { noteContent, activeDialog } from "$lib/stores";
   import { projectLayout } from "$lib/layout-workspace";
 
   const INSPECTOR_ICONS: Record<string, string> = { outline: "outline", styles: "styles", review: "comment", checks: "check", references: "library", page: "info" };
@@ -53,7 +53,8 @@
   const view = (mode: string) => window.dispatchEvent(new CustomEvent("sw-view", { detail: { mode } }));
 
   // re-read the commands' state whenever what they show can change
-  $: state = [$wpInfo, $inspectorTab, $appMode, $suggestMode, $focusWriting, $docZoom, $pagedMode, $bookMode, $noteContent, $projectLayout];
+  // ($activeDialog: a gallery choice opens a dialog and changes what the gallery marks)
+  $: state = [$wpInfo, $inspectorTab, $appMode, $suggestMode, $focusWriting, $docZoom, $pagedMode, $bookMode, $noteContent, $projectLayout, $activeDialog];
   const tabsFor = (_s: unknown[]) => visibleTabs();
   const groupsFor = (_s: unknown[], id: RibbonTab) => ribbonGroups(id, appCommands());
   $: tabs = tabsFor(state);
@@ -67,7 +68,28 @@
   $: groups = groupsFor(state, tab);
   $: editing = usesWordProcessor($appMode);
   $: compact = COMPACT_TABS.includes(tab);
-  const small = (cmds: AppCommand[]) => cmds.filter((c) => !c.large);
+  const small = (cmds: AppCommand[]) => cmds.filter((c) => !c.large && !c.gallery);
+
+  /* ── galleries (Office-style): a strip of previews, paged, and an "all" popup ── */
+  let galleryStart: Record<string, number> = {};
+  function galleryPage(c: AppCommand, _s: unknown[], _start: Record<string, number>): RibbonGalleryItem[] {
+    const items = c.gallery?.items() ?? [];
+    const n = c.gallery?.visible ?? 4;
+    const start = Math.min(galleryStart[c.id] ?? 0, Math.max(0, items.length - n));
+    return items.slice(start, start + n);
+  }
+  function pageGallery(c: AppCommand, dir: 1 | -1) {
+    const items = c.gallery?.items() ?? [];
+    const n = c.gallery?.visible ?? 4;
+    const next = Math.min(Math.max(0, (galleryStart[c.id] ?? 0) + dir * n), Math.max(0, items.length - n));
+    galleryStart = { ...galleryStart, [c.id]: next };
+  }
+  const atStart = (c: AppCommand, start: Record<string, number>) => (start[c.id] ?? 0) <= 0;
+  const atEnd = (c: AppCommand, start: Record<string, number>) => (start[c.id] ?? 0) + (c.gallery?.visible ?? 4) >= (c.gallery?.items().length ?? 0);
+  function chooseFromGallery(c: AppCommand, id: string) {
+    closePop();
+    c.gallery?.choose(id);
+  }
   const rows = (cmds: AppCommand[]) => [small(cmds).filter((c) => (c.row ?? 1) === 1), small(cmds).filter((c) => c.row === 2)];
   /** Greyed out: the command says it cannot act now (e.g. no calligraphy panel at the caret). */
   const off = (c: AppCommand, _s: unknown[]) => !!c.enabled && !c.enabled();
@@ -133,11 +155,13 @@
   onDestroy(() => ro?.disconnect());
 
   /* ── popups: a dropdown's choices, the "…" menu ── */
-  let pop: { kind: "menu"; cmd: AppCommand } | { kind: "more" } | null = null;
+  let pop: { kind: "menu"; cmd: AppCommand } | { kind: "gallery"; cmd: AppCommand } | { kind: "more" } | null = null;
   let popStyle = "";
   let popEl: HTMLDivElement | undefined;
   function openPop(next: NonNullable<typeof pop>, anchor: HTMLElement) {
-    if (pop && pop.kind === next.kind && (pop.kind === "more" || (next.kind === "menu" && pop.cmd.id === next.cmd.id))) return closePop();
+    // the same popup again closes it
+    const same = !!pop && pop.kind === next.kind && (pop.kind === "more" || ("cmd" in pop && "cmd" in next && pop.cmd.id === next.cmd.id));
+    if (same) return closePop();
     const r = anchor.getBoundingClientRect();
     // open towards the window's middle, so it never runs off an edge
     const side = r.left + r.width / 2 < window.innerWidth / 2 ? `left: ${Math.round(Math.max(8, r.left))}px` : `right: ${Math.round(Math.max(8, window.innerWidth - r.right))}px`;
@@ -245,6 +269,38 @@
                 </button>
               {/if}
             {/each}
+            {#each cmds.filter((c) => c.gallery) as c (c.id)}
+              <div class="gallery" role="group" aria-label={commandLabel(c)}>
+                <div class="g-items" role="listbox" aria-label={commandLabel(c)}>
+                  {#each galleryPage(c, state, galleryStart) as it (it.id)}
+                    <button
+                      class="g-item"
+                      class:on={c.gallery?.value() === it.id}
+                      role="option"
+                      aria-selected={c.gallery?.value() === it.id}
+                      title={it.hint ? `${it.label} — ${it.hint}` : it.label}
+                      on:mousedown|preventDefault={() => chooseFromGallery(c, it.id)}
+                    >
+                      {#if it.d}<svg viewBox={it.viewBox} aria-hidden="true"><path d={it.d} /></svg>{/if}
+                      <span>{it.label}</span>
+                    </button>
+                  {/each}
+                </div>
+                <div class="g-nav">
+                  <button class="g-btn" title={t("ribbon.galleryPrev")} aria-label={t("ribbon.galleryPrev")} disabled={atStart(c, galleryStart)} on:mousedown|preventDefault={() => pageGallery(c, -1)}><Icon name="chevronUp" size={12} /></button>
+                  <button class="g-btn" title={t("ribbon.galleryNext")} aria-label={t("ribbon.galleryNext")} disabled={atEnd(c, galleryStart)} on:mousedown|preventDefault={() => pageGallery(c, 1)}><Icon name="chevronDown" size={12} /></button>
+                  <button
+                    class="g-btn"
+                    title={t("ribbon.galleryMore")}
+                    aria-label={t("ribbon.galleryMore")}
+                    aria-haspopup="listbox"
+                    aria-expanded={pop?.kind === "gallery" && pop.cmd.id === c.id}
+                    data-pop-anchor
+                    on:mousedown|preventDefault={(e) => openPop({ kind: "gallery", cmd: c }, e.currentTarget)}
+                  ><Icon name="more" size={12} /></button>
+                </div>
+              </div>
+            {/each}
             {#if small(cmds).length}
             <div class="rows">
               {#each rows(cmds) as row}
@@ -320,7 +376,23 @@
 
 {#if pop}
   <div class="rb-pop glass-pop" role="menu" style={popStyle} bind:this={popEl} dir="rtl">
-    {#if pop.kind === "menu"}
+    {#if pop.kind === "gallery"}
+      <div class="g-grid" role="listbox" aria-label={commandLabel(pop.cmd)}>
+        {#each pop.cmd.gallery?.items() ?? [] as it (it.id)}
+          <button
+            class="g-item"
+            class:on={pop.cmd.gallery?.value() === it.id}
+            role="option"
+            aria-selected={pop.cmd.gallery?.value() === it.id}
+            title={it.hint ?? it.label}
+            on:mousedown|preventDefault={() => pop?.kind === "gallery" && chooseFromGallery(pop.cmd, it.id)}
+          >
+            {#if it.d}<svg viewBox={it.viewBox} aria-hidden="true"><path d={it.d} /></svg>{/if}
+            <span>{it.label}</span>
+          </button>
+        {/each}
+      </div>
+    {:else if pop.kind === "menu"}
       {#each menuChoices(pop.cmd) as c (c.id)}
         <button class="rb-item" role="menuitemradio" aria-checked={!!c.active?.()} class:on={c.active?.()} disabled={off(c, state)} on:mousedown|preventDefault={() => runFromPop(c)}>
           {#if c.swatch?.()}<span class="swatch" style="background: {c.swatch()}"></span>{:else}<Icon name={c.icon} size={16} />{/if}<span>{commandLabel(c)}</span>
@@ -337,6 +409,12 @@
                 {#each c.select.options() as [v, l]}<option value={v}>{l}</option>{/each}
               </select>
             </label>
+          {:else if c.gallery}
+            {#each c.gallery.items() as it (it.id)}
+              <button class="rb-item" role="menuitem" class:on={c.gallery.value() === it.id} on:mousedown|preventDefault={() => chooseFromGallery(c, it.id)}>
+                {#if it.d}<svg class="rb-thumb" viewBox={it.viewBox} aria-hidden="true"><path d={it.d} /></svg>{/if}<span>{it.label}</span>
+              </button>
+            {/each}
           {:else if c.menu}
             {#each menuChoices(c) as m (m.id)}
               <button class="rb-item" role="menuitem" class:on={m.active?.()} disabled={off(m, state)} on:mousedown|preventDefault={() => runFromPop(m)}>
@@ -389,8 +467,27 @@
   .rows { display: flex; flex-direction: column; gap: 3px; }
   /* a compact group's large labelled buttons sit beside its two rows */
   .cbody { display: flex; align-items: center; gap: 4px; flex: 1; }
-  .cmd.big { width: 64px; min-height: 56px; }
-  .cmd.big .lb { white-space: normal; max-width: 62px; }
+  .cmd.big { width: 58px; min-height: 56px; }
+  /* galleries: previews are paper-white in both themes, like other content previews */
+  .gallery { display: flex; align-items: stretch; gap: 2px; padding: 2px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--glass-edge); }
+  .g-items { display: flex; gap: 2px; }
+  .g-item { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 64px; padding: 3px; border: none; border-radius: 8px; background: transparent; color: var(--fg); font: inherit; cursor: pointer; transition: background 0.12s, box-shadow 0.12s; }
+  .g-item svg { width: 58px; height: 30px; border-radius: 5px; background: #fff; }
+  .g-item svg path, .rb-thumb path { fill: #1a1a1a; }
+  .g-item span { font-size: 0.64rem; line-height: 1.2; color: var(--fg-muted); max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .g-item:hover { background: var(--hover-tint); box-shadow: var(--hover-edge); }
+  .g-item.on { background: var(--sel); box-shadow: var(--sel-edge); }
+  .g-item.on span { color: var(--sel-fg); }
+  .g-item:focus-visible, .g-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .g-nav { display: flex; flex-direction: column; justify-content: space-between; padding-inline-start: 2px; border-inline-start: 1px solid var(--hairline); }
+  .g-btn { flex: 1; width: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 6px; background: transparent; color: var(--fg-muted); cursor: pointer; }
+  .g-btn:hover:not(:disabled) { background: var(--hover-tint); color: var(--fg); }
+  .g-btn:disabled { opacity: 0.3; cursor: default; }
+  .g-grid { display: grid; grid-template-columns: repeat(4, 74px); gap: 4px; padding: 2px; }
+  .g-grid .g-item { width: 74px; }
+  .g-grid .g-item svg { width: 66px; height: 34px; }
+  .rb-thumb { flex: none; width: 34px; height: 18px; border-radius: 4px; background: #fff; }
+  .cmd.big .lb { white-space: normal; max-width: 56px; }
   .cmd:disabled, .sm:disabled, .rb-item:disabled, .well:disabled { opacity: 0.38; cursor: default; background: transparent; box-shadow: none; }
   .row { display: flex; align-items: center; gap: 2px; flex-wrap: nowrap; min-height: 26px; }
   .sm { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: 1px; width: 26px; height: 26px; padding: 0; border: none; border-radius: 8px; background: transparent; color: var(--fg); cursor: pointer; transition: background 0.12s, box-shadow 0.12s; }

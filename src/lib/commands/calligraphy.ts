@@ -14,7 +14,6 @@ import { activeDialog, editorApi, exportStatus, noteContent } from '$lib/stores'
 import { wordProcessor } from '$lib/wysiwyg/store';
 import { appMode, usesWordProcessor } from '$lib/modes';
 import { listFonts } from '$lib/calligraphy/fonts';
-import { ORNAMENTS } from '$lib/calligraphy/ornaments';
 import { BUILTIN_PRESETS, applyPreset } from '$lib/calligraphy/presets';
 import { SEAL_LABELS, SEAL_MODES, sealSpec, type SealMode } from '$lib/calligraphy/seal';
 import { quranSource } from '$lib/calligraphy/quran-check';
@@ -29,7 +28,8 @@ import {
   type CalligraphySpec,
 } from '$lib/calligraphy/spec';
 import type { MessageKey } from '$lib/i18n';
-import type { AppCommand } from './registry';
+import type { AppCommand, RibbonGalleryItem } from './registry';
+import { BRUSH_PRESETS, nibFromPreset, nibSample } from '$lib/calligraphy/brush';
 
 const TAB = 'calligraphy' as const;
 const wp = () => get(wordProcessor);
@@ -77,10 +77,75 @@ function takeText(): string {
   return (editing() && w?.takeSelectedText()) || PLACEHOLDER_TEXT;
 }
 
+/* ── the ornament gallery's actions (OrnamentGalleryDialog) ── */
+
+/** Is there a panel at the caret (frames then dress it)? */
+export function hasSelectedPanel(): boolean {
+  return hasPanel();
+}
+
+/**
+ * Put frame `id` (in `color`) on the panel at the caret; with none, the
+ * selected text becomes a framed panel. `''` takes the frame off.
+ */
+export function applyFrame(id: string, color: string): void {
+  if (editPanel((s) => ({ ...s, frame: id, frameColor: id ? color : '' }))) return;
+  if (id) insertCalligraphyMarkdown(freshSpec({ text: takeText(), frame: id, frameColor: color }));
+}
+
+/** A separator or a motif as a block of its own, `size` percent of the text width. */
+export function insertOrnamentBlock(id: string, color: string, size: number): void {
+  insertCalligraphyMarkdown(freshSpec({ text: '', frame: id, frameColor: color, color, size: Math.min(100, Math.max(10, Math.round(size))) }));
+}
+
 /** The full dialog, on the panel at the caret or a new one. */
 export function openCalligraphyEditor(): void {
   const p = panel();
   activeDialog.set({ id: 'calligraphy', content: p?.content, pos: p?.pos });
+}
+
+/* ── the brush gallery ── */
+
+const BRUSH_KEY = 'sw_calligraphy_brush';
+let lastBrush = (() => {
+  try {
+    return localStorage.getItem(BRUSH_KEY) ?? 'qalam-naskh';
+  } catch {
+    return 'qalam-naskh';
+  }
+})();
+
+/**
+ * Draw with a brush: on the panel at the caret, or on a new hand-drawn
+ * panel. Drawing needs the canvas, so this opens the dialog's Draw tab with
+ * the brush already in hand.
+ */
+export function drawWith(brush: string = lastBrush): void {
+  lastBrush = brush;
+  try {
+    localStorage.setItem(BRUSH_KEY, brush);
+  } catch {
+    /* storage unavailable */
+  }
+  const p = panel();
+  activeDialog.set({ id: 'calligraphy', content: p?.content, pos: p?.pos, tab: 'draw', blank: !p, brush });
+}
+
+/** Gallery previews: each brush's own ink on an S-curve (computed once). */
+let brushItems: RibbonGalleryItem[] | null = null;
+function brushGalleryItems(): RibbonGalleryItem[] {
+  brushItems ??= BRUSH_PRESETS.map((p) => {
+    const ink = nibSample(nibFromPreset(p, 'text'), 1000);
+    const pad = 60;
+    return {
+      id: p.id,
+      label: p.labelAr,
+      hint: p.hintAr,
+      viewBox: ink ? `${Math.round(ink.minX - pad)} ${Math.round(ink.minY - pad)} ${Math.round(ink.maxX - ink.minX + 2 * pad)} ${Math.round(ink.maxY - ink.minY + 2 * pad)}` : undefined,
+      d: ink?.d,
+    };
+  });
+  return brushItems;
 }
 
 function notify(label: string, error = false): void {
@@ -181,6 +246,7 @@ const onPanel = (id: string, label: MessageKey, group: MessageKey, icon: string,
 
 export function calligraphyCommands(): AppCommand[] {
   const G_PANEL: MessageKey = 'ribbon.gCalInsert';
+  const G_BRUSHES: MessageKey = 'ribbon.gCalBrushes';
   const G_FONT: MessageKey = 'ribbon.gCalFont';
   const G_LAYOUT: MessageKey = 'ribbon.gCalLayout';
   const G_INK: MessageKey = 'ribbon.gCalInk';
@@ -188,12 +254,9 @@ export function calligraphyCommands(): AppCommand[] {
   const G_EXPORT: MessageKey = 'ribbon.gCalExport';
   const G_EDITOR: MessageKey = 'ribbon.gCalEditor';
 
-  const dividers = ORNAMENTS.filter((o) => o.kind === 'divider');
-  const frames = ORNAMENTS.filter((o) => o.kind === 'frame');
+  /** The ornament gallery (OrnamentGalleryDialog), opened at a category. */
+  const gallery = (category: 'separator' | 'motif' | 'frame') => () => activeDialog.set({ id: 'ornaments', category });
 
-  const dividerCmds = dividers.map((o) =>
-    base(`calDivider-${o.id}`, 'ribbon.calligraphyDivider', G_PANEL, 'ornament', `divider ornament ${o.id} فاصل زخرفة ${o.labelAr}`, () => insertCalligraphyMarkdown(freshSpec({ size: 40, color: 'accent', frame: o.id, text: '' })), { hidden: true, text: o.labelAr }),
-  );
   const sealCmds = SEAL_MODES.map((mode: SealMode) =>
     base(`calSeal-${mode}`, 'ribbon.calligraphySeal', G_PANEL, 'seal', `seal tughra stamp ${mode} ختم طغراء ${SEAL_LABELS[mode]}`, () => {
       // the panel at the caret becomes a seal; otherwise the selected text does
@@ -213,17 +276,27 @@ export function calligraphyCommands(): AppCommand[] {
     base('calligraphyNew', 'ribbon.calligraphyNew', G_PANEL, 'qalam', 'new calligraphy panel from selection لوحة جديدة من النص المحدد', () => insertCalligraphyMarkdown(freshSpec({ text: takeText() })), { large: true }),
     base('calligraphyBasmala', 'ribbon.calligraphyBasmala', G_PANEL, 'shapeText', 'basmala bismillah بسملة بسم الله', () =>
       insertCalligraphyMarkdown(freshSpec({ color: 'accent', frame: 'sarlawh', source: quranSource('الفاتحة', 1), text: 'بسم الله الرحمن الرحيم' })), { large: true }),
-    base('calligraphyDivider', 'ribbon.calligraphyDivider', G_PANEL, 'ornament', 'ornament divider separator زخرفة فاصل مزخرف', () => dividerCmds[0].run(), { large: true, menu: dividerCmds.map((c) => c.id) }),
+    base('calligraphyOrnaments', 'ribbon.calligraphyOrnaments', G_PANEL, 'ornament', 'ornaments gallery separators dividers motifs frames shamsa rosette fleuron jadwal زخارف فواصل إطارات شمسة وريدة جدول', gallery('separator'), { large: true }),
     base('calligraphySeal', 'ribbon.calligraphySeal', G_PANEL, 'seal', 'seal tughra stamp monogram ختم طغراء', () => sealCmds[0].run(), { large: true, menu: sealCmds.map((c) => c.id) }),
-    ...dividerCmds,
     ...sealCmds,
+
+    /* الأقلام: a gallery of brushes, like Office's style gallery */
+    base('calligraphyDrawing', 'ribbon.calligraphyDrawing', G_BRUSHES, 'brush', 'draw drawing hand drawn qalam brush رسم لوحة بالقلم يدوي', () => drawWith(), { large: true }),
+    base('calligraphyBrushes', 'ribbon.calligraphyBrushes', G_BRUSHES, 'nib', 'brushes nibs qalam gallery naskh thuluth diwani ruqaa nastaliq أقلام فرش قصبة سن', () => drawWith(), {
+      gallery: {
+        items: brushGalleryItems,
+        visible: 3,
+        value: () => lastBrush,
+        choose: (id) => drawWith(id),
+      },
+    }),
 
     /* الخط */
     base('calligraphyFontBox', 'ribbon.calligraphyFont', G_FONT, 'styles', 'calligraphy font خط', () => openCalligraphyEditor(), {
       row: 1,
       enabled: hasPanel,
       select: {
-        width: 150,
+        width: 140,
         options: () => listFonts().map((f) => [f.id, f.labelAr] as [string, string]),
         value: () => panelSpec()?.font ?? '',
         choose: (id) => void editPanel((s) => ({ ...s, font: id, features: [], variations: {} })),
@@ -253,16 +326,7 @@ export function calligraphyCommands(): AppCommand[] {
     onPanel('calligraphyResetAdjust', 'ribbon.calligraphyResetAdjust', G_LAYOUT, 'eraser', 'reset adjustments letters words إلغاء الضبط', (s) => ({ ...s, adjust: [], letters: [], marks: [], angle: 0 }), { row: 2 }),
 
     /* الزخرفة والحبر */
-    base('calligraphyFrameBox', 'ribbon.calligraphyFrame', G_INK, 'frame', 'frame ornament border cartouche إطار زخرفة سرلوح', () => openCalligraphyEditor(), {
-      row: 1,
-      enabled: hasPanel,
-      select: {
-        width: 140,
-        options: () => [['', t('calligraphy.frameNone')] as [string, string], ...frames.map((o) => [o.id, o.labelAr] as [string, string])],
-        value: () => panelSpec()?.frame ?? '',
-        choose: (id) => void editPanel((s) => ({ ...s, frame: id })),
-      },
-    }),
+    base('calligraphyFrames', 'ribbon.calligraphyFrame', G_INK, 'frame', 'frame border cartouche mihrab jadwal hashiya إطار جدول خرطوشة محراب حاشية', gallery('frame'), { row: 1 }),
     onPanel('calligraphyInk', 'ribbon.calligraphyInk', G_INK, 'fontColor', 'ink colour color حبر لون', (s) => s, { row: 2, menu: colorCmds.map((c) => c.id) }),
     ...colorCmds,
     onPanel('calligraphyPaper', 'ribbon.calligraphyPaper', G_INK, 'page', 'paper background wash ورق خلفية', (s) => ({ ...s, background: s.background ? '' : PAPER }), {
@@ -278,7 +342,7 @@ export function calligraphyCommands(): AppCommand[] {
     base('calligraphyPresetBox', 'ribbon.calligraphyPresets', G_PRESETS, 'library', 'presets styles gallery قوالب جاهزة', () => openCalligraphyEditor(), {
       row: 1,
       select: {
-        width: 150,
+        width: 130,
         options: () => [['', t('ribbon.calligraphyPresetPick')] as [string, string], ...BUILTIN_PRESETS.map((p) => [p.id, p.nameAr] as [string, string])],
         value: () => '',
         // the panel at the caret takes the preset's look; with none, the preset is inserted whole

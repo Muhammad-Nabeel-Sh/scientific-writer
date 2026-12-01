@@ -50,7 +50,7 @@ describe('calligraphy in the word processor (CL5)', () => {
     item!.run();
     expect(opened).toEqual(['calligraphy']);
     const ids = appCommands().filter((c) => c.tab === 'calligraphy').map((c) => c.id);
-    expect(ids).toEqual(expect.arrayContaining(['calligraphy', 'calligraphyDivider']));
+    expect(ids).toEqual(expect.arrayContaining(['calligraphy', 'calligraphyOrnaments']));
   });
 
   it('a block shows a calligraphy view; clicking opens the inline editor, not the dialog', () => {

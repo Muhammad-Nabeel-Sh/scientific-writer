@@ -85,8 +85,10 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   (`WordProcessor.selectedCalligraphy()` → `editPanel()`, one undo step) or
   insert one, and are greyed out (`enabled()`) with no panel; only its last,
   large button «المحرر الكامل» opens `CalligraphyDialog`. Commands may carry
-  `text` (a data-named choice), `enabled()` and `large` (a labelled button in a
-  compact group). Icons are monochrome line icons
+  `text` (a data-named choice), `enabled()`, `large` (a labelled button or
+  dropdown in a compact group) and `gallery` (an Office-style strip of
+  previews, paged, with an "all" popup: the الأقلام brush gallery opens the
+  Draw tab with that brush via `activeDialog` `brush`). Icons are monochrome line icons
   (`src/lib/ui/icons.ts`, `Icon.svelte`); don't add emoji or coloured icons.
   The look is the glassmorphism layer in `src/theme-glass.css`: frosted
   `--glass` surfaces with a `--glass-edge`, no embossing; the accent pink marks
@@ -247,6 +249,23 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   Old `draw:` outlines (CL24) still render and erase, but new ink is `strokes:`.
   The path layout also offers arch, wave, crescent, diamond, hexagon, oval and
   teardrop templates for shaped text.
+- **Illuminated frames and separators** (`calligraphy/ornament-art.ts`, CL27):
+  unwan headpiece, lobed cartouche, mihrab, khatam star band, shamsa
+  sunburst, tabula ansata; separators with a tapered gilded rule, rosettes,
+  interlaced stars, crescent, scrolls and diamonds. They join `ORNAMENTS`
+  (and the placeable list) and must stay export-safe: only path (absolute
+  M/L/Q/C/Z), circle, ellipse, rect and line, no `transform`, washes as
+  `fill-opacity`, so TikZ draws them too.
+- **Ornaments of the Arabic book** (`calligraphy/ornament-classic.ts`, CL28):
+  shamsa for a chapter's close, rosette, palmette, corner spandrel, ⁂,
+  pointing hand (motifs); dafira braid, tawriq vine, fleurons, Bulaq stars
+  and crescents (separators); jadwal (plain and rubricated), hashiya
+  commentary frame, lobed mihrab (frames). Every `Ornament` has a
+  `category` (`frame` | `separator` | `motif`); motifs are stand-alone
+  blocks like separators (kind `divider`, own size). All of them are chosen
+  in `OrnamentGalleryDialog.svelte` (`activeDialog` `{ id: 'ornaments',
+  category }`, opened from the خط عربي tab), not in ribbon menus; it calls
+  `applyFrame()` / `insertOrnamentBlock()` in `commands/calligraphy.ts`.
 - **Independent marks and ornaments**: `marks:` (`word.letter dx dy scale
   rotate`) moves a zero-advance diacritic without moving its letter; the
   Adjust tab writes there when the selected glyph has no advance and marks it

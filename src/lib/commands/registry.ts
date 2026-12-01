@@ -70,6 +70,26 @@ export interface AppCommand {
   enabled?(): boolean;
   /** Compact tabs: drawn as a large labelled button beside the group's two rows. */
   large?: boolean;
+  /** Drawn as an Office-style gallery: a strip of previews, scrolled, with an "all" popup. */
+  gallery?: RibbonGallery;
+}
+
+/** One preview in a ribbon gallery: an ink shape (path data in its own viewBox) and a name. */
+export interface RibbonGalleryItem {
+  id: string;
+  label: string;
+  hint?: string;
+  viewBox?: string;
+  d?: string;
+}
+
+export interface RibbonGallery {
+  items(): RibbonGalleryItem[];
+  /** How many previews the strip shows at once. */
+  visible: number;
+  /** The item drawn as chosen. */
+  value(): string;
+  choose(id: string): void;
 }
 
 export interface RibbonSelect {

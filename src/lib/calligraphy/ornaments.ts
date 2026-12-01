@@ -5,31 +5,47 @@
  */
 import type { BBox } from './compose';
 import { CUSTOM_FRAME, resolveColor } from './spec';
+import { ART_DIVIDERS, ART_FRAMES, drawArtDivider, drawArtFrame, rosetteD } from './ornament-art';
+import { CLASSIC_FRAMES, CLASSIC_MOTIFS, CLASSIC_SEPARATORS, drawClassicDivider, drawClassicFrame } from './ornament-classic';
 
 export interface Ornament {
   id: string;
   labelAr: string;
   /** Frames go around a composition; dividers stand alone between paragraphs. */
   kind: 'frame' | 'divider';
+  /**
+   * Where the ornament gallery shows it: frames; separators (horizontal
+   * bands between sections); motifs (rosettes, palmettes, fleurons … set on
+   * their own, e.g. at a chapter's end). Motifs are stand-alone blocks like
+   * separators (kind `divider`), drawn at their own size.
+   */
+  category: 'frame' | 'separator' | 'motif';
 }
 
 /** `custom` frames use `spec.framePath` (0–100 coordinates) instead of an id. */
 export { CUSTOM_FRAME };
 
 export const ORNAMENTS: Ornament[] = [
-  { id: 'rule', labelAr: 'خطّان فوق وتحت', kind: 'frame' },
-  { id: 'border', labelAr: 'إطار مزدوج', kind: 'frame' },
-  { id: 'sarlawh', labelAr: 'سرلوح (خرطوشة)', kind: 'frame' },
-  { id: 'medallion', labelAr: 'شمسة', kind: 'frame' },
-  { id: 'corner', labelAr: 'إطار بزوايا مزخرفة', kind: 'frame' },
-  { id: 'knotwork', labelAr: 'إطار تعاشقي', kind: 'frame' },
-  { id: 'floral', labelAr: 'إطار نباتي', kind: 'frame' },
-  { id: 'seal', labelAr: 'خاتم بيضاوي', kind: 'frame' },
-  { id: 'divider-star', labelAr: 'فاصل بنجمة', kind: 'divider' },
-  { id: 'divider-knot', labelAr: 'فاصل بعقدة', kind: 'divider' },
-  { id: 'divider-floral', labelAr: 'فاصل نباتي', kind: 'divider' },
-  { id: 'divider-geometric', labelAr: 'فاصل هندسي', kind: 'divider' },
-  { id: 'divider-seal', labelAr: 'فاصل بخاتم', kind: 'divider' },
+  { id: 'rule', labelAr: 'خطّان فوق وتحت', kind: 'frame', category: 'frame' },
+  { id: 'border', labelAr: 'إطار مزدوج', kind: 'frame', category: 'frame' },
+  { id: 'sarlawh', labelAr: 'سرلوح (خرطوشة)', kind: 'frame', category: 'frame' },
+  { id: 'medallion', labelAr: 'شمسة', kind: 'frame', category: 'frame' },
+  { id: 'corner', labelAr: 'إطار بزوايا مزخرفة', kind: 'frame', category: 'frame' },
+  { id: 'knotwork', labelAr: 'إطار تعاشقي', kind: 'frame', category: 'frame' },
+  { id: 'floral', labelAr: 'إطار نباتي', kind: 'frame', category: 'frame' },
+  { id: 'seal', labelAr: 'خاتم بيضاوي', kind: 'frame', category: 'frame' },
+  { id: 'divider-star', labelAr: 'فاصل بنجمة', kind: 'divider', category: 'separator' },
+  { id: 'divider-knot', labelAr: 'فاصل بعقدة', kind: 'divider', category: 'separator' },
+  { id: 'divider-floral', labelAr: 'فاصل نباتي', kind: 'divider', category: 'separator' },
+  { id: 'divider-geometric', labelAr: 'فاصل هندسي', kind: 'divider', category: 'separator' },
+  { id: 'divider-seal', labelAr: 'فاصل بخاتم', kind: 'divider', category: 'separator' },
+  // illuminated frames and separators (CL27, ornament-art.ts)
+  ...ART_FRAMES.map((o) => ({ ...o, kind: 'frame' as const, category: 'frame' as const })),
+  ...ART_DIVIDERS.map((o) => ({ ...o, kind: 'divider' as const, category: 'separator' as const })),
+  // the Arabic book's ornaments (CL28, ornament-classic.ts)
+  ...CLASSIC_FRAMES.map((o) => ({ ...o, kind: 'frame' as const, category: 'frame' as const })),
+  ...CLASSIC_SEPARATORS.map((o) => ({ ...o, kind: 'divider' as const, category: 'separator' as const })),
+  ...CLASSIC_MOTIFS.map((o) => ({ ...o, kind: 'divider' as const, category: 'motif' as const })),
 ];
 
 export function getOrnament(id: string): Ornament | undefined {
@@ -237,18 +253,25 @@ export function drawFrame(id: string, box: BBox, color: string, em: number, opti
     case 'seal': {
       // an oval stamp with an inner rule and a ring of dots
       const rx = w / 2 + em * 0.5;
-      const ry = h / 2 + em * 0.38;
-      const out = Math.max(rx, ry) + em * 0.1;
+      const ry = Math.max(h / 2 + em * 0.38, rx * 0.42);
+      const out = em * 0.1;
+      // dots on an oval between the two rules (a circle of dots would cut across an oval stamp)
+      const dots: string[] = [];
+      const n = 36;
+      for (let i = 0; i < n; i++) {
+        const a = (i * 2 * Math.PI) / n;
+        dots.push(`<circle cx="${r1(cx + (rx - em * 0.09) * Math.cos(a))}" cy="${r1(cy + (ry - em * 0.09) * Math.sin(a))}" r="${r1(em * 0.025)}" fill="${color}"/>`);
+      }
       return {
         svg:
           `<ellipse cx="${r1(cx)}" cy="${r1(cy)}" rx="${r1(rx)}" ry="${r1(ry)}" ${stroke}/>` +
           `<ellipse cx="${r1(cx)}" cy="${r1(cy)}" rx="${r1(rx - em * 0.18)}" ry="${r1(ry - em * 0.18)}" ${stroke}/>` +
-          dotRing(cx, cy, Math.max(0, Math.min(rx, ry) - em * 0.08), 28, em * 0.025, color),
-        box: { minX: cx - out, maxX: cx + out, minY: cy - out, maxY: cy + out },
+          dots.join(''),
+        box: { minX: cx - rx - out, maxX: cx + rx + out, minY: cy - ry - out, maxY: cy + ry + out },
       };
     }
   }
-  return null;
+  return drawArtFrame(id, box, color, em, sw) ?? drawClassicFrame(id, box, color, em, sw);
 }
 
 /**
@@ -299,11 +322,8 @@ export function dividerBody(id: string, color: string): { svg: string; width: nu
       `<line x1="${W / 2 + em * 1.9}" x2="${W - em}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-width="${sw}"/>` +
       loops.join('');
   } else if (id === 'divider-floral') {
-    const petals: string[] = [];
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
-      petals.push(`<ellipse cx="${r1(W / 2 + Math.cos(a) * em * 0.55)}" cy="${r1(cy + Math.sin(a) * em * 0.55)}" rx="${em * 0.3}" ry="${em * 0.14}" transform="rotate(${r1((a * 180) / Math.PI)} ${r1(W / 2 + Math.cos(a) * em * 0.55)} ${r1(cy + Math.sin(a) * em * 0.55)})" fill="none" stroke="${color}" stroke-width="${sw}"/>`);
-    }
+    // petals drawn with computed points, not `transform` (TikZ ignores transforms)
+    const petals = [`<path fill="none" stroke="${color}" stroke-width="${sw}" d="${rosetteD(W / 2, cy, em * 0.85, 8, 0.32)}"/>`];
     body =
       `<line x1="0" x2="${W / 2 - em * 1.2}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-width="${sw}"/>` +
       `<line x1="${W / 2 + em * 1.2}" x2="${W}" y1="${cy}" y2="${cy}" stroke="${color}" stroke-width="${sw}"/>` +
@@ -325,8 +345,26 @@ export function dividerBody(id: string, color: string): { svg: string; width: nu
       `<circle cx="${W / 2}" cy="${cy}" r="${em * 0.62}" fill="none" stroke="${color}" stroke-width="${sw}"/>` +
       dotRing(W / 2, cy, em * 0.48, 16, em * 0.04, color) +
       `<path fill="${color}" d="${starPath(W / 2, cy, em * 0.3)}"/>`;
-  } else return null;
+  } else return drawArtDivider(id, color) ?? drawClassicDivider(id, color);
   return { svg: body, width: W, height: em };
+}
+
+/**
+ * A gallery preview of frame `id`: the frame around two grey bars standing
+ * for lines of text (no font needed). Null for an unknown id.
+ */
+export function framePreviewSvg(id: string, color: string, label: string): string | null {
+  const em = 100;
+  const box: BBox = { minX: 0, minY: -110, maxX: 520, maxY: 0 };
+  const frame = drawFrame(id, box, color, em);
+  if (!frame) return null;
+  const bars =
+    `<rect x="40" y="-96" width="440" height="30" rx="15" fill="#8a8a8a" fill-opacity="0.45"/>` +
+    `<rect x="110" y="-48" width="300" height="30" rx="15" fill="#8a8a8a" fill-opacity="0.45"/>`;
+  const pad = 12;
+  const b = frame.box;
+  const vb = [b.minX - pad, b.minY - pad, b.maxX - b.minX + 2 * pad, b.maxY - b.minY + 2 * pad].map((n) => +n.toFixed(1));
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb.join(' ')}" role="img" aria-label="${label}">${frame.svg}${bars}</svg>`;
 }
 
 /** A stand-alone divider (one em high, `width` em wide) as a complete SVG. */
@@ -350,6 +388,9 @@ export const PLACEABLE_ORNAMENTS: PlaceableOrnament[] = [
   { id: 'divider-floral', labelAr: 'فاصل نباتي' },
   { id: 'divider-geometric', labelAr: 'فاصل هندسي' },
   { id: 'divider-seal', labelAr: 'فاصل بخاتم' },
+  ...ART_DIVIDERS,
+  ...CLASSIC_SEPARATORS,
+  ...CLASSIC_MOTIFS,
   { id: 'star-eight', labelAr: 'نجمة ثمانية' },
   { id: 'seal-round', labelAr: 'خاتم دائري' },
   { id: 'floral-rosette', labelAr: 'وريدة' },
