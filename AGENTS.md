@@ -260,6 +260,13 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   between neighbouring handles and changes positions only, so pressure, time,
   tilt, nib and replay survive. Draw-tab undo/redo is snapshot-based
   (`setInk()` before every ink change; one snapshot per handle drag).
+  **Cleanup** (`calligraphy/cleanup.ts`, CL31, docs/cl31-stroke-cleanup.md):
+  `cleanStroke()` smooths tremor and pressure flicker by arc length between
+  anchors (ends + corners judged on a lightly smoothed copy), eases the
+  terminals' pressure and RDP-simplifies; anchors never move and kept samples
+  keep their time/tilt/twist, so replay length is unchanged. The Draw tab
+  cleans the selected stroke or all (light/medium/strong, one undo step) and
+  can clean each stroke on pen-up.
   The path layout also offers arch, wave, crescent, diamond, hexagon, oval and
   teardrop templates for shaped text.
 - **Illuminated frames and separators** (`calligraphy/ornament-art.ts`, CL27):

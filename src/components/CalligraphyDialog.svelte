@@ -57,6 +57,7 @@
     type RawPointer,
   } from "$lib/calligraphy/brush";
   import { penAt, planReplay, strokeStats, strokesAt, type ReplayPlan } from "$lib/calligraphy/replay";
+  import { cleanStroke, cleanupReport } from "$lib/calligraphy/cleanup";
   import { addHandle, handleAt, moveHandle, sampleAt, skeletonHandles, skeletonPath } from "$lib/calligraphy/skeleton";
   import {
     MAX_ORNAMENTS,
@@ -196,6 +197,10 @@
   let drawTool: "pen" | "eraser" | "select" | "edit" = "pen";
   let smoothing = 0.3;
   let simulatePressure = true;
+  /** CL31: cleanup strength (light 0.3 / medium 0.6 / strong 1), clean-as-you-draw, and the last report. */
+  let cleanStrength = 0.6;
+  let cleanAsYouDraw = false;
+  let cleanMessage = "";
   let capture: StrokeCapture | null = null;
   let liveStroke: BrushStroke | null = null;
   let liveFrame = 0;
@@ -1329,7 +1334,7 @@
         preset: brushPresetId || undefined,
         startedAt: strokeStartedAt || undefined,
         nib: { ...nib },
-        points: points.map((q) => ({ ...q })),
+        points: cleanAsYouDraw ? cleanStroke(points, { em, strength: cleanStrength }).map((q) => ({ ...q })) : points.map((q) => ({ ...q })),
       },
     ]);
   }
@@ -1387,6 +1392,31 @@
   /** Re-ink strokes with the current nib (their pen samples are kept, so this is lossless). */
   function applyNib(which: "selected" | "all") {
     setInk(spec.strokes.map((s, i) => (which === "all" || i === selectedStroke ? { ...s, nib: { ...nib }, preset: brushPresetId || undefined } : s)));
+  }
+
+  /** CL31: clean the selected stroke or every stroke at the chosen strength, as one undoable step. */
+  function cleanStrokes(which: "selected" | "all") {
+    let removed = 0;
+    let maxShift = 0;
+    let count = 0;
+    const next = spec.strokes.map((s, i) => {
+      if (which !== "all" && i !== selectedStroke) return s;
+      const points = cleanStroke(s.points, { em, strength: cleanStrength });
+      if (points === s.points) return s;
+      const r = cleanupReport(s.points, points, em);
+      removed += r.removed;
+      maxShift = Math.max(maxShift, r.maxShift);
+      count++;
+      return { ...s, points };
+    });
+    if (!count) {
+      cleanMessage = t("calligraphy.cleanNothing");
+      return;
+    }
+    const keep = selectedStroke;
+    setInk(next);
+    if (which === "selected") selectedStroke = keep;
+    cleanMessage = t("calligraphy.cleanReport", { n: count, removed, shift: (maxShift * 100).toFixed(1) });
   }
 
   function deleteSelected() {
@@ -2061,6 +2091,19 @@
               <label class="check"><input type="checkbox" checked={nib.twist} on:change={(e) => setNib("twist", e.currentTarget.checked)} />{t("calligraphy.nibTwist")}</label>
               <label class="check"><input type="checkbox" bind:checked={simulatePressure} />{t("calligraphy.simulatePressure")}</label>
             </div>
+
+            <span class="caption">{t("calligraphy.cleanup")}</span>
+            <div class="row cleanup" role="radiogroup" aria-label={t("calligraphy.cleanStrength")}>
+              {#each [{ value: 0.3, label: t("calligraphy.cleanLight") }, { value: 0.6, label: t("calligraphy.cleanMedium") }, { value: 1, label: t("calligraphy.cleanStrong") }] as level}
+                <button class="chip" role="radio" aria-checked={cleanStrength === level.value} class:on={cleanStrength === level.value} on:click={() => (cleanStrength = level.value)}>{level.label}</button>
+              {/each}
+            </div>
+            <div class="row">
+              <button class="chip" disabled={selectedStroke === null} title={t("calligraphy.cleanHint")} on:click={() => cleanStrokes("selected")}>{t("calligraphy.cleanSelected")}</button>
+              <button class="chip" disabled={!spec.strokes.length} title={t("calligraphy.cleanHint")} on:click={() => cleanStrokes("all")}>{t("calligraphy.cleanAll")}</button>
+              <label class="check"><input type="checkbox" bind:checked={cleanAsYouDraw} />{t("calligraphy.cleanAsYouDraw")}</label>
+            </div>
+            {#if cleanMessage}<p class="hint" aria-live="polite">{cleanMessage}</p>{/if}
 
             {#if selectedStroke !== null}
               <div class="row selected-stroke" aria-live="polite">

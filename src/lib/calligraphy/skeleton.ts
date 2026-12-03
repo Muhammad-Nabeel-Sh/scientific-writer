@@ -26,7 +26,7 @@ function segmentDistance(p: Pt, a: Pt, b: Pt): number {
 }
 
 /** Ramer–Douglas–Peucker over indices, iteratively (no recursion depth limits). */
-function simplify(points: Pt[], tolerance: number): number[] {
+export function simplify(points: Pt[], tolerance: number): number[] {
   if (points.length <= 2) return points.map((_, i) => i);
   const keep = new Set<number>([0, points.length - 1]);
   const stack: [number, number][] = [[0, points.length - 1]];
