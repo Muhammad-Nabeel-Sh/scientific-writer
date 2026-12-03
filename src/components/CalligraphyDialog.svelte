@@ -58,6 +58,7 @@
   } from "$lib/calligraphy/brush";
   import { penAt, planReplay, strokeStats, strokesAt, type ReplayPlan } from "$lib/calligraphy/replay";
   import { cleanStroke, cleanupReport } from "$lib/calligraphy/cleanup";
+  import { applyPlacements, guessMark, markKind, suggestPlacements } from "$lib/calligraphy/diacritics";
   import { addHandle, handleAt, moveHandle, sampleAt, skeletonHandles, skeletonPath } from "$lib/calligraphy/skeleton";
   import {
     MAX_ORNAMENTS,
@@ -201,6 +202,11 @@
   let cleanStrength = 0.6;
   let cleanAsYouDraw = false;
   let cleanMessage = "";
+  /** CL32: diacritic placement — gap (nib widths), ghosts of the suggestions, snapping on pen-up. */
+  let markGap = 0.6;
+  let showMarkHints = false;
+  let snapMarks = false;
+  let markMessage = "";
   let capture: StrokeCapture | null = null;
   let liveStroke: BrushStroke | null = null;
   let liveFrame = 0;
@@ -254,6 +260,9 @@
   $: shownPreview = tab === "draw" && canvasVb ? preview.replace(/viewBox="[^"]+"/, `viewBox="${canvasVb}"`) : preview;
   $: hasArt = preview.includes("<svg");
   $: liveInk = liveStroke ? strokeInk(liveStroke, em) : null;
+  $: markSuggestions = drawingMode && showMarkHints && !replayPlan ? suggestPlacements(spec.strokes, { em, gap: markGap }) : [];
+  $: markGhosts = markSuggestions.map((p) => ({ p, ink: strokeInk(spec.strokes[p.index], em) })).filter((g) => g.ink);
+  $: selectedKind = selectedStroke !== null && spec.strokes[selectedStroke] ? markKind(spec.strokes[selectedStroke], em) : null;
   $: selectedInk = selectedStroke !== null && spec.strokes[selectedStroke] && drawTool !== "edit" ? strokeInk(spec.strokes[selectedStroke], em) : null;
   // the skeleton shows only in the Edit tool
   $: if (drawTool !== "edit" && (editHandles.length || activeHandle !== null)) {
@@ -1327,7 +1336,7 @@
       problems = [t("calligraphy.tooManyStrokes")];
       return;
     }
-    setInk([
+    let next: BrushStroke[] = [
       ...spec.strokes,
       {
         id: newStrokeId(),
@@ -1336,7 +1345,10 @@
         nib: { ...nib },
         points: cleanAsYouDraw ? cleanStroke(points, { em, strength: cleanStrength }).map((q) => ({ ...q })) : points.map((q) => ({ ...q })),
       },
-    ]);
+    ];
+    // CL32: a new mark lands at its optical place, against the marks already there
+    if (snapMarks) next = applyPlacements(next, suggestPlacements(next, { em, gap: markGap, only: next.length - 1 }));
+    setInk(next);
   }
 
   function drawCancel() {
@@ -1417,6 +1429,27 @@
     setInk(next);
     if (which === "selected") selectedStroke = keep;
     cleanMessage = t("calligraphy.cleanReport", { n: count, removed, shift: (maxShift * 100).toFixed(1) });
+  }
+
+  /** CL32: move every mark to its suggested place (one undoable step). */
+  function placeMarks() {
+    const ps = suggestPlacements(spec.strokes, { em, gap: markGap });
+    if (!ps.length) {
+      markMessage = t("calligraphy.marksInPlace");
+      return;
+    }
+    setInk(applyPlacements(spec.strokes, ps));
+    markMessage = t("calligraphy.marksPlaced", { n: ps.length });
+  }
+
+  /** CL32: the writer says whether the selected stroke is a mark. */
+  function setSelectedMark(isMark: boolean) {
+    if (selectedStroke === null) return;
+    const i = selectedStroke;
+    const s = spec.strokes[i];
+    const mark = isMark ? (guessMark({ ...s, mark: undefined }, em) ?? "mark") : "none";
+    setInk(spec.strokes.map((st, k) => (k === i ? { ...st, mark } : st)));
+    selectedStroke = i;
   }
 
   function deleteSelected() {
@@ -2105,11 +2138,36 @@
             </div>
             {#if cleanMessage}<p class="hint" aria-live="polite">{cleanMessage}</p>{/if}
 
+            <span class="caption">{t("calligraphy.marks")}</span>
+            <div class="row">
+              <label>
+                <span>{t("calligraphy.markGap")}: {markGap.toFixed(1)}</span>
+                <input type="range" min="0.2" max="1.5" step="0.1" bind:value={markGap} />
+              </label>
+            </div>
+            <div class="row">
+              <label class="check"><input type="checkbox" bind:checked={showMarkHints} />{t("calligraphy.showMarkHints")}</label>
+              <label class="check"><input type="checkbox" bind:checked={snapMarks} />{t("calligraphy.snapMarks")}</label>
+            </div>
+            <div class="row">
+              <button class="chip" disabled={!spec.strokes.length} title={t("calligraphy.placeMarksHint")} on:click={placeMarks}>{t("calligraphy.placeMarks")}</button>
+              {#if showMarkHints}<span class="hint">{t("calligraphy.markHintCount", { n: markSuggestions.length })}</span>{/if}
+            </div>
+            {#if markMessage}<p class="hint" aria-live="polite">{markMessage}</p>{/if}
+
             {#if selectedStroke !== null}
               <div class="row selected-stroke" aria-live="polite">
                 <span>{t("calligraphy.strokeSelected", { n: selectedStroke + 1 })}</span>
                 <button class="chip" on:click={() => applyNib("selected")}>{t("calligraphy.applyNibSelected")}</button>
                 <button class="chip" on:click={deleteSelected}>{t("calligraphy.deleteStroke")}</button>
+              </div>
+              <div class="row selected-stroke">
+                <span>{selectedKind ? t(`calligraphy.markKind_${selectedKind}`) : t("calligraphy.markKind_letter")}</span>
+                {#if selectedKind}
+                  <button class="chip" on:click={() => setSelectedMark(false)}>{t("calligraphy.notAMark")}</button>
+                {:else}
+                  <button class="chip" on:click={() => setSelectedMark(true)}>{t("calligraphy.isAMark")}</button>
+                {/if}
               </div>
             {/if}
             {#if spec.strokes.length > 1}
@@ -3228,6 +3286,9 @@
                       height={selectedInk.maxY - selectedInk.minY + nibUnits * 0.6}
                     />
                   {/if}
+                  {#each markGhosts as g}
+                    <path class="mark-ghost" d={g.ink?.d} transform={`translate(${g.p.dx} ${g.p.dy})`} />
+                  {/each}
                   {#if liveInk}<path d={liveInk.d} fill={drawColor(nib.color)} fill-opacity={nib.opacity} />{/if}
                   {#each replayInks as r}
                     {#if r.ink}<path d={r.ink.d} fill={drawColor(r.st.nib.color)} fill-opacity={r.st.nib.opacity} />{/if}
@@ -3841,6 +3902,14 @@
   .draw-overlay:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
+  }
+  .draw-overlay .mark-ghost {
+    fill: var(--accent);
+    fill-opacity: 0.25;
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+    vector-effect: non-scaling-stroke;
   }
   .draw-overlay .selected-ink {
     fill: var(--accent);

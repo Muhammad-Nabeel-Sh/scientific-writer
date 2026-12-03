@@ -75,7 +75,15 @@ export interface BrushStroke {
   nib: NibSettings;
   /** The pen samples: the source of truth; the outline is derived from them. */
   points: StrokeSample[];
+  /** CL32: what the stroke is, if the writer said (absent = guessed from its size). */
+  mark?: MarkKind;
+  /** CL32: the id of the letter stroke this mark belongs to. */
+  on?: string;
 }
+
+/** CL32: a nuqṭa, a short ḥaraka, another small sign, or explicitly not a mark. */
+export type MarkKind = 'dot' | 'haraka' | 'mark' | 'none';
+export const MARK_KINDS: MarkKind[] = ['dot', 'haraka', 'mark', 'none'];
 
 /** A new stroke id: short, random, base-36. */
 export function newStrokeId(random: () => number = Math.random): string {
@@ -192,6 +200,8 @@ export function serializeStroke(s: BrushStroke): string {
     ...(s.id && STROKE_ID_RE.test(s.id) ? [`id=${s.id}`] : []),
     ...(s.preset && PRESET_ID_RE.test(s.preset) ? [`b=${s.preset}`] : []),
     ...(s.startedAt !== undefined && Number.isFinite(s.startedAt) && s.startedAt > 0 ? [`t0=${Math.round(s.startedAt)}`] : []),
+    ...(s.mark && MARK_KINDS.includes(s.mark) ? [`k=${s.mark}`] : []),
+    ...(s.on && STROKE_ID_RE.test(s.on) ? [`on=${s.on}`] : []),
     `s=${n.shape}`,
     `w=${num(n.size, 4)}`,
     `a=${num(n.angle, 1)}`,
@@ -301,6 +311,16 @@ export function parseStroke(text: string, isColor: (c: string) => boolean): Brus
     const ms = Number(t0);
     if (!Number.isInteger(ms) || ms <= 0 || ms > 1e14) return null;
     stroke.startedAt = ms;
+  }
+  const mark = kv.get('k');
+  if (mark !== undefined) {
+    if (!MARK_KINDS.includes(mark as MarkKind)) return null;
+    stroke.mark = mark as MarkKind;
+  }
+  const on = kv.get('on');
+  if (on !== undefined) {
+    if (!STROKE_ID_RE.test(on)) return null;
+    stroke.on = on;
   }
   return stroke;
 }

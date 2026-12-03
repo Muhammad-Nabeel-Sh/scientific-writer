@@ -267,6 +267,13 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   keep their time/tilt/twist, so replay length is unchanged. The Draw tab
   cleans the selected stroke or all (light/medium/strong, one undo step) and
   can clean each stroke on pen-up.
+  **Marks** (`calligraphy/diacritics.ts`, CL32, docs/cl32-diacritic-placement.md):
+  a stroke may be a mark (`k=dot|haraka|mark|none`, host `on=<id>`); unset
+  strokes are guessed from ink size vs nib width, never written as guesses.
+  `suggestPlacements()` measures the host's nib footprints under the mark,
+  keeps `gap` nib widths, stacks marks in the writer's order and lays dot
+  pairs/triangles out; `applyPlacements()` only translates. Draw tab:
+  ghosts, "place marks" (one undo step), optional snap on pen-up (`only`).
   The path layout also offers arch, wave, crescent, diamond, hexagon, oval and
   teardrop templates for shaped text.
 - **Illuminated frames and separators** (`calligraphy/ornament-art.ts`, CL27):
