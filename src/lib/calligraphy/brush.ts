@@ -51,6 +51,11 @@ export interface StrokeSample {
   y: number;
   /** Pressure 0–1. */
   p: number;
+  /**
+   * Milliseconds since this stroke's pen-down (CL29). Speed and pauses are
+   * derived from it; absent in strokes drawn before CL29.
+   */
+  t?: number;
   /** Stylus altitude in degrees (90 = upright), when the device reports it. */
   alt?: number;
   /** Stylus azimuth in degrees, when reported. */
@@ -60,8 +65,28 @@ export interface StrokeSample {
 }
 
 export interface BrushStroke {
+  /** Stable id (base-36), kept when the stroke is re-inked (CL29). */
+  id?: string;
+  /** The BRUSH_PRESETS id it was drawn with; '' or absent for a custom nib. */
+  preset?: string;
+  /** Wall-clock milliseconds at pen-down: the gaps between strokes. */
+  startedAt?: number;
+  /** The nib, embedded, so a change to a preset never alters old ink. */
   nib: NibSettings;
+  /** The pen samples: the source of truth; the outline is derived from them. */
   points: StrokeSample[];
+}
+
+/** A new stroke id: short, random, base-36. */
+export function newStrokeId(random: () => number = Math.random): string {
+  let id = '';
+  for (let i = 0; i < 8; i++) id += Math.floor(random() * 36).toString(36);
+  return id;
+}
+
+/** Does every sample of this stroke carry a time? */
+export function isTimed(stroke: Pick<BrushStroke, 'points'>): boolean {
+  return stroke.points.length > 0 && stroke.points.every((q) => q.t !== undefined && Number.isFinite(q.t));
 }
 
 export interface BrushPreset {
@@ -147,12 +172,26 @@ export function clampNib(n: NibSettings): NibSettings {
 
 const num = (v: number, digits: number) => String(+v.toFixed(digits));
 
+const STROKE_ID_RE = /^[a-z0-9]{4,16}$/;
+const PRESET_ID_RE = /^[a-z][a-z0-9-]{0,40}$/;
+/** A stroke longer than this (ms) is cut off: one stroke is not an hour. */
+export const MAX_STROKE_MS = 3_600_000;
+
 /**
- * `s=flat w=0.1 a=70 t=0.1 p=0.12 g=1 ts=0 te=0 tl=0 tw=0 o=1 c=accent | x,y,p x,y,p,alt,az,tw …`
+ * One stroke's encoding. With times (CL29), the head starts with `v=2` (and
+ * the stroke's id, preset and start time) and each sample is `x,y,p,t` or
+ * `x,y,p,t,alt,az,tw`; without, the CL25 form `x,y,p[,alt,az,tw]`:
+ *
+ * `v=2 id=k3f9 b=qalam-naskh t0=1796… s=flat w=0.1 a=70 … c=accent | x,y,p,t x,y,p,t,alt,az,tw …`
  */
 export function serializeStroke(s: BrushStroke): string {
   const n = s.nib;
+  const timed = isTimed(s);
   const head = [
+    ...(timed ? ['v=2'] : []),
+    ...(s.id && STROKE_ID_RE.test(s.id) ? [`id=${s.id}`] : []),
+    ...(s.preset && PRESET_ID_RE.test(s.preset) ? [`b=${s.preset}`] : []),
+    ...(s.startedAt !== undefined && Number.isFinite(s.startedAt) && s.startedAt > 0 ? [`t0=${Math.round(s.startedAt)}`] : []),
     `s=${n.shape}`,
     `w=${num(n.size, 4)}`,
     `a=${num(n.angle, 1)}`,
@@ -168,7 +207,7 @@ export function serializeStroke(s: BrushStroke): string {
   ].join(' ');
   const pts = s.points
     .map((q) => {
-      const base = `${num(q.x, 1)},${num(q.y, 1)},${num(q.p, 2)}`;
+      const base = `${num(q.x, 1)},${num(q.y, 1)},${num(q.p, 2)}` + (timed ? `,${Math.round(q.t ?? 0)}` : '');
       return q.alt !== undefined || q.az !== undefined || q.tw !== undefined
         ? `${base},${num(q.alt ?? 90, 0)},${num(q.az ?? 0, 0)},${num(q.tw ?? 0, 0)}`
         : base;
@@ -178,6 +217,8 @@ export function serializeStroke(s: BrushStroke): string {
 }
 
 const SAMPLE_RE = /^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){2}(,-?\d+(\.\d+)?){0,3}$/;
+/** CL29 samples: x,y,p,t then optionally alt,az,tw (never just one or two of them). */
+const TIMED_SAMPLE_RE = /^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){2},\d+((,-?\d+(\.\d+)?){3})?$/;
 
 /**
  * Parse one stroke. `isColor` checks the colour (the spec owns the colour
@@ -217,20 +258,51 @@ export function parseStroke(text: string, isColor: (c: string) => boolean): Brus
     color,
   };
   if ([nib.size, nib.angle, nib.thin, nib.pressure, nib.curve, nib.taperStart, nib.taperEnd, nib.tilt, nib.opacity].some((v) => !Number.isFinite(v))) return null;
+  const version = kv.get('v') ?? '1';
+  if (version !== '1' && version !== '2') return null;
+  const timed = version === '2';
   const toks = text.slice(bar + 1).trim().split(/\s+/).filter(Boolean);
   if (!toks.length || toks.length > MAX_STROKE_POINTS) return null;
   const points: StrokeSample[] = [];
+  let lastT = -1;
   for (const tok of toks) {
-    if (!SAMPLE_RE.test(tok)) return null;
-    const [x, y, p, alt, az, tw] = tok.split(',').map(Number);
+    if (!(timed ? TIMED_SAMPLE_RE : SAMPLE_RE).test(tok)) return null;
+    const n = tok.split(',').map(Number);
+    const [x, y, p] = n;
     if (Math.abs(x) > 1e6 || Math.abs(y) > 1e6) return null;
     const q: StrokeSample = { x, y, p: Math.min(1, Math.max(0, p)) };
+    let rest = n.slice(3);
+    if (timed) {
+      // times run forward from pen-down; a stroke longer than an hour is not a stroke
+      const t = Math.min(MAX_STROKE_MS, Math.max(lastT, n[3]));
+      q.t = t;
+      lastT = t;
+      rest = n.slice(4);
+    }
+    const [alt, az, tw] = rest;
     if (alt !== undefined) q.alt = Math.min(90, Math.max(0, alt));
     if (az !== undefined) q.az = az;
     if (tw !== undefined) q.tw = tw;
     points.push(q);
   }
-  return { nib: clampNib(nib), points };
+  const stroke: BrushStroke = { nib: clampNib(nib), points };
+  const id = kv.get('id');
+  if (id !== undefined) {
+    if (!STROKE_ID_RE.test(id)) return null;
+    stroke.id = id;
+  }
+  const preset = kv.get('b');
+  if (preset !== undefined) {
+    if (!PRESET_ID_RE.test(preset)) return null;
+    stroke.preset = preset;
+  }
+  const t0 = kv.get('t0');
+  if (t0 !== undefined) {
+    const ms = Number(t0);
+    if (!Number.isInteger(ms) || ms <= 0 || ms > 1e14) return null;
+    stroke.startedAt = ms;
+  }
+  return stroke;
 }
 
 /* ── geometry ── */
@@ -592,11 +664,19 @@ export class StrokeCapture {
   sawTilt = false;
   sawTwist = false;
   sawPressure = false;
+  /** Pointer time of pen-down; every sample's `t` counts from it (CL29). */
+  private startTime: number | null = null;
 
   constructor(private opts: CaptureOptions) {}
 
+  private since(time: number): number {
+    if (this.startTime === null || !Number.isFinite(time)) return 0;
+    return Math.min(MAX_STROKE_MS, Math.max(0, Math.round(time - this.startTime)));
+  }
+
   add(r: RawPointer): void {
     const first = this.points.length === 0;
+    if (this.startTime === null && Number.isFinite(r.time)) this.startTime = r.time;
     const k = 1 - Math.min(0.95, Math.max(0, this.opts.smoothing));
     if (first) {
       this.sx = r.x;
@@ -620,7 +700,8 @@ export class StrokeCapture {
       p = Math.max(0.15, 1 - Math.min(1, this.speed / fast) * 0.75);
     } else p = 0.5;
     this.lastTime = r.time;
-    const q: StrokeSample = { x: this.sx, y: this.sy, p };
+    // a resting pen is not sampled again: its next sample arrives late, and that gap is the pause
+    const q: StrokeSample = { x: this.sx, y: this.sy, p, t: this.since(r.time) };
     const tilt = tiltAngles(r);
     if (tilt) {
       q.alt = tilt.alt;
@@ -640,12 +721,19 @@ export class StrokeCapture {
     if (this.points.length < MAX_STROKE_POINTS) this.points.push(q);
   }
 
-  /** The pen lifted at its real position: let the stabilised point catch up. */
+  /**
+   * The pen lifted at its real position: let the stabilised point catch up.
+   * A pen that rested before lifting keeps that rest as a last sample at the
+   * same place, stamped with the lift time (it adds no ink).
+   */
   finish(r?: RawPointer): StrokeSample[] {
-    if (r && this.points.length) {
+    if (r && this.points.length && this.points.length < MAX_STROKE_POINTS) {
       const last = this.points[this.points.length - 1];
-      if (Math.hypot(r.x - last.x, r.y - last.y) > this.opts.em * 0.002 && this.points.length < MAX_STROKE_POINTS) {
-        this.points.push({ ...last, x: r.x, y: r.y });
+      const t = this.since(r.time);
+      if (Math.hypot(r.x - last.x, r.y - last.y) > this.opts.em * 0.002) {
+        this.points.push({ ...last, x: r.x, y: r.y, t: Math.max(t, last.t ?? 0) });
+      } else if (t - (last.t ?? 0) >= 150) {
+        this.points.push({ ...last, t });
       }
     }
     return this.points;

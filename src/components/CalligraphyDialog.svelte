@@ -45,14 +45,18 @@
     clampNib,
     getBrushPreset,
     nibFromPreset,
+    nibPolygon,
     nibSample,
+    newStrokeId,
     nuqtaLadder,
+    pressureFactor,
     strokeInk,
     type BrushStroke,
     type NibSettings,
     type NibShape,
     type RawPointer,
   } from "$lib/calligraphy/brush";
+  import { penAt, planReplay, strokeStats, strokesAt, type ReplayPlan } from "$lib/calligraphy/replay";
   import {
     MAX_ORNAMENTS,
     type OrnamentPlacement,
@@ -212,6 +216,26 @@
   $: if (tab === "draw" && !canvasVb) canvasVb = fitCanvas(previewVb);
   $: if (tab !== "draw" && canvasVb) canvasVb = "";
   $: if (tab !== "draw" && drawingPointer !== null) drawCancel();
+  /** CL29: wall-clock pen-down time of the stroke being drawn. */
+  let strokeStartedAt = 0;
+  /** CL29: replay — the timeline, the playhead (ms), and whether it is running. */
+  let replayPlan: ReplayPlan | null = null;
+  let replayT = 0;
+  let replaying = false;
+  let replaySpeed = 1;
+  let replayFrame = 0;
+  let replayClock = 0;
+  $: if (tab !== "draw" && replayPlan) stopReplay();
+  $: replayInks = replayPlan ? strokesAt(replayPlan, replayT).map((st) => ({ st, ink: strokeInk(st, em) })) : [];
+  $: replayPen = replayPlan ? penAt(replayPlan, replayT) : null;
+  $: replayNib = replayPen
+    ? (() => {
+        const n = clampNib(replayPen.stroke.nib);
+        const poly = nibPolygon(n, replayPen.sample, n.size * em * pressureFactor(n, replayPen.sample.p), em);
+        return `M${poly.map((q) => `${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join("L")}Z`;
+      })()
+    : "";
+  $: replayStats = replayPen ? strokeStats(replayPen.stroke, em) : null;
   // in the Draw tab the composition is shown in the fixed canvas, so strokes and letters line up
   $: shownPreview = tab === "draw" && canvasVb ? preview.replace(/viewBox="[^"]+"/, `viewBox="${canvasVb}"`) : preview;
   $: hasArt = preview.includes("<svg");
@@ -624,6 +648,7 @@
   }
   onDestroy(() => {
     destroyed = true;
+    cancelAnimationFrame(replayFrame);
     clearTimeout(checkTimer);
     if (dragging?.frame != null) clearTimeout(dragging.frame);
     window.removeEventListener("pointermove", dragMove);
@@ -1144,8 +1169,53 @@
     } else set("draw", spec.draw.filter((_, i) => i !== hit.index));
   }
 
+  /* ── CL29: replay ── */
+
+  function replayTick(now: number) {
+    if (!replaying || !replayPlan) return;
+    const dt = now - replayClock;
+    replayClock = now;
+    replayT = Math.min(replayPlan.duration, replayT + dt * replaySpeed);
+    if (replayT >= replayPlan.duration) {
+      replaying = false;
+      return;
+    }
+    replayFrame = requestAnimationFrame(replayTick);
+  }
+
+  function playReplay() {
+    if (!spec.strokes.length) return;
+    drawCancel();
+    selectedStroke = null;
+    replayPlan = planReplay(spec.strokes, { em });
+    if (replayT >= replayPlan.duration) replayT = 0;
+    replaying = true;
+    replayClock = performance.now();
+    cancelAnimationFrame(replayFrame);
+    replayFrame = requestAnimationFrame(replayTick);
+  }
+
+  function pauseReplay() {
+    replaying = false;
+    cancelAnimationFrame(replayFrame);
+  }
+
+  function stopReplay() {
+    pauseReplay();
+    replayPlan = null;
+    replayT = 0;
+  }
+
+  function scrubReplay(ms: number) {
+    if (!replayPlan) replayPlan = planReplay(spec.strokes, { em });
+    pauseReplay();
+    replayT = Math.min(replayPlan.duration, Math.max(0, ms));
+  }
+
+  const seconds = (ms: number) => (ms / 1000).toFixed(1);
+
   function drawDown(event: PointerEvent) {
-    if (!drawingMode || event.button !== 0) return;
+    if (!drawingMode || event.button !== 0 || replayPlan) return;
     event.preventDefault();
     drawSvgEl?.focus({ preventScroll: true });
     if (drawTool === "select") {
@@ -1161,6 +1231,7 @@
       const raw = rawPointer(event);
       if (!raw) return;
       capture = new StrokeCapture({ smoothing, simulatePressure, em });
+      strokeStartedAt = Date.now();
       capture.add(raw);
       drawingPointer = event.pointerId;
       liveStroke = { nib: { ...nib }, points: capture.points.slice() };
@@ -1225,7 +1296,16 @@
       return;
     }
     redoStrokes = [];
-    set("strokes", [...spec.strokes, { nib: { ...nib }, points: points.map((q) => ({ ...q })) }]);
+    set("strokes", [
+      ...spec.strokes,
+      {
+        id: newStrokeId(),
+        preset: brushPresetId || undefined,
+        startedAt: strokeStartedAt || undefined,
+        nib: { ...nib },
+        points: points.map((q) => ({ ...q })),
+      },
+    ]);
   }
 
   function drawCancel() {
@@ -1261,7 +1341,7 @@
   function applyNib(which: "selected" | "all") {
     set(
       "strokes",
-      spec.strokes.map((s, i) => (which === "all" || i === selectedStroke ? { ...s, nib: { ...nib } } : s)),
+      spec.strokes.map((s, i) => (which === "all" || i === selectedStroke ? { ...s, nib: { ...nib }, preset: brushPresetId || undefined } : s)),
     );
   }
 
@@ -1895,6 +1975,41 @@
                 {t("calligraphy.deviceNone")}
               {/if}
             </p>
+
+            <span class="caption">{t("calligraphy.replay")}</span>
+            <div class="replay" role="group" aria-label={t("calligraphy.replay")}>
+              {#if replaying}
+                <button class="chip" on:click={pauseReplay}>{t("calligraphy.replayPause")}</button>
+              {:else}
+                <button class="chip" disabled={!spec.strokes.length} on:click={playReplay}>{t("calligraphy.replayPlay")}</button>
+              {/if}
+              <button class="chip" disabled={!replayPlan} on:click={stopReplay}>{t("calligraphy.replayStop")}</button>
+              <select aria-label={t("calligraphy.replaySpeed")} value={String(replaySpeed)} on:change={(e) => (replaySpeed = Number(e.currentTarget.value))}>
+                {#each [0.5, 1, 2, 4] as k}<option value={String(k)}>×{k}</option>{/each}
+              </select>
+              <input
+                class="grow"
+                type="range"
+                min="0"
+                max={replayPlan?.duration ?? 0}
+                step="10"
+                value={replayT}
+                disabled={!spec.strokes.length}
+                aria-label={t("calligraphy.replayPosition")}
+                on:input={(e) => scrubReplay(Number(e.currentTarget.value))}
+              />
+              <span class="replay-time">{seconds(replayT)} / {seconds(replayPlan?.duration ?? 0)} {t("calligraphy.seconds")}</span>
+            </div>
+            {#if replayPen && replayStats}
+              <p class="hint" aria-live="polite">
+                {t("calligraphy.replayStroke", { n: replayPen.index + 1, total: replayPlan?.strokes.length ?? 0 })}
+                {#if replayStats.duration !== null}
+                  · {t("calligraphy.replayStats", { time: seconds(replayStats.duration), speed: (replayStats.speed ?? 0).toFixed(1), pauses: replayStats.pauses })}
+                {:else}
+                  · {t("calligraphy.replayUntimed")}
+                {/if}
+              </p>
+            {/if}
           </div>
         {/if}
 
@@ -2866,7 +2981,7 @@
           on:pointerdown={dragStart}
           on:keydown={previewKeydown}
         >
-          <div class="calli-canvas" class:drawing={drawingMode}>
+          <div class="calli-canvas" class:drawing={drawingMode} class:replaying={!!replayPlan}>
             {@html shownPreview}
             {#if drawingMode && !hasArt}
               <svg class="blank-sheet" viewBox={canvasVb} aria-hidden="true"></svg>
@@ -2931,6 +3046,10 @@
                     />
                   {/if}
                   {#if liveInk}<path d={liveInk.d} fill={drawColor(nib.color)} fill-opacity={nib.opacity} />{/if}
+                  {#each replayInks as r}
+                    {#if r.ink}<path d={r.ink.d} fill={drawColor(r.st.nib.color)} fill-opacity={r.st.nib.opacity} />{/if}
+                  {/each}
+                  {#if replayNib}<path class="replay-nib" d={replayNib} />{/if}
                 </g>
               </svg>
             {/if}
@@ -3469,6 +3588,34 @@
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+  /* CL29: while replaying, the drawing is shown by the replay alone */
+  .calli-canvas.replaying :global(.cali-brush),
+  .calli-canvas.replaying :global(.cali-draw) {
+    visibility: hidden;
+  }
+  .draw-overlay .replay-nib {
+    fill: var(--accent);
+    fill-opacity: 0.35;
+    stroke: var(--accent);
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
+  }
+  .replay {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .replay .grow {
+    flex: 1;
+    min-width: 120px;
+  }
+  .replay-time {
+    color: var(--fg-muted);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .calli-canvas.drawing :global(.calligraphy-art) {
     width: 100% !important;

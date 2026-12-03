@@ -188,7 +188,7 @@ describe('the strokes: setting', () => {
 
   it('round-trips through the fence', () => {
     const md = serializeCalligraphy({ ...DEFAULT_SPEC, strokes: [stroke, stroke], text: 'بسم الله' } as CalligraphySpec);
-    expect(md).toContain('strokes: s=flat w=0.1 a=70');
+    expect(md).toContain('ink: s=flat w=0.1 a=70');
     const { spec, problems } = parseCalligraphy(md);
     expect(problems).toEqual([]);
     expect(spec.version).toBe(CALLIGRAPHY_VERSION);

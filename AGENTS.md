@@ -231,9 +231,12 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   `outlineColor`/`outlineWidth` add a stroke, and `shadowColor` draws an
   offset translucent shadow. TikZ maps these to `\shade`, fills and
   translucent paths.
-- **Brush drawing** (`calligraphy/brush.ts`, `strokes:`, CL25): a stroke is
-  stored as its pen samples (`x,y,p[,alt,az,tw]`) plus the nib that drew it,
-  never as a baked outline, so strokes can be re-inked with another nib. The
+- **Brush drawing** (`calligraphy/brush.ts`, `ink:`, CL25/CL29): a stroke is
+  stored as its pen samples (`x,y,p,t[,alt,az,tw]`, `t` = ms since pen-down)
+  plus the nib that drew it, its `id`, its preset (`b=`) and its pen-down clock
+  (`t0=`), written under `ink:` (`v=2`); legacy `strokes:` lines are still read
+  and saved as `ink:` (docs/cl29-stroke-data-replay.md). Never a baked outline,
+  so strokes can be re-inked with another nib. The
   ink is the exact sweep of the nib (flat qalam, round or oval brush) along a
   centripetal Catmull-Rom path: an envelope outline, with per-step convex
   hulls where the envelope is unreliable (sharp turns, a flat nib flipping
@@ -246,7 +249,11 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   tools, undo/redo, re-ink selected/all, a fixed canvas (`canvasVb`, so the view
   does not rescale per stroke) and guides: grid, nuqta ladder (`nuqtaLadder`,
   `ALIF_DOTS`) and nib-angle lines. A panel with strokes needs no text.
-  Old `draw:` outlines (CL24) still render and erase, but new ink is `strokes:`.
+  Old `draw:` outlines (CL24) still render and erase, but new ink is `ink:`.
+  **Replay** (`calligraphy/replay.ts`): `planReplay()` lays strokes on one
+  timeline (recorded times, rests capped, real gaps clamped; untimed strokes
+  at a nominal speed); `strokesAt()`/`penAt()` drive the Draw tab's player and
+  `strokeStats()` its per-stroke critique line.
   The path layout also offers arch, wave, crescent, diamond, hexagon, oval and
   teardrop templates for shaped text.
 - **Illuminated frames and separators** (`calligraphy/ornament-art.ts`, CL27):
@@ -291,7 +298,7 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   figure caption, a `[ref:fig:<label>]` target and accessible description.
   Captions are emitted in Typst/LaTeX figure environments and Pandoc image
   captions; labels can be cross-referenced like image figures.
-- **Schema versioning**: fences carry `version:` (`CALLIGRAPHY_VERSION` 4).
+- **Schema versioning**: fences carry `version:` (`CALLIGRAPHY_VERSION` 5).
   A newer version is reported, and unknown setting lines are kept verbatim in
   `extra` so editing an old/new block never silently drops them.
 - **Accessibility and performance**: the SVG has `role="img"`, `aria-label`

@@ -22,8 +22,8 @@ import { parseStroke, serializeStroke, type BrushStroke } from './brush';
 export type { BrushStroke } from './brush';
 
 export const CALLIGRAPHY_FENCE = 'calligraphy';
-/** Current fence schema: version 2 adds captions/labels, ink, variations and sources. */
-export const CALLIGRAPHY_VERSION = 4;
+/** Current fence schema: 2 adds captions/labels, ink, variations and sources; 4 brush strokes; 5 timed brush strokes (`ink:`). */
+export const CALLIGRAPHY_VERSION = 5;
 /** A composition is a title/panel, not a page: bound what can become one SVG. */
 export const MAX_CALLIGRAPHY_WORDS = 200;
 export const MAX_CALLIGRAPHY_CHARS = 5000;
@@ -661,8 +661,11 @@ export function parseCalligraphy(content: string): ParsedCalligraphy {
       case 'draw':
         spec.draw = parseDraw(value, problems);
         break;
+      // CL29: strokes are written as `ink:` (timed samples, ids); `strokes:`
+      // (CL25) is still read, so both forms load into the same list
       case 'strokes':
-        spec.strokes = parseStrokes(value, problems);
+      case 'ink':
+        spec.strokes = [...spec.strokes, ...parseStrokes(value, problems)].slice(0, MAX_BRUSH_STROKES);
         break;
       case 'adjust':
         spec.adjust = parseAdjust(value, problems);
@@ -715,7 +718,8 @@ export function serializeCalligraphy(spec: CalligraphySpec): string {
     }
     else if (key === 'strokes') {
       const strokes = v as BrushStroke[];
-      if (strokes.length) head.push(`strokes: ${strokes.map(serializeStroke).join('; ')}`);
+      // written under `ink:`, a key an app before CL29 keeps verbatim instead of misreading
+      if (strokes.length) head.push(`ink: ${strokes.map(serializeStroke).join('; ')}`);
     }
     else if (key === 'palette') {
       const colors = v as string[];

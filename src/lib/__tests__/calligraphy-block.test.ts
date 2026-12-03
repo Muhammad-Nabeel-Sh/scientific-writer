@@ -43,7 +43,7 @@ describe('calligraphy spec (CL3)', () => {
     const again = parseCalligraphy(serializeCalligraphy(spec));
     expect(again.problems).toEqual([]);
     expect(again.spec).toEqual(spec);
-    expect(serializeCalligraphy({ ...DEFAULT_SPEC, features: [], adjust: [], text: 'نص' })).toBe(`font: ${DEFAULT_SPEC.font}\nversion: 4\n---\nنص`);
+    expect(serializeCalligraphy({ ...DEFAULT_SPEC, features: [], adjust: [], text: 'نص' })).toBe(`font: ${DEFAULT_SPEC.font}\nversion: 5\n---\nنص`);
     expect(calligraphyMarkdown({ ...DEFAULT_SPEC, features: [], adjust: [], text: 'نص' })).toMatch(/^```calligraphy\n[\s\S]*\n```$/);
   });
 
@@ -155,7 +155,7 @@ describe('calligraphy spec (CL3)', () => {
     const parsed = parseCalligraphy(body);
     expect(parsed.problems).toEqual([]);
     expect(parsed.spec).toMatchObject({
-      version: 4,
+      version: 5,
       caption: 'تسمية اللوحة',
       label: 'basmala',
       alt: 'وصف صوتي',
