@@ -34,14 +34,14 @@ import {
 } from './spec';
 import { drawCustomFrame, drawFrame, ornamentPlacementSvg } from './ornaments';
 import { type FontMetrics, type Shaper, type ShapedWord, type GlyphPart } from './shaper';
-import { serializeStroke, strokeInk, type BrushStroke, type StrokeInk } from './brush';
+import { serializeStroke, strokeLayers, type BrushStroke, type InkLayer } from './brush';
 
 /** Inked strokes by their encoding: redrawing a panel re-uses unchanged strokes (bounded). */
-const inkCache = new Map<string, StrokeInk | null>();
-function cachedStrokeInk(stroke: BrushStroke, em: number): StrokeInk | null {
+const inkCache = new Map<string, InkLayer[]>();
+function cachedStrokeLayers(stroke: BrushStroke, em: number): InkLayer[] {
   const key = `${em}|${serializeStroke(stroke)}`;
   if (inkCache.has(key)) return inkCache.get(key)!;
-  const ink = strokeInk(stroke, em);
+  const ink = strokeLayers(stroke, em);
   if (inkCache.size > 600) inkCache.delete(inkCache.keys().next().value!);
   inkCache.set(key, ink);
   return ink;
@@ -629,11 +629,17 @@ export function compose(spec: CalligraphySpec, shaper: Shaper): Composition | nu
   // brush strokes (CL25): re-inked from their pen samples with their own nib
   const brushPaths = spec.strokes
     .map((s, index) => {
-      const ink = cachedStrokeInk(s, em);
-      if (!ink) return '';
-      const d = transformPath(ink.d, turn, box);
-      const opacity = s.nib.opacity < 1 ? ` fill-opacity="${+s.nib.opacity.toFixed(2)}"` : '';
-      return `<path data-stroke-index="${index}" fill="${resolveColor(s.nib.color) ?? color}"${opacity} d="${d}"/>`;
+      const layers = cachedStrokeLayers(s, em);
+      const fill = resolveColor(s.nib.color) ?? color;
+      // soft-edge layers (CL33) under the stroke; the stroke's own path carries its index for hit-testing
+      return layers
+        .map((l, k) => {
+          const d = transformPath(l.ink.d, turn, box);
+          const opacity = l.opacity < 1 ? ` fill-opacity="${+l.opacity.toFixed(3)}"` : '';
+          const tag = k === layers.length - 1 ? `data-stroke-index="${index}"` : 'class="cali-soft"';
+          return `<path ${tag} fill="${fill}"${opacity} d="${d}"/>`;
+        })
+        .join('');
     })
     .join('');
   if (!Number.isFinite(box.minX)) {

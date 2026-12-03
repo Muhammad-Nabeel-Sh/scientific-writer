@@ -58,6 +58,7 @@
   } from "$lib/calligraphy/brush";
   import { penAt, planReplay, strokeStats, strokesAt, type ReplayPlan } from "$lib/calligraphy/replay";
   import { cleanStroke, cleanupReport } from "$lib/calligraphy/cleanup";
+  import { cutStrokes, restoreStrokes } from "$lib/calligraphy/erase";
   import { applyPlacements, guessMark, markKind, suggestPlacements } from "$lib/calligraphy/diacritics";
   import { addHandle, handleAt, moveHandle, sampleAt, skeletonHandles, skeletonPath } from "$lib/calligraphy/skeleton";
   import {
@@ -212,6 +213,11 @@
   let liveFrame = 0;
   let drawingPointer: number | null = null;
   let erasing = false;
+  /** CL33: eraser mode (whole stroke, vector cut, texture restore), its size (em), the ring under the pointer, one undo per drag. */
+  let eraserMode: "stroke" | "cut" | "restore" = "stroke";
+  let eraserSize = 0.05;
+  let eraserAt: { x: number; y: number } | null = null;
+  let eraseSnapped = false;
   /** CL30: ink history — snapshots before every change, so any change can be undone. */
   type InkSnapshot = { strokes: BrushStroke[]; draw: DrawStroke[] };
   let inkPast: InkSnapshot[] = [];
@@ -1112,6 +1118,7 @@
     if (!preset) return;
     brushPresetId = id;
     nib = nibFromPreset(preset, brushColor);
+    if (preset.smoothing !== undefined) smoothing = preset.smoothing;
   }
 
   function setNib<K extends keyof NibSettings>(key: K, value: NibSettings[K]) {
@@ -1190,6 +1197,22 @@
   }
 
   function eraseAt(event: PointerEvent) {
+    if (eraserMode !== "stroke") {
+      // CL33: cut out what is under the disc, or take the texture off what it touches
+      const p = canvasPoint(event.clientX, event.clientY);
+      if (!p) return;
+      eraserAt = p;
+      const r = eraserSize * em;
+      const next = eraserMode === "cut" ? cutStrokes(spec.strokes, p.x, p.y, r) : restoreStrokes(spec.strokes, p.x, p.y, r);
+      if (next === spec.strokes) return;
+      if (!eraseSnapped) {
+        snapshotInk();
+        eraseSnapped = true;
+      }
+      set("strokes", next);
+      selectedStroke = null;
+      return;
+    }
     const hit = strokeAt(event.clientX, event.clientY, 8);
     if (!hit || !Number.isInteger(hit.index)) return;
     if (hit.kind === "strokes") {
@@ -1258,6 +1281,7 @@
     }
     if (drawTool === "eraser") {
       erasing = true;
+      eraseSnapped = false;
       drawingPointer = event.pointerId;
       eraseAt(event);
     } else {
@@ -1281,6 +1305,7 @@
       editMove(event);
       return;
     }
+    if (drawTool === "eraser" && eraserMode !== "stroke") eraserAt = canvasPoint(event.clientX, event.clientY);
     if (drawingPointer !== event.pointerId) return;
     event.preventDefault();
     if (erasing) {
@@ -2039,6 +2064,19 @@
               <button class="chip" disabled={!inkFuture.length} title="Ctrl+Y" on:click={redoDrawing}>{t("calligraphy.redoStroke")}</button>
               <button class="chip" disabled={!spec.strokes.length && !spec.draw.length} on:click={clearDrawing}>{t("calligraphy.clearDraw")}</button>
             </div>
+            {#if drawTool === "eraser"}
+              <div class="row" role="radiogroup" aria-label={t("calligraphy.eraserMode")}>
+                {#each [{ id: "stroke", label: t("calligraphy.eraseStroke"), hint: t("calligraphy.eraseStrokeHint") }, { id: "cut", label: t("calligraphy.eraseCut"), hint: t("calligraphy.eraseCutHint") }, { id: "restore", label: t("calligraphy.eraseRestore"), hint: t("calligraphy.eraseRestoreHint") }] as m}
+                  <button class="chip" role="radio" aria-checked={eraserMode === m.id} class:on={eraserMode === m.id} title={m.hint} on:click={() => (eraserMode = m.id === "cut" ? "cut" : m.id === "restore" ? "restore" : "stroke")}>{m.label}</button>
+                {/each}
+                {#if eraserMode !== "stroke"}
+                  <label>
+                    <span>{t("calligraphy.eraserSize")}: {eraserSize.toFixed(2)}</span>
+                    <input type="range" min="0.01" max="0.3" step="0.01" bind:value={eraserSize} />
+                  </label>
+                {/if}
+              </div>
+            {/if}
 
             <span class="caption">{t("calligraphy.nibs")}</span>
             <div class="nib-gallery" role="radiogroup" aria-label={t("calligraphy.nibs")}>
@@ -2102,6 +2140,14 @@
               <label>
                 <span>{t("calligraphy.opacity")}: {Math.round(nib.opacity * 100)}٪</span>
                 <input type="range" min="5" max="100" step="1" value={nib.opacity * 100} on:input={(e) => setNib("opacity", Number(e.currentTarget.value) / 100)} />
+              </label>
+              <label title={t("calligraphy.nibSoftHint")}>
+                <span>{t("calligraphy.nibSoft")}: {Math.round((nib.soft ?? 0) * 100)}٪</span>
+                <input type="range" min="0" max="100" step="1" value={(nib.soft ?? 0) * 100} on:input={(e) => setNib("soft", Number(e.currentTarget.value) / 100)} />
+              </label>
+              <label title={t("calligraphy.nibLoadHint")}>
+                <span>{t("calligraphy.nibLoad")}: {Math.round((nib.load ?? 1) * 100)}٪</span>
+                <input type="range" min="10" max="100" step="1" value={(nib.load ?? 1) * 100} on:input={(e) => setNib("load", Number(e.currentTarget.value) / 100)} />
               </label>
               <label>
                 <span>{t("calligraphy.taperStart")}: {nib.taperStart.toFixed(2)}</span>
@@ -3265,6 +3311,7 @@
                 on:pointermove={drawMove}
                 on:pointerup={drawUp}
                 on:pointercancel={drawCancel}
+                on:pointerleave={() => (eraserAt = null)}
                 on:dblclick={editDoubleClick}
                 on:keydown={drawKeydown}
               >
@@ -3285,6 +3332,9 @@
                       width={selectedInk.maxX - selectedInk.minX + nibUnits * 0.6}
                       height={selectedInk.maxY - selectedInk.minY + nibUnits * 0.6}
                     />
+                  {/if}
+                  {#if eraserAt && drawTool === "eraser" && eraserMode !== "stroke"}
+                    <circle class="eraser-ring" class:restore={eraserMode === "restore"} cx={eraserAt.x} cy={eraserAt.y} r={eraserSize * em} />
                   {/if}
                   {#each markGhosts as g}
                     <path class="mark-ghost" d={g.ink?.d} transform={`translate(${g.p.dx} ${g.p.dy})`} />
@@ -3902,6 +3952,16 @@
   .draw-overlay:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
+  }
+  .draw-overlay .eraser-ring {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+  }
+  .draw-overlay .eraser-ring.restore {
+    stroke-dasharray: 4 3;
   }
   .draw-overlay .mark-ghost {
     fill: var(--accent);

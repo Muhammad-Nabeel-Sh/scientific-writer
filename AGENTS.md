@@ -274,6 +274,14 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   keeps `gap` nib widths, stacks marks in the writer's order and lays dot
   pairs/triangles out; `applyPlacements()` only translates. Draw tab:
   ghosts, "place marks" (one undo step), optional snap on pen-up (`only`).
+  **Brush controls** (CL33, docs/cl33-brush-controls.md): nibs take optional
+  `soft` (`sf=`, edge softness → `strokeLayers()`: translucent widening
+  layers under the ink, export-safe) and `load` (`ld=`, ink load → `inkLeft()`
+  thins the stroke along its length); both are written only when not default.
+  Presets `marker-chisel` (fixed 45°, no pressure, sets `smoothing`) and
+  `brush-display`. Eraser modes (`erase.ts`): stroke, cut (vector-aware split;
+  pieces keep nib/marks, later pieces get new ids and a moved clock) and
+  restore (removes soft/load, path kept); one drag = one undo step.
   The path layout also offers arch, wave, crescent, diamond, hexagon, oval and
   teardrop templates for shaped text.
 - **Illuminated frames and separators** (`calligraphy/ornament-art.ts`, CL27):

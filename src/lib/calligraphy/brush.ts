@@ -43,6 +43,16 @@ export interface NibSettings {
   opacity: number;
   /** A NAMED_COLORS key or #rrggbb (checked by the spec parser). */
   color: string;
+  /**
+   * CL33: edge softness, 0 (crisp, the default) – 1: ink bleeding into the
+   * paper, drawn as translucent widening layers under the stroke.
+   */
+  soft?: number;
+  /**
+   * CL33: ink load, 1 (a full pen, the default) – 0.1: the stroke thins as
+   * the pen runs dry along its length.
+   */
+  load?: number;
 }
 
 /** One pen sample, in composition units (y down). */
@@ -103,6 +113,8 @@ export interface BrushPreset {
   /** Short note for the gallery. */
   hintAr: string;
   nib: Omit<NibSettings, 'color'>;
+  /** CL33: the hand stabiliser this tool is best used with (0–0.9), set when it is picked. */
+  smoothing?: number;
 }
 
 const BASE: Omit<NibSettings, 'color' | 'shape' | 'size' | 'angle' | 'thin'> = {
@@ -130,6 +142,8 @@ export const BRUSH_PRESETS: BrushPreset[] = [
   { id: 'brush-pointed', labelAr: 'فرشاة مدببة', hintAr: 'ضغط وميل، أطراف مستدقة', nib: { ...BASE, shape: 'round', size: 0.16, angle: 0, thin: 1, pressure: 0.9, curve: 1.4, taperStart: 0.25, taperEnd: 0.5, tilt: 0.7 } },
   { id: 'brush-flat', labelAr: 'فرشاة عريضة', hintAr: 'للخلفيات والزخارف الكبيرة', nib: { ...BASE, shape: 'flat', size: 0.35, angle: 30, thin: 0.22, pressure: 0.3, opacity: 0.9 } },
   { id: 'pen-fine', labelAr: 'قلم تحبير', hintAr: 'خط ثابت للتشكيل والتذهيب', nib: { ...BASE, shape: 'round', size: 0.025, angle: 0, thin: 1, pressure: 0 } },
+  { id: 'marker-chisel', labelAr: 'قلم تخطيط مشطوف', hintAr: 'للتدريب بالفأرة: زاوية ثابتة ٤٥° بلا ضغط', nib: { ...BASE, shape: 'flat', size: 0.09, angle: 45, thin: 0.3, pressure: 0 }, smoothing: 0.55 },
+  { id: 'brush-display', labelAr: 'فرشاة العرض', hintAr: 'للخط الحديث: أطراف ناعمة وحواف مشبعة', nib: { ...BASE, shape: 'oval', size: 0.14, angle: 35, thin: 0.55, pressure: 0.75, curve: 1.2, taperStart: 0.15, taperEnd: 0.35, tilt: 0.4, soft: 0.35, load: 0.85 } },
   { id: 'pen-pointed', labelAr: 'ريشة مرنة', hintAr: 'شعرة رفيعة تتسع بالضغط', nib: { ...BASE, shape: 'oval', size: 0.1, angle: 90, thin: 0.35, pressure: 0.95, curve: 1.6, taperEnd: 0.2 } },
 ];
 
@@ -153,6 +167,8 @@ export const NIB_LIMITS = {
   taper: [0, 4],
   tilt: [0, 1],
   opacity: [0.05, 1],
+  soft: [0, 1],
+  load: [0.1, 1],
 } as const;
 
 const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v));
@@ -173,6 +189,9 @@ export function clampNib(n: NibSettings): NibSettings {
     twist: !!n.twist,
     opacity: clamp(finite(n.opacity) ? n.opacity : 1, NIB_LIMITS.opacity),
     color: n.color,
+    // defaults are left out, so old ink stays byte-identical
+    ...(finite(n.soft) && n.soft > 0 ? { soft: clamp(n.soft, NIB_LIMITS.soft) } : {}),
+    ...(finite(n.load) && n.load < 1 ? { load: clamp(n.load, NIB_LIMITS.load) } : {}),
   };
 }
 
@@ -214,6 +233,8 @@ export function serializeStroke(s: BrushStroke): string {
     `tw=${n.twist ? 1 : 0}`,
     `o=${num(n.opacity, 2)}`,
     `c=${n.color}`,
+    ...(n.soft !== undefined && n.soft > 0 ? [`sf=${num(n.soft, 2)}`] : []),
+    ...(n.load !== undefined && n.load < 1 ? [`ld=${num(n.load, 2)}`] : []),
   ].join(' ');
   const pts = s.points
     .map((q) => {
@@ -266,8 +287,10 @@ export function parseStroke(text: string, isColor: (c: string) => boolean): Brus
     twist: kv.get('tw') === '1',
     opacity: f('o', 1),
     color,
+    soft: f('sf', 0),
+    load: f('ld', 1),
   };
-  if ([nib.size, nib.angle, nib.thin, nib.pressure, nib.curve, nib.taperStart, nib.taperEnd, nib.tilt, nib.opacity].some((v) => !Number.isFinite(v))) return null;
+  if ([nib.size, nib.angle, nib.thin, nib.pressure, nib.curve, nib.taperStart, nib.taperEnd, nib.tilt, nib.opacity, nib.soft, nib.load].some((v) => !Number.isFinite(v))) return null;
   const version = kv.get('v') ?? '1';
   if (version !== '1' && version !== '2') return null;
   const timed = version === '2';
@@ -484,6 +507,47 @@ export interface StrokeInk {
 }
 
 /**
+ * CL33: how much of the nib's width is left after `s` units of a stroke
+ * with ink load `load`: 1 at the start, falling to 1 − 0.6·(1 − load) by
+ * 1.5 em, where a pen that was not fully charged runs thin.
+ */
+export function inkLeft(load: number, s: number, em: number): number {
+  const l = Math.min(1, Math.max(NIB_LIMITS.load[0], load));
+  return 1 - (1 - l) * 0.6 * Math.min(1, Math.max(0, s) / (em * 1.5));
+}
+
+/** One filled layer of a stroke: soft-edge layers first, then the stroke itself. */
+export interface InkLayer {
+  ink: StrokeInk;
+  opacity: number;
+}
+
+/**
+ * CL33: the stroke as layers. A crisp stroke is one layer (its ink at the
+ * nib's opacity). A soft one adds three translucent layers beneath, each the
+ * same sweep with every edge of the nib pushed out a little further, so the
+ * ink seems to bleed into the paper. Only filled paths and opacities: export-
+ * safe (SVG, PNG, TikZ).
+ */
+export function strokeLayers(stroke: BrushStroke, em: number): InkLayer[] {
+  const nib = clampNib(stroke.nib);
+  const core = strokeInk(stroke, em);
+  if (!core) return [];
+  const soft = nib.soft ?? 0;
+  const layers: InkLayer[] = [];
+  if (soft > 0) {
+    const edge = nib.thin * nib.size;
+    for (let k = 3; k >= 1; k--) {
+      const grow = nib.size * soft * 0.3 * (k / 3);
+      const halo = strokeInk({ ...stroke, nib: { ...nib, soft: undefined, size: nib.size + grow, thin: Math.min(1, (edge + grow) / (nib.size + grow)) } }, em);
+      if (halo) layers.push({ ink: halo, opacity: +(nib.opacity * (0.1 + 0.15 * soft)).toFixed(3) });
+    }
+  }
+  layers.push({ ink: core, opacity: nib.opacity });
+  return layers;
+}
+
+/**
  * The ink of one stroke. `em` is the composition's units per em (the font's
  * upem). Deterministic: the same stroke always gives the same path.
  */
@@ -508,6 +572,7 @@ export function strokeInk(stroke: BrushStroke, em: number): StrokeInk | null {
     let k = pressureFactor(nib, q.p);
     if (tin > 0 && s[i] < tin) k *= 0.12 + 0.88 * ease(s[i] / tin);
     if (tout > 0 && total - s[i] < tout) k *= 0.12 + 0.88 * ease((total - s[i]) / tout);
+    if (nib.load !== undefined) k *= inkLeft(nib.load, s[i], em);
     return nibPolygon(nib, q, base * k, em);
   });
   let minX = Infinity;
