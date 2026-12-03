@@ -254,6 +254,12 @@ Written in Svelte 5 compatibility syntax (no runes): `$:` reactive statements, `
   timeline (recorded times, rests capped, real gaps clamped; untimed strokes
   at a nominal speed); `strokesAt()`/`penAt()` drive the Draw tab's player and
   `strokeStats()` its per-stroke critique line.
+  **Skeleton editing** (`calligraphy/skeleton.ts`, CL30, docs/cl30-stroke-skeleton.md):
+  the Edit tool (A) shows a stroke's samples as its centre line with handles
+  (`skeletonHandles`: ends, sharp corners, RDP points); `moveHandle` bends only
+  between neighbouring handles and changes positions only, so pressure, time,
+  tilt, nib and replay survive. Draw-tab undo/redo is snapshot-based
+  (`setInk()` before every ink change; one snapshot per handle drag).
   The path layout also offers arch, wave, crescent, diamond, hexagon, oval and
   teardrop templates for shaped text.
 - **Illuminated frames and separators** (`calligraphy/ornament-art.ts`, CL27):

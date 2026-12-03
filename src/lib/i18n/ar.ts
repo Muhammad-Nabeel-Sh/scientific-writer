@@ -885,6 +885,8 @@ export const ar = {
     clearDraw: 'مسح الرسم',
     drawTool: 'أداة الرسم',
     toolSelect: 'تحديد',
+    toolEdit: 'تحرير المسار',
+    toolEditHint: 'اسحب نقاط هيكل الضربة لتعديل شكلها مع بقاء طريقة كتابتها؛ نقرتان على الخط تضيفان نقطة',
     redoStroke: 'إعادة',
     nibs: 'الأقلام والفُرَش',
     nibShape: 'شكل السن',

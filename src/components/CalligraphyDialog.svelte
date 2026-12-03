@@ -57,6 +57,7 @@
     type RawPointer,
   } from "$lib/calligraphy/brush";
   import { penAt, planReplay, strokeStats, strokesAt, type ReplayPlan } from "$lib/calligraphy/replay";
+  import { addHandle, handleAt, moveHandle, sampleAt, skeletonHandles, skeletonPath } from "$lib/calligraphy/skeleton";
   import {
     MAX_ORNAMENTS,
     type OrnamentPlacement,
@@ -105,6 +106,7 @@
     type CalligraphyDirection,
     type CalligraphyLayout,
     type CalligraphySpec,
+    type DrawStroke,
     type LetterAdjust,
     type WordAdjust,
   } from "$lib/calligraphy/spec";
@@ -191,7 +193,7 @@
   let brushPresetId = initialBrush && getBrushPreset(initialBrush) ? initialBrush : "qalam-naskh";
   let nib: NibSettings = nibFromPreset(getBrushPreset(brushPresetId)!, "text");
   $: nib = { ...nib, color: brushColor };
-  let drawTool: "pen" | "eraser" | "select" = "pen";
+  let drawTool: "pen" | "eraser" | "select" | "edit" = "pen";
   let smoothing = 0.3;
   let simulatePressure = true;
   let capture: StrokeCapture | null = null;
@@ -199,7 +201,14 @@
   let liveFrame = 0;
   let drawingPointer: number | null = null;
   let erasing = false;
-  let redoStrokes: BrushStroke[] = [];
+  /** CL30: ink history — snapshots before every change, so any change can be undone. */
+  type InkSnapshot = { strokes: BrushStroke[]; draw: DrawStroke[] };
+  let inkPast: InkSnapshot[] = [];
+  let inkFuture: InkSnapshot[] = [];
+  /** CL30: the selected stroke's skeleton handles (sample indices), the active one, and a drag. */
+  let editHandles: number[] = [];
+  let activeHandle: number | null = null;
+  let handleDrag: { pointerId: number; h: number; x0: number; y0: number; base: BrushStroke["points"]; moved: boolean } | null = null;
   let selectedStroke: number | null = null;
   let guides = false;
   let guideNuqta = false;
@@ -240,7 +249,14 @@
   $: shownPreview = tab === "draw" && canvasVb ? preview.replace(/viewBox="[^"]+"/, `viewBox="${canvasVb}"`) : preview;
   $: hasArt = preview.includes("<svg");
   $: liveInk = liveStroke ? strokeInk(liveStroke, em) : null;
-  $: selectedInk = selectedStroke !== null && spec.strokes[selectedStroke] ? strokeInk(spec.strokes[selectedStroke], em) : null;
+  $: selectedInk = selectedStroke !== null && spec.strokes[selectedStroke] && drawTool !== "edit" ? strokeInk(spec.strokes[selectedStroke], em) : null;
+  // the skeleton shows only in the Edit tool
+  $: if (drawTool !== "edit" && (editHandles.length || activeHandle !== null)) {
+    editHandles = [];
+    activeHandle = null;
+  }
+  $: editStroke = drawTool === "edit" && selectedStroke !== null ? spec.strokes[selectedStroke] ?? null : null;
+  $: handleR = vbNumbers(canvasVb)[2] * 0.0065;
   $: nibUnits = nib.size * em;
   $: ladder = guideNuqta ? nuqtaLadder(nibUnits, alifDots, vbNumbers(canvasVb)[0] + nibUnits * 1.2, 0) : null;
   const brushThumbs = BRUSH_PRESETS.map((p) => ({ preset: p, ink: nibSample(nibFromPreset(p, "text"), 1000) }));
@@ -1163,10 +1179,9 @@
     const hit = strokeAt(event.clientX, event.clientY, 8);
     if (!hit || !Number.isInteger(hit.index)) return;
     if (hit.kind === "strokes") {
-      redoStrokes = [spec.strokes[hit.index], ...redoStrokes].slice(0, 100);
-      set("strokes", spec.strokes.filter((_, i) => i !== hit.index));
+      setInk(spec.strokes.filter((_, i) => i !== hit.index));
       selectedStroke = null;
-    } else set("draw", spec.draw.filter((_, i) => i !== hit.index));
+    } else setInk(spec.strokes, spec.draw.filter((_, i) => i !== hit.index));
   }
 
   /* ── CL29: replay ── */
@@ -1223,6 +1238,10 @@
       selectedStroke = hit?.kind === "strokes" ? hit.index : null;
       return;
     }
+    if (drawTool === "edit") {
+      editDown(event);
+      return;
+    }
     if (drawTool === "eraser") {
       erasing = true;
       drawingPointer = event.pointerId;
@@ -1244,6 +1263,10 @@
   }
 
   function drawMove(event: PointerEvent) {
+    if (handleDrag && handleDrag.pointerId === event.pointerId) {
+      editMove(event);
+      return;
+    }
     if (drawingPointer !== event.pointerId) return;
     event.preventDefault();
     if (erasing) {
@@ -1266,6 +1289,10 @@
   }
 
   function drawUp(event: PointerEvent) {
+    if (handleDrag && handleDrag.pointerId === event.pointerId) {
+      editUp(event);
+      return;
+    }
     if (drawingPointer !== event.pointerId) return;
     drawingPointer = null;
     try {
@@ -1295,8 +1322,7 @@
       problems = [t("calligraphy.tooManyStrokes")];
       return;
     }
-    redoStrokes = [];
-    set("strokes", [
+    setInk([
       ...spec.strokes,
       {
         id: newStrokeId(),
@@ -1315,42 +1341,138 @@
     liveStroke = null;
   }
 
-  function undoDrawing() {
-    if (spec.strokes.length) {
-      redoStrokes = [spec.strokes[spec.strokes.length - 1], ...redoStrokes].slice(0, 100);
-      set("strokes", spec.strokes.slice(0, -1));
-    } else if (spec.draw.length) set("draw", spec.draw.slice(0, -1));
+  /* ── CL30: ink history and the skeleton editor ── */
+
+  function snapshotInk() {
+    inkPast = [...inkPast, { strokes: spec.strokes, draw: spec.draw }].slice(-200);
+    inkFuture = [];
+  }
+
+  /** Change the ink as one undoable step. */
+  function setInk(strokes: BrushStroke[], draw: DrawStroke[] = spec.draw) {
+    snapshotInk();
+    set("strokes", strokes);
+    if (draw !== spec.draw) set("draw", draw);
+  }
+
+  function restoreInk(to: InkSnapshot) {
+    set("strokes", to.strokes);
+    set("draw", to.draw);
     selectedStroke = null;
+    editHandles = [];
+    activeHandle = null;
+  }
+
+  function undoDrawing() {
+    const prev = inkPast[inkPast.length - 1];
+    if (!prev) return;
+    inkPast = inkPast.slice(0, -1);
+    inkFuture = [{ strokes: spec.strokes, draw: spec.draw }, ...inkFuture].slice(0, 200);
+    restoreInk(prev);
   }
 
   function redoDrawing() {
-    if (!redoStrokes.length) return;
-    const [next, ...rest] = redoStrokes;
-    redoStrokes = rest;
-    set("strokes", [...spec.strokes, next]);
+    const [next, ...rest] = inkFuture;
+    if (!next) return;
+    inkFuture = rest;
+    inkPast = [...inkPast, { strokes: spec.strokes, draw: spec.draw }].slice(-200);
+    restoreInk(next);
   }
 
   function clearDrawing() {
-    if (spec.strokes.length) redoStrokes = [...spec.strokes].reverse().concat(redoStrokes).slice(0, 100);
-    set("strokes", []);
-    set("draw", []);
+    setInk([], []);
     selectedStroke = null;
   }
 
   /** Re-ink strokes with the current nib (their pen samples are kept, so this is lossless). */
   function applyNib(which: "selected" | "all") {
-    set(
-      "strokes",
-      spec.strokes.map((s, i) => (which === "all" || i === selectedStroke ? { ...s, nib: { ...nib }, preset: brushPresetId || undefined } : s)),
-    );
+    setInk(spec.strokes.map((s, i) => (which === "all" || i === selectedStroke ? { ...s, nib: { ...nib }, preset: brushPresetId || undefined } : s)));
   }
 
   function deleteSelected() {
     if (selectedStroke === null) return;
     const i = selectedStroke;
-    redoStrokes = [spec.strokes[i], ...redoStrokes].slice(0, 100);
-    set("strokes", spec.strokes.filter((_, k) => k !== i));
+    setInk(spec.strokes.filter((_, k) => k !== i));
     selectedStroke = null;
+  }
+
+  function selectForEdit(index: number | null) {
+    selectedStroke = index;
+    activeHandle = null;
+    const st = index !== null ? spec.strokes[index] : undefined;
+    editHandles = st ? skeletonHandles(st.points, { em }) : [];
+  }
+
+  /** The stroke being edited, with new samples (no history: the drag took its snapshot). */
+  function replaceEdited(points: BrushStroke["points"]) {
+    if (selectedStroke === null) return;
+    const i = selectedStroke;
+    spec = { ...spec, strokes: spec.strokes.map((st, k) => (k === i ? { ...st, points } : st)) };
+  }
+
+  function editDown(event: PointerEvent) {
+    const p = canvasPoint(event.clientX, event.clientY);
+    if (!p) return;
+    const st = editStroke;
+    if (st) {
+      const h = handleAt(st.points, editHandles, p.x, p.y, handleR * 2.2);
+      if (h >= 0) {
+        activeHandle = h;
+        snapshotInk();
+        handleDrag = { pointerId: event.pointerId, h, x0: p.x, y0: p.y, base: st.points, moved: false };
+        try {
+          drawSvgEl?.setPointerCapture?.(event.pointerId);
+        } catch {
+          // synthetic pointer: nothing to capture
+        }
+        return;
+      }
+    }
+    const hit = strokeAt(event.clientX, event.clientY, 6);
+    selectForEdit(hit?.kind === "strokes" ? hit.index : null);
+  }
+
+  function editMove(event: PointerEvent) {
+    if (!handleDrag) return;
+    event.preventDefault();
+    const p = canvasPoint(event.clientX, event.clientY);
+    if (!p) return;
+    const dx = p.x - handleDrag.x0;
+    const dy = p.y - handleDrag.y0;
+    if (Math.hypot(dx, dy) > 0.5) handleDrag.moved = true;
+    replaceEdited(moveHandle(handleDrag.base, editHandles, handleDrag.h, dx, dy));
+  }
+
+  function editUp(event: PointerEvent) {
+    if (!handleDrag) return;
+    try {
+      drawSvgEl?.releasePointerCapture?.(event.pointerId);
+    } catch {
+      // synthetic pointer: nothing to release
+    }
+    // a click on a handle without a drag changes nothing: drop its snapshot
+    if (!handleDrag.moved) inkPast = inkPast.slice(0, -1);
+    handleDrag = null;
+  }
+
+  /** Double-click on the centre line: a new handle there. */
+  function editDoubleClick(event: MouseEvent) {
+    if (drawTool !== "edit" || !editStroke) return;
+    const p = canvasPoint(event.clientX, event.clientY);
+    if (!p) return;
+    const i = sampleAt(editStroke.points, p.x, p.y, handleR * 3);
+    if (i < 0) return;
+    const added = addHandle(editHandles, i);
+    editHandles = added.handles;
+    activeHandle = added.h;
+  }
+
+  /** Arrow keys nudge the active handle (Shift: five times further); each nudge can be undone. */
+  function nudgeHandle(dx: number, dy: number) {
+    const st = editStroke;
+    if (!st || activeHandle === null) return;
+    snapshotInk();
+    replaceEdited(moveHandle(st.points, editHandles, activeHandle, dx, dy));
   }
 
   function drawKeydown(event: KeyboardEvent) {
@@ -1366,10 +1488,19 @@
     } else if (event.key === "[" || event.key === "]") {
       event.preventDefault();
       setNib("size", +(nib.size * (event.key === "]" ? 1.15 : 1 / 1.15)).toFixed(4));
+    } else if (drawTool === "edit" && activeHandle !== null && event.key.startsWith("Arrow")) {
+      event.preventDefault();
+      const step = em * (event.shiftKey ? 0.05 : 0.01);
+      const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key] ?? [0, 0];
+      nudgeHandle(d[0], d[1]);
+    } else if (event.key === "Escape" && drawTool === "edit" && selectedStroke !== null) {
+      event.preventDefault();
+      selectForEdit(null);
     } else if ((event.key === "Delete" || event.key === "Backspace") && selectedStroke !== null) {
       event.preventDefault();
       deleteSelected();
-    } else if (!mod && key === "b") drawTool = "pen";
+    } else if (!mod && key === "a") drawTool = "edit";
+    else if (!mod && key === "b") drawTool = "pen";
     else if (!mod && key === "e") drawTool = "eraser";
     else if (!mod && key === "v") drawTool = "select";
   }
@@ -1839,9 +1970,10 @@
               <button class="chip" role="radio" aria-checked={drawTool === "pen"} class:on={drawTool === "pen"} title="B" on:click={() => (drawTool = "pen")}>{t("calligraphy.pen")}</button>
               <button class="chip" role="radio" aria-checked={drawTool === "eraser"} class:on={drawTool === "eraser"} title="E" on:click={() => (drawTool = "eraser")}>{t("calligraphy.eraser")}</button>
               <button class="chip" role="radio" aria-checked={drawTool === "select"} class:on={drawTool === "select"} title="V" on:click={() => (drawTool = "select")}>{t("calligraphy.toolSelect")}</button>
+              <button class="chip" role="radio" aria-checked={drawTool === "edit"} class:on={drawTool === "edit"} title={`${t("calligraphy.toolEditHint")} (A)`} on:click={() => (drawTool = "edit")}>{t("calligraphy.toolEdit")}</button>
               <span class="row-gap"></span>
-              <button class="chip" disabled={!spec.strokes.length && !spec.draw.length} title="Ctrl+Z" on:click={undoDrawing}>{t("calligraphy.undoStroke")}</button>
-              <button class="chip" disabled={!redoStrokes.length} title="Ctrl+Y" on:click={redoDrawing}>{t("calligraphy.redoStroke")}</button>
+              <button class="chip" disabled={!inkPast.length} title="Ctrl+Z" on:click={undoDrawing}>{t("calligraphy.undoStroke")}</button>
+              <button class="chip" disabled={!inkFuture.length} title="Ctrl+Y" on:click={redoDrawing}>{t("calligraphy.redoStroke")}</button>
               <button class="chip" disabled={!spec.strokes.length && !spec.draw.length} on:click={clearDrawing}>{t("calligraphy.clearDraw")}</button>
             </div>
 
@@ -3032,9 +3164,17 @@
                 on:pointermove={drawMove}
                 on:pointerup={drawUp}
                 on:pointercancel={drawCancel}
+                on:dblclick={editDoubleClick}
                 on:keydown={drawKeydown}
               >
                 <g transform={spec.angle ? `rotate(${spec.angle})` : undefined}>
+                  {#if editStroke}
+                    <path class="skeleton-line" d={skeletonPath(editStroke.points)} />
+                    {#each editHandles as idx, h}
+                      {@const q = editStroke.points[idx]}
+                      {#if q}<circle class="skeleton-handle" class:active={activeHandle === h} cx={q.x} cy={q.y} r={activeHandle === h ? handleR * 1.35 : handleR} />{/if}
+                    {/each}
+                  {/if}
                   {#if selectedInk}
                     <path class="selected-ink" d={selectedInk.d} />
                     <rect
@@ -3593,6 +3733,26 @@
   .calli-canvas.replaying :global(.cali-brush),
   .calli-canvas.replaying :global(.cali-draw) {
     visibility: hidden;
+  }
+  /* CL30: the skeleton of the stroke being edited */
+  .draw-overlay .skeleton-line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5px;
+    stroke-dasharray: 5 4;
+    vector-effect: non-scaling-stroke;
+  }
+  .draw-overlay .skeleton-handle {
+    fill: #fff;
+    stroke: var(--accent);
+    stroke-width: 2px;
+    vector-effect: non-scaling-stroke;
+  }
+  .draw-overlay .skeleton-handle.active {
+    fill: var(--accent);
+  }
+  .draw-overlay.tool-edit {
+    cursor: default;
   }
   .draw-overlay .replay-nib {
     fill: var(--accent);
